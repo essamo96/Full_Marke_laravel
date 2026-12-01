@@ -300,7 +300,7 @@ class LibraryApiTest extends TestCase
         $this->asTeacher($s)
             ->postJson($this->url('teacher', 'exclusions', ['type' => 'resources', 'key' => $video->getRouteKey()]), ['student_id' => $s['students']['A']->id, 'excluded' => true])
             ->assertOk();
-        $this->assertSame(1, StudentContentExclusion::count());
+        $this->assertSame(1, StudentContentExclusion::whereIn('student_id', collect($s['students'])->pluck('id'))->count());
 
         // a colleague's student cannot be touched
         $this->asTeacher($s)

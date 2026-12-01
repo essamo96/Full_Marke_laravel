@@ -13,7 +13,7 @@
     <aside id="dashboardSidebar" class="dashboard-sidebar">
       @php
         $sidebarTeacher = auth('teacher')->user();
-        $openAcademic = request()->routeIs('teacher.subjects.*', 'teacher.groups.*', 'teacher.schedule.*');
+        $openAcademic = request()->routeIs('teacher.subjects.*', 'teacher.groups.*', 'teacher.schedule.*', 'teacher.availability.*');
         $openStudents = request()->routeIs('teacher.students.*');
         $openContent = request()->routeIs('teacher.content.*', 'teacher.library.*');
         $openSessions = false;
@@ -50,6 +50,7 @@
           <li><a href="{{ route('teacher.subjects.index') }}" class="sidebar-submenu-item" data-en="Courses" data-ar="المواد التعليمية">Courses</a></li>
           <li><a href="{{ route('teacher.groups.index') }}" class="sidebar-submenu-item" data-en="Study Groups" data-ar="المجموعات الدراسية">Study Groups</a></li>
           <li><a href="{{ route('teacher.schedule.index') }}" class="sidebar-submenu-item" data-en="Academic Schedule" data-ar="الجدول الأكاديمي">Academic Schedule</a></li>
+          <li><a href="{{ route('teacher.availability.index') }}" class="sidebar-submenu-item" data-en="My Available Times" data-ar="أوقاتي المتاحة">My Available Times</a></li>
         </ul>
         </div>
 

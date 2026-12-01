@@ -36,7 +36,7 @@ class ExclusionManagerTest extends TestCase
         $this->assertSame([$video->id], $this->visibleIds($s, $s['students']['B']));
         $this->assertNotNull($result->undoToken);
 
-        $row = StudentContentExclusion::first();
+        $row = StudentContentExclusion::where('student_id', $student->id)->first();
         $this->assertSame('teacher', $row->excluded_by_type, 'who excluded the student is recorded');
         $this->assertSame($s['teacher']->id, (int) $row->excluded_by_id);
     }
@@ -86,12 +86,12 @@ class ExclusionManagerTest extends TestCase
         $first = $this->exclusions()->set($s['actorTeacher'], $video, $student->id, true);
         $again = $this->exclusions()->set($s['actorTeacher'], $video, $student->id, true);
 
-        $this->assertSame(1, StudentContentExclusion::count());
+        $this->assertSame(1, StudentContentExclusion::where('student_id', $student->id)->count());
         $this->assertNull($again->undoToken, 'nothing changed, nothing to undo');
 
         app(LibraryJournal::class)->undo($s['actorTeacher'], $first->undoToken);
 
-        $this->assertSame(0, StudentContentExclusion::count());
+        $this->assertSame(0, StudentContentExclusion::where('student_id', $student->id)->count());
         $this->assertSame([$video->id], $this->visibleIds($s, $student));
     }
 
@@ -134,7 +134,8 @@ class ExclusionManagerTest extends TestCase
         // the teacher saves a list that no longer contains A and knows nothing about C
         $this->exclusions()->replace($s['actorTeacher'], $video, [$s['students']['B']->id]);
 
-        $excluded = StudentContentExclusion::pluck('student_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        // Only this scenario's students: the dev database may already hold other exclusions.
+        $excluded = StudentContentExclusion::whereIn('student_id', collect($s['students'])->pluck('id'))->pluck('student_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
         $this->assertSame([$s['students']['B']->id, $s['students']['C']->id], $excluded, 'C (admin\'s) kept, A released, B added');
     }
 }

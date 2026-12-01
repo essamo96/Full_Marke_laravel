@@ -44,6 +44,17 @@ class Group extends Model
         return $query->where('is_active', 1);
     }
 
+    /** Groups still being filled: no start date set yet (لم تبدأ بعد). */
+    public function scopeNotStarted($query)
+    {
+        return $query->whereNull('start_date');
+    }
+
+    public function isNotStarted(): bool
+    {
+        return $this->start_date === null;
+    }
+
     public function subject(): BelongsTo
     {
         return $this->belongsTo(Subject::class);

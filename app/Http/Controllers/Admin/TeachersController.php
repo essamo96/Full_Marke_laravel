@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Requests\Admin\TeacherRequest;
+use App\Models\Branch;
 use App\Models\Group;
 use App\Models\Subject;
 use App\Models\Teacher;
@@ -78,16 +79,18 @@ class TeachersController extends AdminController
     {
         return view('admin.teachers.add', self::$data + [
             'info' => null,
-            'subjects' => Subject::active()->orderBy('sort_order')->get()]);
+            'subjects' => Subject::active()->orderBy('sort_order')->get(),
+            'branches' => Branch::active()->orderBy('name_ar')->get()]);
     }
 
     public function postAdd(TeacherRequest $request)
     {
-        $teacher = Teacher::create($request->safe()->except(['subject_ids', 'password', 'specialty', 'bio']) + [
+        $teacher = Teacher::create($request->safe()->except(['subject_ids', 'branch_ids', 'password', 'specialty', 'bio']) + [
             'password' => Hash::make($request->password),
             'status' => $request->boolean('status', true)]);
 
         $teacher->subjects()->sync($request->input('subject_ids', []));
+        $teacher->branches()->sync($request->input('branch_ids', []));
 
         return redirect()->route('teachers.view')->with('success', __('app.insert_success'));
     }
@@ -95,14 +98,15 @@ class TeachersController extends AdminController
     public function getEdit(Request $request, $id)
     {
         try {
-            $teacher = Teacher::with('subjects')->findOrFail(Crypt::decrypt($id));
+            $teacher = Teacher::with('subjects', 'branches')->findOrFail(Crypt::decrypt($id));
         } catch (\Exception $e) {
             return redirect()->route('teachers.view')->with('danger', __('app.not_found'));
         }
 
         return view('admin.teachers.add', self::$data + [
             'info' => $teacher,
-            'subjects' => Subject::active()->orderBy('sort_order')->get()]);
+            'subjects' => Subject::active()->orderBy('sort_order')->get(),
+            'branches' => Branch::active()->orderBy('name_ar')->get()]);
     }
 
     public function postEdit(TeacherRequest $request, $id)
@@ -113,7 +117,7 @@ class TeachersController extends AdminController
             return redirect()->route('teachers.view')->with('danger', __('app.not_found'));
         }
 
-        $data = $request->safe()->except(['photo', 'subject_ids', 'password', 'specialty', 'bio']) + [
+        $data = $request->safe()->except(['photo', 'subject_ids', 'branch_ids', 'password', 'specialty', 'bio']) + [
             'status' => $request->boolean('status', true)];
 
         if ($request->filled('password')) {
@@ -124,6 +128,7 @@ class TeachersController extends AdminController
 
         $teacher->update($data);
         $teacher->subjects()->sync($request->input('subject_ids', []));
+        $teacher->branches()->sync($request->input('branch_ids', []));
 
         return redirect()->route('teachers.view')->with('success', __('app.update_success'));
     }

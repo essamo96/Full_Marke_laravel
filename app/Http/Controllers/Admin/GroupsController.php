@@ -46,6 +46,8 @@ class GroupsController extends AdminController
             ->when(!$subject && $request->filled('subject_id'), fn($q) => $q->where('subject_id', $request->subject_id))
             ->when($request->filled('teacher_id'), fn($q) => $q->where('teacher_id', $request->teacher_id))
             ->when($request->filled('is_active'), fn($q) => $q->where('is_active', $request->is_active))
+            ->when($request->get('start_state') === 'not_started', fn($q) => $q->notStarted())
+            ->when($request->get('start_state') === 'started', fn($q) => $q->whereNotNull('start_date'))
             ->with(['teacher', 'subject'])
             ->when($search, fn ($q) => $q->where('name', 'like', "%{$search}%"))
             ->latest();
@@ -54,9 +56,10 @@ class GroupsController extends AdminController
             ->addColumn('name', fn ($group) => view('admin.groups.parts.name', ['group' => $group])->render())
             ->addColumn('teacher', fn ($group) => view('admin.groups.parts.teacher', ['group' => $group])->render())
             ->addColumn('capacity', fn ($group) => view('admin.groups.parts.capacity', ['group' => $group])->render())
+            ->addColumn('start', fn ($group) => view('admin.groups.parts.start', ['group' => $group])->render())
             ->addColumn('status', fn ($group) => view('admin.groups.parts.status', ['group' => $group])->render())
             ->addColumn('actions', fn ($group) => view('admin.groups.parts.actions', ['group' => $group, 'subject' => $subject ?? $group->subject])->render())
-            ->rawColumns(['name', 'teacher', 'capacity', 'status', 'actions'])
+            ->rawColumns(['name', 'teacher', 'capacity', 'start', 'status', 'actions'])
             ->toJson();
     }
 

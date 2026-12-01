@@ -34,6 +34,8 @@ class TeacherRequest extends FormRequest
             'photo' => 'nullable|string|max:255',
             'subject_ids' => 'nullable|array',
             'subject_ids.*' => 'exists:subjects,id',
+            'branch_ids' => 'nullable|array',
+            'branch_ids.*' => 'exists:branches,id',
             'status' => 'nullable|boolean',
         ];
     }

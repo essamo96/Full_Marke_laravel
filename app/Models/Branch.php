@@ -23,6 +23,11 @@ class Branch extends Model
         return $this->hasMany(Application::class);
     }
 
+    public function teachers()
+    {
+        return $this->belongsToMany(Teacher::class, 'branch_teacher')->withTimestamps();
+    }
+
     public function getNameAttribute(): string
     {
         return app()->getLocale() === 'ar' ? $this->name_ar : $this->name_en;

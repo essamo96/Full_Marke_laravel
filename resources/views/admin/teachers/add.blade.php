@@ -66,6 +66,20 @@
                                         </div>
                                     </div>
                                     <div class="row mb-3">
+                                        <div class="col-md-12">
+                                            <label class="p-2">الفروع التي يدرّس فيها</label>
+                                            <select name="branch_ids[]" class="form-select" data-control="select2" data-placeholder="اختر الفروع" multiple>
+                                                @php $selectedBranches = old('branch_ids', $info ? $info->branches->pluck('id')->toArray() : []); @endphp
+                                                @foreach ($branches as $branch)
+                                                    <option value="{{ $branch->id }}" {{ in_array($branch->id, $selectedBranches) ? 'selected' : '' }}>
+                                                        {{ $branch->name }}
+                                                    </option>
+                                                @endforeach
+                                            </select>
+                                            <div class="form-text">تستخدم في فلتر الفرع بشاشة جدولة المحاضرات.</div>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-3">
                                         <div class="col-md-6 text-center">
                                             @include('admin.components.file-picker', ['name' => 'photo', 'value' => $info->photo ?? old('photo'), 'label' => __('app.photo'), 'folder' => 'teachers'])
                                         </div>

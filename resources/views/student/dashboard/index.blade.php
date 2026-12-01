@@ -379,9 +379,13 @@
     var photoUrl = @json($student->photo_url ?? asset('assets/admin/media/avatars/blank.png'));
     var studentName = @json($student->name);
 
+    // Sits below the 80px header, under its stacking level (.dashboard-header
+    // is z-index 990) and lets clicks through: at top: 20px / z-index 2000 it lay
+    // exactly over the profile avatar (inline-end = left in RTL), so the first
+    // clicks after signing in hit the toast and the profile/logout menu "never opened".
     var toast = document.createElement('div');
     toast.className = 'position-fixed shadow-lg';
-    toast.style.cssText = 'top: 20px; inset-inline-end: 20px; z-index: 2000; max-width: 320px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--separator-color); border-radius: 12px; padding: 14px 16px; opacity: 0; transform: translateY(-10px); transition: all .3s ease;';
+    toast.style.cssText = 'top: 96px; inset-inline-end: 20px; z-index: 980; pointer-events: none; max-width: 320px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--separator-color); border-radius: 12px; padding: 14px 16px; opacity: 0; transform: translateY(-10px); transition: all .3s ease;';
     toast.innerHTML = `
       <div class="d-flex align-items-center gap-2">
         <img src="${photoUrl}" alt="${studentName}" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex-shrink: 0;">

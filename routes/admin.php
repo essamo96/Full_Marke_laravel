@@ -60,6 +60,7 @@ Route::prefix('admin')->middleware(['auth:admin', 'admin.locale'])->group(functi
     require __DIR__.'/programs.php';
     require __DIR__.'/subjects.php';
     require __DIR__.'/groups.php';
+    require __DIR__.'/scheduling.php';
     require __DIR__.'/teachers.php';
     require __DIR__.'/students.php';
     require __DIR__.'/payment-methods.php';

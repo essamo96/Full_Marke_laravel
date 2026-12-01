@@ -10,6 +10,7 @@
   $statusMeta = [
     'active'   => ['label' => 'جارية',  'class' => 'sched-pill--active'],
     'upcoming' => ['label' => 'قادمة',  'class' => 'sched-pill--upcoming'],
+    'not_started' => ['label' => 'لم تبدأ بعد', 'class' => 'sched-pill--upcoming'],
     'ended'    => ['label' => 'منتهية', 'class' => 'sched-pill--ended'],
   ];
 @endphp

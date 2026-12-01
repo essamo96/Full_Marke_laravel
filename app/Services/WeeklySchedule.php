@@ -70,7 +70,12 @@ class WeeklySchedule
     {
         $today = now()->startOfDay();
 
-        if ($group->start_date && $today->lt(Carbon::parse($group->start_date)->startOfDay())) {
+        // No start date yet = the group is still being filled (لم تبدأ بعد).
+        if (! $group->start_date) {
+            return 'not_started';
+        }
+
+        if ($today->lt(Carbon::parse($group->start_date)->startOfDay())) {
             return 'upcoming';
         }
 

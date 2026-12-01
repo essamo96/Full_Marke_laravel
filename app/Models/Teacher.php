@@ -36,6 +36,16 @@ class Teacher extends Authenticatable
         return $this->belongsToMany(Subject::class, 'subject_teacher');
     }
 
+    public function branches(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Branch::class, 'branch_teacher')->withTimestamps();
+    }
+
+    public function availabilities(): HasMany
+    {
+        return $this->hasMany(TeacherAvailability::class);
+    }
+
     public function scopeActive($query)
     {
         return $query->where('status', true);

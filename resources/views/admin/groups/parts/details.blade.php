@@ -77,6 +77,20 @@
                         {{ $group->end_time ? \Carbon\Carbon::parse($group->end_time)->format('h:i A') : 'غير محدد' }}
                     </span>
                 </div>
+                <div class="d-flex align-items-center mb-2">
+                    <i class="bi bi-calendar-range fs-3 text-primary me-2"></i>
+                    <span class="fs-6 fw-semibold text-gray-800">تاريخ البدء: </span>
+                    <span class="fs-6 text-gray-600 ms-2">
+                        @if($group->isNotStarted())
+                            <span class="badge badge-light-warning fw-bold"><i class="bi bi-hourglass-split text-warning me-1"></i> لم تبدأ بعد</span>
+                        @else
+                            <span dir="ltr">{{ $group->start_date->format('Y-m-d') }}</span>
+                        @endif
+                        @if($group->end_date)
+                            <span class="text-muted ms-2">— الانتهاء: <span dir="ltr">{{ $group->end_date->format('Y-m-d') }}</span></span>
+                        @endif
+                    </span>
+                </div>
                 <div class="d-flex align-items-center">
                     <i class="bi bi-people fs-3 text-primary me-2"></i>
                     <span class="fs-6 fw-semibold text-gray-800">السعة المتبقية: </span>

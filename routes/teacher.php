@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Teacher\Auth\LoginController;
 use App\Http\Controllers\Teacher\AttendanceController;
+use App\Http\Controllers\Teacher\AvailabilityController;
 use App\Http\Controllers\Teacher\ContentController;
 use App\Http\Controllers\Teacher\DashboardController;
 use App\Http\Controllers\Teacher\ExamController;
@@ -33,6 +34,9 @@ Route::prefix('teacher')->name('teacher.')->group(function () {
         Route::post('groups/{group}/notes', [GroupNoteController::class, 'store'])->name('group-notes.store');
 
         Route::get('schedule', [ScheduleController::class, 'index'])->name('schedule.index');
+
+        Route::get('availability', [AvailabilityController::class, 'index'])->name('availability.index');
+        Route::post('availability', [AvailabilityController::class, 'update'])->name('availability.update');
 
         Route::get('students', [StudentsController::class, 'index'])->name('students.index');
         Route::post('students/notes', [GroupNoteController::class, 'storeStudentNote'])->name('student-notes.store');

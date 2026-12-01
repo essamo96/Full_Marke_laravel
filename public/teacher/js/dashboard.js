@@ -68,6 +68,12 @@ document.addEventListener('DOMContentLoaded', () => {
           popup: 'glass-panel border border-accent',
           title: 'fw-bold',
         },
+        // Keep the toast below the 80px header: in its default corner it covers
+        // the header's dropdown buttons and swallows their clicks while it shows.
+        didOpen: (popup) => {
+          popup.style.pointerEvents = 'none';
+          if (popup.parentElement) popup.parentElement.style.top = '90px';
+        },
       });
     };
     document.body.appendChild(swalScript);

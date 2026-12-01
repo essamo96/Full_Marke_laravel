@@ -23,6 +23,7 @@
   $statusMeta = [
     'active'   => ['label_ar' => 'جارية',  'label_en' => 'Active',   'class' => 'is-active'],
     'upcoming' => ['label_ar' => 'قادمة',  'label_en' => 'Upcoming', 'class' => 'is-upcoming'],
+    'not_started' => ['label_ar' => 'لم تبدأ بعد', 'label_en' => 'Not started yet', 'class' => 'is-upcoming'],
     'ended'    => ['label_ar' => 'منتهية', 'label_en' => 'Ended',    'class' => 'is-ended'],
   ];
   // Start the week at today so the most relevant days lead on small screens.

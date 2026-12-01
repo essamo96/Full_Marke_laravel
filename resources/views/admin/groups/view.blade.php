@@ -45,6 +45,12 @@
 
 @section('page-content')
     @section('toolbar-actions')
+        @can('admin.scheduling.view')
+        <a href="{{ route('scheduling.view') }}" class="btn btn-flex btn-success h-40px fs-7 fw-bold me-2" title="أوقات المعلمين المتاحة لمحاضرات مدتها ساعتان">
+            <i class="bi bi-calendar2-week fs-4"></i>
+            الأوقات المتاحة
+        </a>
+        @endcan
         <a href="#" data-bs-toggle="modal" data-bs-target="#kt_modal_enrolment" class="btn btn-flex btn-info h-40px fs-7 fw-bold me-2" title="تشعيب الطلاب المفلترين وتوزيعهم على المجموعات">
             <i class="ki-duotone ki-people fs-2"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span><span class="path5"></span></i>
             تشعيب الطلاب
@@ -104,6 +110,14 @@
                             </div>
                         
                             <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                                <select id="start_state" name="start_state" class="form-select form-select-solid" data-control="select2" data-placeholder="حالة البدء: الكل">
+                                    <option value=""></option>
+                                    <option value="not_started">لم تبدأ بعد</option>
+                                    <option value="started">محددة تاريخ البدء</option>
+                                </select>
+                            </div>
+
+                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
                                 <button type="button" class="btn btn-light-danger h-40px fs-7 fw-bold reset-filters-btn w-100">
                                     <i class="bi bi-eraser fs-3"></i> @lang('app.clear')
                                 </button>
@@ -118,6 +132,7 @@
                                     <th>صورة واسم المجموعة</th>
                                     <th>المدرس</th>
                                     <th>عدد الطلاب</th>
+                                    <th>تاريخ البدء</th>
                                     <th> @lang('app.status')</th>
                                     <th> @lang('app.actions')</th>
                                 </tr>
@@ -208,6 +223,12 @@
                 className: 'text-start'
             },
             {
+                data: 'start',
+                className: 'text-start',
+                orderable: false,
+                searchable: false
+            },
+            {
                 data: 'status',
                 className: 'text-start',
                 orderable: false,
@@ -225,7 +246,8 @@
 '#generalSearch',
             '#subject_id',
             '#teacher_id',
-            '#is_active'
+            '#is_active',
+            '#start_state'
         ];
         
         // Custom ajax url for nested resource
