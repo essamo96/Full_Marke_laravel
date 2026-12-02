@@ -263,6 +263,7 @@
         }, { once: true });
         lessonMediaModal.show();
       }
+    }
 
     function openLessonVideo(resourceId, title) { openProtectedMedia(resourceId, title); }
     function openLessonLink(resourceId, title) { openProtectedMedia(resourceId, title); }

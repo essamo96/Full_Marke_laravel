@@ -1,203 +1,234 @@
 @extends('layouts.teacher')
 
 @section('title', 'Teacher Dashboard | FULL MARK ACADEMY')
+@section('page_title_en', 'Overview')
+@section('page_title_ar', 'الرئيسية')
 
 @section('content')
+        @php
+          // Only exams that have not finished yet are "upcoming".
+          $nextExams = $upcomingExams
+              ->filter(fn ($e) => ! $e->end_time || $e->end_time->isFuture())
+              ->take(5);
+          $absentees = $mostAbsentStudents->take(5);
+          $collectionRate = min(100, max(0, (float) $financeTotals['rate']));
+        @endphp
 
-        <!-- Teacher Profile Card -->
-        <section class="fade-in-up glass-panel rounded-4 p-4 p-md-5 mb-5 position-relative overflow-hidden d-flex flex-column flex-md-row align-items-center gap-5 border-1 border-white/10" style="background: linear-gradient(135deg, var(--bg-tertiary) 0%, color-mix(in srgb, var(--accent-color) 15%, transparent) 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
-          <div class="position-absolute top-0 end-0 w-50 h-100 blur-[80px] floating-orb" style="background: color-mix(in srgb, var(--accent-color) 20%, transparent);"></div>
+        {{-- ═══════════ Welcome ═══════════ --}}
+        <section class="ph-hero fade-in-up">
+          <div class="ph-hero__avatar">
+            @if($teacher->photo)
+              <img src="{{ Storage::url($teacher->photo) }}" alt="">
+            @else
+              <span aria-hidden="true">{{ mb_substr($teacher->name, 0, 1) }}</span>
+            @endif
+          </div>
 
-          <!-- Profile Image -->
-          <div class="position-relative z-1 flex-shrink-0">
-            <div class="rounded-circle p-1" style="background: linear-gradient(135deg, var(--accent-color), transparent); width: 120px; height: 120px;">
-              @if($teacher->photo)
-                <img src="{{ Storage::url($teacher->photo) }}" alt="{{ $teacher->name }}" class="rounded-circle w-100 h-100 object-fit-cover shadow-sm">
-              @else
-                <div class="rounded-circle w-100 h-100 d-flex align-items-center justify-content-center bg-dark text-white fs-1 fw-bold shadow-sm">
-                  {{ mb_substr($teacher->name, 0, 1) }}
-                </div>
+          <div class="min-w-0">
+            <p class="ph-hero__eyebrow" data-en="Welcome," data-ar="مرحباً،">مرحباً،</p>
+            <h1 class="ph-hero__title"><span class="ph-accent">{{ $teacher->name }}</span></h1>
+            <div class="ph-hero__meta">
+              @if($teacher->email)
+                <span><i class="bi bi-envelope" aria-hidden="true"></i><bdi>{{ $teacher->email }}</bdi></span>
+              @endif
+              @if($teacher->phone)
+                <span><i class="bi bi-telephone" aria-hidden="true"></i><bdi>{{ $teacher->phone }}</bdi></span>
+              @endif
+              <span><i class="bi bi-calendar-check" aria-hidden="true"></i>
+                <span data-en="{{ $todaysSessions->count() }} session(s) today" data-ar="{{ $todaysSessions->count() }} جلسة اليوم">{{ $todaysSessions->count() }} جلسة اليوم</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="ph-hero__aside">
+            <div class="ph-ring" role="img" aria-label="{{ $financeTotals['rate'] }}%">
+              <svg viewBox="0 0 100 100" aria-hidden="true">
+                <circle class="ph-ring__track" cx="50" cy="50" r="40" fill="none" stroke-width="9"></circle>
+                <circle class="ph-ring__bar" cx="50" cy="50" r="40" fill="none" stroke-width="9" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="{{ 251.2 - (251.2 * $collectionRate / 100) }}"></circle>
+              </svg>
+              <span class="ph-ring__value">{{ $financeTotals['rate'] }}%</span>
+            </div>
+            <span class="ph-ring__label" data-en="Collection rate" data-ar="نسبة التحصيل">نسبة التحصيل</span>
+          </div>
+
+          <div class="ph-hero__actions">
+            <a href="{{ route('teacher.exams.create') }}" class="ph-chip-btn ph-chip-btn--primary"><i class="bi bi-plus-lg" aria-hidden="true"></i><span data-en="New exam" data-ar="امتحان جديد">امتحان جديد</span></a>
+            <a href="{{ route('teacher.schedule.index') }}" class="ph-chip-btn"><i class="bi bi-calendar-week" aria-hidden="true"></i><span data-en="Schedule" data-ar="الجدول">الجدول</span></a>
+            <a href="{{ route('teacher.content.hub') }}" class="ph-chip-btn"><i class="bi bi-collection-play" aria-hidden="true"></i><span data-en="Content" data-ar="المحتوى">المحتوى</span></a>
+            <a href="{{ route('teacher.profile.edit') }}" class="ph-chip-btn"><i class="bi bi-person-gear" aria-hidden="true"></i><span data-en="Edit profile" data-ar="تعديل الملف">تعديل الملف</span></a>
+          </div>
+        </section>
+
+        {{-- ═══════════ Key numbers ═══════════ --}}
+        <section class="ph-kpis fade-in-up delay-1" aria-label="Summary">
+          <a href="{{ route('teacher.students.index') }}" class="ph-kpi">
+            <div class="ph-kpi__top">
+              <span class="ph-kpi__icon"><i class="bi bi-people" aria-hidden="true"></i></span>
+            </div>
+            <div>
+              <p class="ph-kpi__label" data-en="Total students" data-ar="إجمالي الطلاب">إجمالي الطلاب</p>
+              <p class="ph-kpi__value">{{ number_format($totalStudents) }}</p>
+            </div>
+          </a>
+
+          <a href="{{ route('teacher.groups.index') }}" class="ph-kpi">
+            <div class="ph-kpi__top">
+              <span class="ph-kpi__icon"><i class="bi bi-collection" aria-hidden="true"></i></span>
+            </div>
+            <div>
+              <p class="ph-kpi__label" data-en="Active classes" data-ar="الصفوف النشطة">الصفوف النشطة</p>
+              <p class="ph-kpi__value">{{ $activeClassesCount }}</p>
+            </div>
+          </a>
+
+          <a href="{{ route('teacher.grading.index') }}" class="ph-kpi">
+            <div class="ph-kpi__top">
+              <span class="ph-kpi__icon {{ $pendingReviewsCount > 0 ? 'ph-kpi__icon--danger' : 'ph-kpi__icon--ok' }}"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
+              @if($pendingReviewsCount > 0)
+                <span class="ph-tag ph-tag--danger" data-en="Needs action" data-ar="بحاجة لإجراء">بحاجة لإجراء</span>
               @endif
             </div>
-          </div>
-
-          <!-- Teacher Details -->
-          <div class="position-relative z-1 flex-grow-1" style="text-align: {{ app()->getLocale() == 'ar' ? 'right' : 'left' }};">
-            <h1 class="display-6 fw-bold mb-2" style="color: var(--text-primary); font-family: 'Tajawal', 'Almarai', sans-serif;">
-              <span data-en="Welcome," data-ar="مرحباً،">Welcome,</span> <span style="background: var(--accent-gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">{{ $teacher->name }}</span>
-            </h1>
-            <div class="d-flex flex-column flex-sm-row align-items-center justify-content-start gap-3 mt-3">
-              <span class="fs-6 opacity-75 fw-medium d-flex align-items-center gap-2">
-                <i class="bi bi-envelope text-gold fs-5"></i> {{ $teacher->email ?? '-' }}
-              </span>
-              <span class="fs-6 opacity-75 fw-medium d-flex align-items-center gap-2">
-                <i class="bi bi-telephone text-gold fs-5"></i> <bdi>{{ $teacher->phone ?? '-' }}</bdi>
-              </span>
+            <div>
+              <p class="ph-kpi__label" data-en="Pending reviews" data-ar="مراجعات معلقة">مراجعات معلقة</p>
+              <p class="ph-kpi__value">{{ $pendingReviewsCount }}</p>
             </div>
-          </div>
+          </a>
 
-          <div class="position-relative z-1 d-flex flex-wrap gap-3 mt-4 mt-md-0 align-items-center justify-content-center">
-             <a href="{{ route('teacher.profile.edit') }}" class="btn btn-luxury px-4 py-3 d-flex align-items-center gap-2 fw-bold">
-               <i class="bi bi-person-gear fs-5"></i> <span data-en="Edit Profile" data-ar="تعديل الملف">Edit Profile</span>
-             </a>
-          </div>
+          <a href="{{ route('teacher.exams.index') }}" class="ph-kpi">
+            <div class="ph-kpi__top">
+              <span class="ph-kpi__icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
+            </div>
+            <div>
+              <p class="ph-kpi__label" data-en="Upcoming exams" data-ar="امتحانات قادمة">امتحانات قادمة</p>
+              <p class="ph-kpi__value">{{ $nextExams->count() }}</p>
+            </div>
+          </a>
         </section>
 
-        <!-- Stats Grid -->
-        <section class="row g-4 g-lg-5 mb-5 fade-in-up delay-1">
-          <!-- Stat 1 -->
-          <div class="col-6 col-xl-3">
-            <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
-              <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
-                  <i class="bi bi-people fs-4"></i>
-                </div>
+        <div class="ph-grid">
+          {{-- ═══════════ Main column ═══════════ --}}
+          <div class="min-w-0">
+            <section class="ph-section fade-in-up delay-2">
+              <div class="ph-section-head">
+                <h2 class="ph-section-title"><i class="bi bi-camera-video" aria-hidden="true"></i><span data-en="Today's sessions" data-ar="جلسات اليوم">جلسات اليوم</span>
+                  @if($todaysSessions->isNotEmpty())<span class="ph-tag ph-tag--accent">{{ $todaysSessions->count() }}</span>@endif
+                </h2>
+                <a href="{{ route('teacher.schedule.index') }}" class="ph-link"><span data-en="Full schedule" data-ar="الجدول الكامل">الجدول الكامل</span><i class="bi bi-arrow-right rtl:rotate-180" aria-hidden="true"></i></a>
               </div>
-              <p class="mb-2 text-sm opacity-75 fw-medium" data-en="Total Students" data-ar="إجمالي الطلاب">Total Students</p>
-              <h3 class="fw-bold mb-0 display-6" style="color: var(--text-primary);">{{ $totalStudents }}</h3>
-            </div>
-          </div>
-          <!-- Stat 2 -->
-          <div class="col-6 col-xl-3">
-            <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
-              <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
-                  <i class="bi bi-camera-video fs-4"></i>
-                </div>
-              </div>
-              <p class="mb-2 text-sm opacity-75 fw-medium" data-en="Active Classes" data-ar="الصفوف النشطة">Active Classes</p>
-              <h3 class="fw-bold mb-0 display-6" style="color: var(--text-primary);">{{ $activeClassesCount }}</h3>
-            </div>
-          </div>
-          <!-- Stat 3 -->
-          <div class="col-6 col-xl-3">
-            <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
-              <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: rgba(255, 71, 87, 0.1); color: #ff4757;">
-                  <i class="bi bi-check2-square fs-4"></i>
-                </div>
-              </div>
-              <p class="mb-2 text-sm opacity-75 fw-medium" data-en="Pending Reviews" data-ar="مراجعات معلقة">Pending Reviews</p>
-              <h3 class="fw-bold mb-0 display-6" style="color: var(--text-primary);">{{ $pendingReviewsCount }}</h3>
-            </div>
-          </div>
-          <!-- Stat 4 -->
-          <div class="col-6 col-xl-3">
-            <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
-              <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
-                  <i class="bi bi-star-fill fs-4"></i>
-                </div>
-                <span class="text-sm fw-bold px-3 py-2 rounded-pill" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">/ 5.0</span>
-              </div>
-              <p class="mb-2 text-sm opacity-75 fw-medium" data-en="Average Rating" data-ar="متوسط التقييم">Average Rating</p>
-              <h3 class="fw-bold mb-0 display-6" style="color: var(--text-primary);">{{ number_format($averageRating, 1) }}</h3>
-            </div>
-          </div>
-        </section>
 
-        <!-- ════ Finance Panel ════ -->
-        @include('teacher.dashboard._finance-panel')
-
-        <div class="row g-4 g-lg-5">
-          <!-- Upcoming Sessions -->
-          <div class="col-xl-8 fade-in-up delay-2">
-            <div class="d-flex align-items-center justify-content-between mb-4">
-              <h3 class="h4 fw-bold mb-0 border-start border-4 ps-3" style="border-color: var(--accent-color) !important; font-family: 'Tajawal', 'Almarai', sans-serif;" data-en="Today's Sessions" data-ar="جلسات اليوم">Today's Sessions</h3>
-              <a href="{{ route('teacher.schedule.index') }}" class="text-decoration-none text-sm fw-medium d-flex align-items-center gap-1" style="color: var(--accent-color);">
-                <span data-en="Schedule" data-ar="الجدول">Schedule</span>
-                <i class="bi bi-arrow-right rtl:rotate-180"></i>
-              </a>
-            </div>
-
-            <div class="d-flex flex-column gap-4">
               @forelse($todaysSessions as $sessionGroup)
-              <!-- Session Item -->
-              <div class="glass-panel rounded-4 p-4 p-md-5 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-4 transition-all hover-glow border-start border-4">
-                <div class="d-flex align-items-center gap-4">
-                  <div class="rounded-circle p-3 d-flex align-items-center justify-content-center shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); width: 64px; height: 64px;">
-                    <i class="bi bi-camera-video fs-3" style="color: var(--accent-color);"></i>
+                @php
+                  $st = $sessionGroup->start_time ? \Carbon\Carbon::parse($sessionGroup->start_time) : null;
+                  $et = $sessionGroup->end_time ? \Carbon\Carbon::parse($sessionGroup->end_time) : null;
+                @endphp
+                <div class="ph-session">
+                  <span class="ph-time">{{ $st ? $st->format('h:i') : '—' }}<small>{{ $st ? $st->format('A') : '' }}</small></span>
+                  <div class="ph-session__body">
+                    <h3 class="ph-session__title">{{ $sessionGroup->name }}</h3>
+                    <div class="ph-session__sub">
+                      <span><i class="bi bi-book me-1" aria-hidden="true"></i>{{ $sessionGroup->subject->name ?? '' }}</span>
+                      @if($st && $et)
+                        <span><i class="bi bi-clock me-1" aria-hidden="true"></i><bdi>{{ $st->format('h:i A') }} – {{ $et->format('h:i A') }}</bdi></span>
+                      @endif
+                    </div>
                   </div>
-                  <div>
-                    <h5 class="mb-2 fs-5 fw-bold" style="color: var(--text-primary);">{{ $sessionGroup->name }} - {{ $sessionGroup->subject->name ?? '' }}</h5>
-                    <span class="text-sm opacity-75 fw-medium">
-                        <i class="bi bi-clock me-2 text-gold"></i>
-                        {{ \Carbon\Carbon::parse($sessionGroup->start_time)->format('h:i A') }} - {{ \Carbon\Carbon::parse($sessionGroup->end_time)->format('h:i A') }}
-                    </span>
-                  </div>
+                  <a href="{{ route('teacher.groups.show', \Illuminate\Support\Facades\Crypt::encryptString($sessionGroup->id)) }}" class="btn btn-luxury btn-sm px-3 rounded-pill ph-session__action">
+                    <span data-en="Open group" data-ar="فتح المجموعة">فتح المجموعة</span>
+                  </a>
                 </div>
-                <a href="{{ route('teacher.groups.show', \Illuminate\Support\Facades\Crypt::encryptString($sessionGroup->id)) }}" class="btn btn-luxury px-5 py-3 align-self-start align-self-sm-center fw-bold rounded-pill" data-en="Open Group" data-ar="فتح المجموعة">Open Group</a>
-              </div>
               @empty
-              <div class="text-center opacity-75 py-5 glass-panel rounded-4">
-                  <i class="bi bi-calendar-x fs-1 mb-3 d-block text-gold"></i>
-                  <p class="fs-5 fw-medium" data-en="No sessions scheduled for today." data-ar="لا يوجد جلسات مجدولة لليوم.">No sessions scheduled for today.</p>
-              </div>
+                <div class="ph-card ph-empty">
+                  <i class="bi bi-calendar-x" aria-hidden="true"></i>
+                  <p data-en="No sessions scheduled for today." data-ar="لا يوجد جلسات مجدولة لليوم.">لا يوجد جلسات مجدولة لليوم.</p>
+                  <a href="{{ route('teacher.availability.index') }}" class="ph-link"><span data-en="Manage my available times" data-ar="إدارة أوقاتي المتاحة">إدارة أوقاتي المتاحة</span></a>
+                </div>
               @endforelse
-            </div>
+            </section>
+
+            {{-- Finance --}}
+            @include('teacher.dashboard._finance-panel')
           </div>
 
-          <!-- Quick Actions -->
-          <div class="col-xl-4 fade-in-up delay-3">
-            <h3 class="h4 fw-bold mb-4 border-start border-4 ps-3" style="border-color: var(--accent-color) !important; font-family: 'Tajawal', 'Almarai', sans-serif;" data-en="Quick Actions" data-ar="إجراءات سريعة">Quick Actions</h3>
-
-            <div class="d-flex flex-column gap-4">
-              <a href="{{ route('teacher.content.hub') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
-                  <i class="bi bi-journal-richtext fs-4"></i>
-                </div>
-                <div>
-                  <span class="fw-bold d-block mb-1 fs-5" style="color: var(--text-primary);" data-en="Content & Groups" data-ar="المحتوى والمجموعات">Content & Groups</span>
-                  <span class="text-sm opacity-75" data-en="Add content and manage your teaching groups" data-ar="أضف محتوى وادرس مجموعاتك التعليمية">Add content and manage your teaching groups</span>
-                </div>
-              </a>
-
-              <a href="{{ route('teacher.exams.create') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
-                  <i class="bi bi-journal-plus fs-4"></i>
-                </div>
-                <div>
-                  <span class="fw-bold d-block mb-1 fs-5" style="color: var(--text-primary);" data-en="Create New Exam" data-ar="إنشاء امتحان جديد">Create New Exam</span>
-                  <span class="text-sm opacity-75" data-en="Draft a new exam" data-ar="إعداد امتحان جديد">Draft a new exam</span>
-                </div>
-              </a>
-
-              <a href="{{ route('teacher.grading.index') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
-                  <i class="bi bi-file-earmark-check fs-4"></i>
-                </div>
-                <div>
-                  <span class="fw-bold d-block mb-1 fs-5" style="color: var(--text-primary);" data-en="Grade Exams" data-ar="رصد درجات الطلاب">Grade Exams</span>
-                  <span class="text-sm opacity-75" data-en="Review and grade submissions" data-ar="مراجعة ورصد الدرجات للامتحانات">Review and grade submissions</span>
-                </div>
-              </a>
-
-              <a href="{{ route('teacher.exams.index') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
-                  <i class="bi bi-card-checklist fs-4"></i>
-                </div>
-                <div>
-                  <span class="fw-bold d-block mb-1 fs-5" style="color: var(--text-primary);" data-en="Reviews" data-ar="مراجعات">Reviews</span>
-                  <span class="text-sm opacity-75" data-en="Review exams and questions" data-ar="مراجعة الامتحانات والأسئلة">Review exams and questions</span>
-                </div>
-              </a>
+          {{-- ═══════════ Aside ═══════════ --}}
+          <aside class="ph-stack fade-in-up delay-3">
+            <div class="ph-card">
+              <h2 class="ph-card__title mb-3"><i class="bi bi-lightning-charge" aria-hidden="true"></i><span data-en="Quick actions" data-ar="إجراءات سريعة">إجراءات سريعة</span></h2>
+              <div class="ph-actions">
+                <a href="{{ route('teacher.content.hub') }}" class="ph-action">
+                  <i class="bi bi-journal-richtext" aria-hidden="true"></i>
+                  <span><span data-en="Content & groups" data-ar="المحتوى والمجموعات">المحتوى والمجموعات</span><small data-en="Add lessons & files" data-ar="أضف الدروس والملفات">أضف الدروس والملفات</small></span>
+                </a>
+                <a href="{{ route('teacher.exams.create') }}" class="ph-action">
+                  <i class="bi bi-journal-plus" aria-hidden="true"></i>
+                  <span><span data-en="Create exam" data-ar="إنشاء امتحان">إنشاء امتحان</span><small data-en="Draft a new exam" data-ar="إعداد امتحان جديد">إعداد امتحان جديد</small></span>
+                </a>
+                <a href="{{ route('teacher.grading.index') }}" class="ph-action">
+                  <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+                  <span><span data-en="Grade exams" data-ar="رصد الدرجات">رصد الدرجات</span><small data-en="Review submissions" data-ar="مراجعة الإجابات">مراجعة الإجابات</small></span>
+                </a>
+                <a href="{{ route('teacher.exams.index') }}" class="ph-action">
+                  <i class="bi bi-card-checklist" aria-hidden="true"></i>
+                  <span><span data-en="Manage exams" data-ar="إدارة الامتحانات">إدارة الامتحانات</span><small data-en="Exams & questions" data-ar="الامتحانات والأسئلة">الامتحانات والأسئلة</small></span>
+                </a>
+              </div>
             </div>
-          </div>
+
+            <div class="ph-card">
+              <div class="ph-section-head mb-2">
+                <h2 class="ph-card__title mb-0"><i class="bi bi-journal-text" aria-hidden="true"></i><span data-en="Upcoming exams" data-ar="الامتحانات القادمة">الامتحانات القادمة</span></h2>
+                <a href="{{ route('teacher.exams.index') }}" class="ph-link"><span data-en="All" data-ar="الكل">الكل</span></a>
+              </div>
+              @if($nextExams->isEmpty())
+                <div class="ph-empty py-3">
+                  <i class="bi bi-journal-x" aria-hidden="true"></i>
+                  <p data-en="No upcoming exams." data-ar="لا توجد امتحانات قادمة.">لا توجد امتحانات قادمة.</p>
+                </div>
+              @else
+                <ul class="ph-list">
+                  @foreach($nextExams as $exam)
+                    @php $examGroups = $exam->groups->pluck('name')->implode('، ') ?: ($exam->group->name ?? ''); @endphp
+                    <li>
+                      <a href="{{ route('teacher.exams.preview', $exam) }}" class="ph-row">
+                        <span class="ph-row__icon"><i class="bi bi-file-earmark-text" aria-hidden="true"></i></span>
+                        <span class="ph-row__body">
+                          <span class="ph-row__title">{{ $exam->title }}</span>
+                          <span class="ph-row__sub">
+                            @if($exam->start_time)<span><i class="bi bi-calendar-event me-1" aria-hidden="true"></i><bdi>{{ $exam->start_time->format('Y-m-d H:i') }}</bdi></span>@endif
+                            @if($examGroups)<span>{{ $examGroups }}</span>@endif
+                          </span>
+                        </span>
+                      </a>
+                    </li>
+                  @endforeach
+                </ul>
+              @endif
+            </div>
+
+            <div class="ph-card">
+              <div class="ph-section-head mb-2">
+                <h2 class="ph-card__title mb-0"><i class="bi bi-person-exclamation" aria-hidden="true"></i><span data-en="Most absences" data-ar="الأكثر غياباً">الأكثر غياباً</span></h2>
+                <a href="{{ route('teacher.groups.index') }}" class="ph-link"><span data-en="Attendance" data-ar="الحضور">الحضور</span></a>
+              </div>
+              @if($absentees->isEmpty())
+                <div class="ph-empty py-3">
+                  <i class="bi bi-emoji-smile" aria-hidden="true"></i>
+                  <p data-en="No absences recorded." data-ar="لا يوجد غياب مسجّل.">لا يوجد غياب مسجّل.</p>
+                </div>
+              @else
+                <ul class="ph-list">
+                  @foreach($absentees as $row)
+                    <li class="ph-row">
+                      <span class="ph-row__icon ph-row__icon--danger"><i class="bi bi-person" aria-hidden="true"></i></span>
+                      <span class="ph-row__body">
+                        <span class="ph-row__title">{{ $row->student?->full_name_ar ?: ($row->student?->full_name_en ?: '—') }}</span>
+                      </span>
+                      <span class="ph-row__end ph-tag ph-tag--danger"><span>{{ $row->absences }}</span>&nbsp;<span data-en="absent" data-ar="غياب">غياب</span></span>
+                    </li>
+                  @endforeach
+                </ul>
+              @endif
+            </div>
+          </aside>
         </div>
 
 @endsection
-
-@push('styles')
-<style>
-/* Enhanced Hover states for Pro Max Aesthetic */
-.hover-glow:hover {
-    box-shadow: 0 15px 35px color-mix(in srgb, var(--accent-color) 15%, transparent) !important;
-    border-color: var(--accent-color) !important;
-    transform: translateY(-5px);
-}
-.btn.glass-panel:hover {
-    box-shadow: 0 10px 30px color-mix(in srgb, var(--accent-color) 10%, transparent) !important;
-    border-color: var(--accent-color) !important;
-}
-</style>
-@endpush
