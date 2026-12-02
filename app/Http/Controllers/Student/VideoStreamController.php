@@ -108,7 +108,7 @@ class VideoStreamController extends Controller
         abort_unless($resource->isVideo() && $resource->isReady(), 409, 'الفيديو غير جاهز للعرض بعد.');
 
         $student = Auth::guard('student')->user();
-        $deviceId = (string) $request->cookie(StudentDeviceLock::COOKIE);
+        $deviceId = StudentDeviceLock::read($request);
         $denials = app(StudentAccessDenialService::class);
 
         if ($deviceId === '') {
@@ -122,7 +122,7 @@ class VideoStreamController extends Controller
             $denials->deny(StudentAccessError::DEV_NOT_ALLOWED, 'هذا الجهاز غير مصرّح له بتشغيل الفيديو.', $student, $resource);
         }
 
-        $maxDevices = max(1, min(5, (int) ($student->max_devices ?: 1)));
+        $maxDevices = StudentDeviceLock::cap($student->max_devices);
 
         // Close any previous open session on THIS device only.
         VideoAccessLog::where('student_id', $student->id)
@@ -192,7 +192,7 @@ class VideoStreamController extends Controller
 
         $student = Auth::guard('student')->user();
         $token = (string) $request->query('st');
-        $deviceId = (string) $request->cookie(StudentDeviceLock::COOKIE);
+        $deviceId = StudentDeviceLock::read($request);
         $denials = app(StudentAccessDenialService::class);
 
         $log = VideoAccessLog::where('student_id', $student->id)

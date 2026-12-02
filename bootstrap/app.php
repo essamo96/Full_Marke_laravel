@@ -30,6 +30,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 | SymfonyRequest::HEADER_X_FORWARDED_AWS_ELB
         );
 
+        $middleware->encryptCookies(except: [
+            \App\Support\StudentDeviceLock::COOKIE,
+        ]);
+
         $middleware->alias([
             'admin.locale' => \App\Http\Middleware\SetAdminLocale::class,
             'site.locale' => \App\Http\Middleware\SetSiteLocale::class,

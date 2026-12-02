@@ -6,8 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cookie;
-use Illuminate\Support\Str;
 
 class LoginController extends Controller
 {
@@ -50,49 +48,15 @@ class LoginController extends Controller
                 ])->onlyInput('email');
             }
 
-            // Device lock: keyed off a random token in a long-lived cookie
-            // (survives IP/network changes, unique per browser), not the IP
-            // address. A student may hold up to $student->max_devices
-            // distinct devices at once (default 1; an admin can raise it to
-            // e.g. 2 for "phone + laptop") — the first max_devices
-            // browsers to log in claim those slots; anything beyond that is
-            // refused until an admin clears the account's devices (the
-            // "delete device" action).
-            $deviceId = $request->cookie(StudentDeviceLock::COOKIE);
-            if (! $deviceId) {
-                $deviceId = (string) Str::uuid();
-                Cookie::queue(StudentDeviceLock::COOKIE, $deviceId, StudentDeviceLock::COOKIE_MINUTES);
-            }
-
-            $lockedDeviceIds = $student->locked_device_ids;
-            $maxDevices = max(1, (int) $student->max_devices);
-            $isKnownDevice = in_array($deviceId, $lockedDeviceIds, true);
-
-            if (! $isKnownDevice && count($lockedDeviceIds) >= $maxDevices) {
-                Auth::guard('student')->logout();
-
-                return back()->withErrors([
-                    'email' => 'حسابك مسجّل الدخول حالياً من جهاز آخر. يرجى التواصل مع الإدارة لإلغاء ربط الجهاز إذا كنت تريد الدخول من جهاز جديد.',
-                ])->onlyInput('email');
-            }
-
-            $currentIp = $request->ip();
-            $updates = ['last_seen_at' => now(), 'locked_ip' => $currentIp];
-            if (! $isKnownDevice) {
-                $lockedDeviceIds[] = $deviceId;
-                $updates['locked_device_id'] = json_encode($lockedDeviceIds);
-                $updates['locked_device_id_set_at'] = now();
-            }
-            if (! $student->locked_ip_set_at) {
-                $updates['locked_ip_set_at'] = now();
-            }
-            $student->update($updates);
+            // Device lock: random UUID cookie (not IP). Password-proven login
+            // always succeeds; if this browser is new and slots are full the
+            // oldest slot is replaced and older sessions are force-logged-out.
+            // A lost cookie on the same phone therefore no longer looks like
+            // "someone else is logged in".
+            $deviceId = StudentDeviceLock::bind($request, $student);
 
             $request->session()->regenerate();
-            // Stamped so EnforceStudentDeviceLock can tell this session apart
-            // from one that existed before an admin's later "clear device"
-            // action (force_logout_after) — see that middleware for why.
-            $request->session()->put('student_logged_in_at', now()->timestamp);
+            StudentDeviceLock::stampLogin($request, $deviceId);
 
             return redirect()->intended(route('student.dashboard'))->with('show_welcome', true);
         }

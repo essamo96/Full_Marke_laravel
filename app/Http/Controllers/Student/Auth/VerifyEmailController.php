@@ -7,6 +7,7 @@ use App\Models\Student;
 use App\Models\EmailVerificationCode;
 use App\Actions\SendVerificationCodeAction;
 use App\Support\OtpDigits;
+use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
@@ -65,6 +66,8 @@ class VerifyEmailController extends Controller
         $request->session()->flash('show_welcome', true);
 
         Auth::guard('student')->login($student);
+        $request->session()->regenerate();
+        StudentDeviceLock::stampLogin($request, StudentDeviceLock::bind($request, $student->fresh()));
 
         return response()->json([
             'status' => 'success',

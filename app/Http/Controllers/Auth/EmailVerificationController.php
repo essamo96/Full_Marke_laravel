@@ -7,6 +7,7 @@ use App\Models\Guardian;
 use App\Models\Student;
 use App\Services\OtpService;
 use App\Support\OtpDigits;
+use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -65,6 +66,9 @@ class EmailVerificationController extends Controller
 
         Auth::guard($userType)->login($model);
         $request->session()->regenerate();
+        if ($userType === 'student' && $model instanceof Student) {
+            StudentDeviceLock::stampLogin($request, StudentDeviceLock::bind($request, $model->fresh()));
+        }
 
         return redirect()->route('site.home');
     }

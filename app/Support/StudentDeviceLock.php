@@ -2,16 +2,125 @@
 
 namespace App\Support;
 
+use App\Models\Student;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Str;
+
 /**
- * Shared constants for the student single-device lock, used by both the
- * login controller (which sets/checks the cookie) and the
- * EnforceStudentDeviceLock middleware (which re-checks it on every
- * subsequent request) so the cookie name/lifetime can't drift apart.
+ * Shared constants and helpers for the student device lock.
+ *
+ * The cookie value is a random UUID, not a secret — it is deliberately left
+ * unencrypted (see bootstrap encryptCookies except) so rotating APP_KEY does
+ * not look like a new phone. HttpOnly + SameSite still apply.
  */
 class StudentDeviceLock
 {
     public const COOKIE = 'fma_student_device_id';
 
+    public const SESSION_KEY = 'student_device_id';
+
+    public const LOGIN_STAMP = 'student_logged_in_at';
+
     // 10 years — effectively "until the student clears their browser data".
     public const COOKIE_MINUTES = 60 * 24 * 365 * 10;
+
+    public const MAX = 5;
+
+    public static function cap(null|int|string $maxDevices): int
+    {
+        return max(1, min(self::MAX, (int) ($maxDevices ?: 1)));
+    }
+
+    public static function read(Request $request): string
+    {
+        $fromCookie = trim((string) $request->cookie(self::COOKIE));
+        if ($fromCookie !== '') {
+            return $fromCookie;
+        }
+
+        return trim((string) $request->session()->get(self::SESSION_KEY, ''));
+    }
+
+    public static function queue(string $deviceId): void
+    {
+        Cookie::queue(cookie(
+            self::COOKIE,
+            $deviceId,
+            self::COOKIE_MINUTES,
+            '/',
+            config('session.domain'),
+            (bool) config('session.secure'),
+            true,
+            false,
+            config('session.same_site', 'lax')
+        ));
+    }
+
+    public static function remember(Request $request, string $deviceId): void
+    {
+        $request->session()->put(self::SESSION_KEY, $deviceId);
+        self::queue($deviceId);
+    }
+
+    /**
+     * Persist this browser as an allowed device. If the account is already
+     * at max_devices, the oldest slot is replaced and older sessions are
+     * marked for force-logout — password-proven login wins, so a lost
+     * cookie on the same phone is not a lockout.
+     */
+    public static function claim(Student $student, string $deviceId): void
+    {
+        $ids = $student->locked_device_ids;
+        $max = self::cap($student->max_devices);
+
+        if (in_array($deviceId, $ids, true)) {
+            return;
+        }
+
+        $ids[] = $deviceId;
+        if (count($ids) > $max) {
+            $ids = array_values(array_slice($ids, -$max));
+            $student->force_logout_after = now();
+        }
+
+        $student->locked_device_id = json_encode($ids);
+        $student->locked_device_id_set_at = now();
+    }
+
+    public static function bind(Request $request, Student $student): string
+    {
+        $deviceId = self::read($request) ?: (string) Str::uuid();
+        self::claim($student, $deviceId);
+
+        $updates = [
+            'last_seen_at' => now(),
+            'locked_ip' => $request->ip(),
+            'locked_device_id' => $student->locked_device_id,
+            'locked_device_id_set_at' => $student->locked_device_id_set_at,
+            'force_logout_after' => $student->force_logout_after,
+        ];
+        if (! $student->locked_ip_set_at) {
+            $updates['locked_ip_set_at'] = now();
+        }
+        $student->forceFill($updates)->save();
+
+        return $deviceId;
+    }
+
+    public static function stampLogin(Request $request, string $deviceId): void
+    {
+        $request->session()->put(self::LOGIN_STAMP, now()->timestamp);
+        self::remember($request, $deviceId);
+    }
+
+    public static function allows(Student $student, string $deviceId): bool
+    {
+        $ids = $student->locked_device_ids;
+        if ($ids === []) {
+            return true;
+        }
+
+        return $deviceId !== '' && in_array($deviceId, $ids, true);
+    }
 }

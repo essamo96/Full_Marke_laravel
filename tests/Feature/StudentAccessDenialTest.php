@@ -137,7 +137,7 @@ class StudentAccessDenialTest extends TestCase
 
         $this->withoutMiddleware(EnforceStudentDeviceLock::class)
             ->actingAs($student, 'student')
-            ->withCookie(StudentDeviceLock::COOKIE, 'other-device')
+            ->withUnencryptedCookie(StudentDeviceLock::COOKIE, 'other-device')
             ->postJson(route('student.video.start', $resource))
             ->assertForbidden()
             ->assertJsonPath('code', StudentAccessError::DEV_NOT_ALLOWED);
@@ -175,7 +175,7 @@ class StudentAccessDenialTest extends TestCase
         ]);
 
         $this->actingAs($student, 'student')
-            ->withCookie(StudentDeviceLock::COOKIE, $device)
+            ->withUnencryptedCookie(StudentDeviceLock::COOKIE, $device)
             ->getJson(route('student.video.stream', $resource).'?st=expired-token')
             ->assertForbidden()
             ->assertJsonPath('code', StudentAccessError::SES_EXPIRED);
@@ -198,7 +198,7 @@ class StudentAccessDenialTest extends TestCase
         ]);
 
         $this->actingAs($student, 'student')
-            ->withCookie(StudentDeviceLock::COOKIE, 'device-b')
+            ->withUnencryptedCookie(StudentDeviceLock::COOKIE, 'device-b')
             ->getJson(route('student.video.stream', $resource).'?st=session-a')
             ->assertForbidden()
             ->assertJsonPath('code', StudentAccessError::DEV_SESSION_MISMATCH);
