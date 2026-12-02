@@ -242,7 +242,7 @@
     var fillEl = el.querySelector('.smp-load-fill');
     var textEl = el.querySelector('.smp-load-text');
     // Typical time-to-ready on this device paces the easing between milestones.
-    var pace = Math.min(0.25, Math.max(0.06, 1200 / getEstimatedLoadMs() * 0.1));
+    var pace = Math.min(0.3, Math.max(0.1, 1500 / getEstimatedLoadMs() * 0.15));
 
     function paint() {
       if (done) return;
@@ -274,9 +274,11 @@
         done = true;
         clearInterval(interval);
         recordLoadMs(Date.now() - startedAt);
+        // Let the bar visibly complete before the overlay goes.
         fillEl.style.width = '100%';
-        el.classList.add('hidden');
-        setTimeout(function () { if (el.parentNode) el.remove(); }, 250);
+        textEl.textContent = 'جاهز';
+        setTimeout(function () { el.classList.add('hidden'); }, 220);
+        setTimeout(function () { if (el.parentNode) el.remove(); }, 480);
       },
       /** A real milestone: raise the ceiling (never lower it) and optionally relabel. */
       stage: function (ratio, text) {
