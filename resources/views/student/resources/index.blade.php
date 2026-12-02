@@ -246,6 +246,9 @@
 
     function openLessonVideo(resourceId, title) { openProtectedMedia(resourceId, title); }
     function openLessonLink(resourceId, title) { openProtectedMedia(resourceId, title); }
+    window.openProtectedMedia = openProtectedMedia;
+    window.openLessonVideo = openLessonVideo;
+    window.openLessonLink = openLessonLink;
 
     lessonMediaModalEl.addEventListener('hidden.bs.modal', function () {
       if (lessonMediaDestroy) {
@@ -322,6 +325,21 @@
         lessonDocumentDestroy();
         lessonDocumentDestroy = null;
       }
+    });
+
+    window.openLessonImage = openLessonImage;
+    window.openLessonDocument = openLessonDocument;
+
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-resource-open]');
+      if (!btn || btn.disabled) return;
+      var kind = btn.getAttribute('data-resource-open');
+      var id = btn.getAttribute('data-resource-id');
+      var title = btn.getAttribute('data-resource-title') || '';
+      if (!id) return;
+      if (kind === 'video' || kind === 'link') openProtectedMedia(id, title);
+      else if (kind === 'image') openLessonImage(id, title);
+      else if (kind === 'document') openLessonDocument(id, title);
     });
 
     if (window.StudentHlsShelf) {

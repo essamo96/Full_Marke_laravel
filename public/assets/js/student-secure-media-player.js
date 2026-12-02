@@ -103,8 +103,8 @@
       '.smp-quality-menu button.active{background:rgba(230,35,30,.85);}' +
       '.smp-quality-now{display:none;font-size:11px;opacity:.88;white-space:nowrap;flex-shrink:0;}' +
       '.smp-quality-now.on{display:block;}' +
-      '.smp-save{display:none;}' +
-      '.smp-save.on{display:inline-flex;}' +
+      '.smp-controls button.smp-save{display:none;}' +
+      '.smp-controls button.smp-save.on{display:inline-flex;}' +
       '.smp-big-play{position:absolute;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);cursor:pointer;}' +
       '.smp-big-play.hidden{display:none;}' +
       '.smp-big-play span{width:72px;height:72px;border-radius:50%;background:rgba(230,35,30,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
@@ -301,7 +301,14 @@
       qualityHandler(btn.getAttribute('data-q'));
     });
     saveBtn.addEventListener('click', function () {
-      if (saveHandler) saveHandler();
+      if (saveHandler) {
+        saveHandler();
+        return;
+      }
+      toast.textContent = 'الحفظ متاح للمحاضرات المرفوعة بعد التحويل، وليس لفيديوهات يوتيوب.';
+      toast.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 4000);
     });
     function onDocClick() {
       qualityMenu.classList.remove('open');

@@ -111,6 +111,31 @@ class PagesRenderTest extends TestCase
             ->assertOk()->assertSee('مورد على الوحدة')->assertSee('مورد عام');
     }
 
+    public function test_student_resources_open_media_from_data_attributes_not_inline_onclick(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $this->makeResource($s, $s['lesson1'], [], [
+            'type' => 'link',
+            'title' => 'محاضرة يوتيوب',
+            'url' => 'https://youtu.be/abc123def45',
+        ]);
+
+        $html = $this->actingAs($student, 'student')
+            ->get(route('student.resources'))
+            ->assertOk()
+            ->assertSee('data-resource-open="link"', false)
+            ->getContent();
+
+        $this->assertStringNotContainsString('onclick="openLessonLink', $html);
+        $this->assertStringNotContainsString('onclick="openLessonVideo', $html);
+        $scriptsAt = strpos($html, 'function openLessonLink');
+        $bodyClose = strpos($html, '</body>');
+        $this->assertNotFalse($scriptsAt);
+        $this->assertNotFalse($bodyClose);
+        $this->assertLessThan($bodyClose, $scriptsAt, 'player scripts must load before </body>');
+    }
+
     // ------------------------------------------------------------------ teacher
 
     public function test_the_teacher_screens_render(): void

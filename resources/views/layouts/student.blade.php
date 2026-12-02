@@ -320,6 +320,6 @@
     }
   </script>
   @endauth
+  @stack('scripts')
 </body>
 </html>
-@stack('scripts')

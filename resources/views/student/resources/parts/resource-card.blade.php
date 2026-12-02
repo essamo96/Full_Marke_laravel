@@ -21,7 +21,9 @@
             class="{{ $cardClass }}"
             {{ ($isProcessing || $isFailed) ? 'disabled' : '' }}
             @if(!$isProcessing && !$isFailed)
-              onclick="openLessonVideo(@js($resource->getRouteKey()), @js($resource->title))"
+              data-resource-open="video"
+              data-resource-id="{{ $resource->getRouteKey() }}"
+              data-resource-title="{{ $resource->title }}"
             @endif>
       <div class="resource-icon-circle rounded-circle d-flex align-items-center justify-content-center flex-shrink-0">
         <i class="bi bi-{{ $icon }} fs-5"></i>
@@ -40,7 +42,9 @@
   @elseif($resource->type === 'document' && $isPdf)
     <button type="button"
             class="{{ $cardClass }}"
-            onclick="openLessonDocument(@js($resource->getRouteKey()), @js($resource->title))">
+            data-resource-open="document"
+            data-resource-id="{{ $resource->getRouteKey() }}"
+            data-resource-title="{{ $resource->title }}">
       <div class="resource-icon-circle rounded-circle d-flex align-items-center justify-content-center flex-shrink-0">
         <i class="bi bi-{{ $icon }} fs-5"></i>
       </div>
@@ -67,7 +71,9 @@
   @elseif($isImage)
     <button type="button"
             class="{{ $cardClass }}"
-            onclick="openLessonImage(@js($resource->getRouteKey()), @js($resource->title))">
+            data-resource-open="image"
+            data-resource-id="{{ $resource->getRouteKey() }}"
+            data-resource-title="{{ $resource->title }}">
       <div class="resource-icon-circle rounded-circle d-flex align-items-center justify-content-center flex-shrink-0">
         <i class="bi bi-image-fill fs-5"></i>
       </div>
@@ -81,7 +87,9 @@
   @elseif($isLinkLike)
     <button type="button"
             class="{{ $cardClass }}"
-            onclick="openLessonLink(@js($resource->getRouteKey()), @js($resource->title))">
+            data-resource-open="link"
+            data-resource-id="{{ $resource->getRouteKey() }}"
+            data-resource-title="{{ $resource->title }}">
       <div class="resource-icon-circle rounded-circle d-flex align-items-center justify-content-center flex-shrink-0">
         <i class="bi bi-{{ $icon }} fs-5"></i>
       </div>
