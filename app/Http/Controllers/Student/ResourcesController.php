@@ -21,10 +21,16 @@ class ResourcesController extends Controller
         $student = Auth::guard('student')->user();
         $studentId = (int) $student->id;
 
-        $subjectIds = $student->registrations()
+        $registrations = $student->registrations()
             ->whereIn('status', StudentContentGate::ACTIVE_STATUSES)
+            ->get(['subject_id', 'status']);
+
+        $subjectIds = $registrations->pluck('subject_id')->unique();
+        $paidSubjectIds = $registrations
+            ->whereIn('status', ['partially_paid', 'fully_paid'])
             ->pluck('subject_id')
-            ->unique();
+            ->unique()
+            ->all();
 
         $subjects = Subject::whereIn('id', $subjectIds)
             ->get()
@@ -39,6 +45,6 @@ class ResourcesController extends Controller
             ->filter(fn ($subject) => $subject->units->isNotEmpty() || $subject->general_resources->isNotEmpty())
             ->values();
 
-        return view('student.resources.index', compact('subjects'));
+        return view('student.resources.index', compact('subjects', 'paidSubjectIds'));
     }
 }

@@ -12,8 +12,12 @@
   $isPdf = $resource->type === 'document' && strtolower(pathinfo($resource->url ?? '', PATHINFO_EXTENSION)) === 'pdf';
   $isImage = $resource->isImage();
   $isLinkLike = $resource->isExternalLink();
+  $canOfferSave = (($isVideo && ! $isProcessing && ! $isFailed) || $isLinkLike);
+  $saveKind = $isLinkLike ? 'youtube' : ($resource->hasHls() ? 'hls' : 'pending');
+  $savePaid = in_array((int) $resource->subject_id, $paidSubjectIds ?? [], true);
   $cardClass = 'resource-card d-flex align-items-center gap-3 p-3 rounded-3 text-decoration-none h-100 w-100 border-0 text-start'
-      . ($resource->allow_download ? ' has-download' : '');
+      . ($resource->allow_download ? ' has-download' : '')
+      . ($canOfferSave ? ' has-save' : '');
 @endphp
 <div class="col-md-6 col-xxl-4 position-relative">
   @if($isVideo)
@@ -100,6 +104,17 @@
         @endif
       </div>
     </button>
+  @endif
+
+  @if($canOfferSave)
+    <button type="button"
+            class="resource-save-btn{{ $resource->allow_download ? ' with-download' : '' }}"
+            data-resource-save
+            data-resource-id="{{ $resource->getRouteKey() }}"
+            data-resource-title="{{ $resource->title }}"
+            data-resource-kind="{{ $saveKind }}"
+            data-resource-paid="{{ $savePaid ? '1' : '0' }}"
+            title="حفظ المحاضرة داخل حسابك على هذا المتصفح">حفظ على حسابي</button>
   @endif
 
   @if($resource->allow_download)

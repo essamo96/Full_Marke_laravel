@@ -331,6 +331,13 @@
     window.openLessonDocument = openLessonDocument;
 
     document.addEventListener('click', function (e) {
+      var saveBtn = e.target.closest('[data-resource-save]');
+      if (saveBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        saveResourceToAccount(saveBtn);
+        return;
+      }
       var btn = e.target.closest('[data-resource-open]');
       if (!btn || btn.disabled) return;
       var kind = btn.getAttribute('data-resource-open');
@@ -341,6 +348,110 @@
       else if (kind === 'image') openLessonImage(id, title);
       else if (kind === 'document') openLessonDocument(id, title);
     });
+
+    function saveToast(message) {
+      var el = document.getElementById('resourceSaveToast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'resourceSaveToast';
+        el.style.cssText = 'position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(-50%);z-index:2000;background:rgba(10,10,14,.94);color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;max-width:90%;text-align:center;';
+        document.body.appendChild(el);
+      }
+      el.textContent = message;
+      el.style.display = 'block';
+      clearTimeout(saveToast.timer);
+      saveToast.timer = setTimeout(function () { el.style.display = 'none'; }, 4000);
+    }
+
+    function paintSaveButtons() {
+      document.querySelectorAll('[data-resource-save]').forEach(function (btn) {
+        var id = btn.getAttribute('data-resource-id');
+        var saved = window.StudentHlsShelf && StudentHlsShelf.has(id);
+        btn.textContent = saved ? 'محفوظ على حسابي' : 'حفظ على حسابي';
+        btn.classList.toggle('is-saved', !!saved);
+      });
+    }
+
+    function preferredSaveQuality() {
+      try {
+        var v = localStorage.getItem('smpQuality');
+        return v === 'high' ? 'high' : 'low';
+      } catch (e) {
+        return 'low';
+      }
+    }
+
+    function saveResourceToAccount(btn) {
+      var shelf = window.StudentHlsShelf;
+      if (!shelf) {
+        saveToast('تعذّر الحفظ على هذا المتصفح');
+        return;
+      }
+      var id = btn.getAttribute('data-resource-id');
+      var title = btn.getAttribute('data-resource-title') || '';
+      var kind = btn.getAttribute('data-resource-kind') || '';
+      var paid = btn.getAttribute('data-resource-paid') === '1';
+      if (!id || btn.classList.contains('is-busy')) return;
+
+      if (shelf.has(id)) {
+        shelf.forget(id);
+        paintSaveButtons();
+        saveToast('أُزيلت المحاضرة من حسابك على هذا المتصفح');
+        return;
+      }
+
+      if (kind === 'pending') {
+        saveToast('الحفظ يظهر بعد اكتمال تحويل المحاضرة');
+        return;
+      }
+      if (kind === 'hls' && !paid) {
+        saveToast('حفظ المحاضرة داخل الحساب متاح بعد تسديد الرسوم');
+        return;
+      }
+      if (kind === 'youtube' || kind === 'link') {
+        shelf.bookmark({ resourceId: id, title: title, kind: 'youtube', quality: 'online' }).then(function () {
+          paintSaveButtons();
+          saveToast('أُضيفت إلى محاضراتك المحفوظة — التشغيل من المنصة');
+        });
+        return;
+      }
+      if (!window.caches) {
+        saveToast('هذا المتصفح لا يدعم الحفظ داخل المنصة');
+        return;
+      }
+
+      btn.classList.add('is-busy');
+      btn.textContent = 'جاري الحفظ…';
+      var startUrl = '{{ url('student/videos') }}/' + encodeURIComponent(id) + '/start';
+      fetch(startUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': studentMediaOpts.csrfToken },
+      }).then(function (res) {
+        if (!res.ok) throw new Error('تعذّر بدء الحفظ');
+        return res.json();
+      }).then(function (session) {
+        if (!session || session.kind !== 'hls' || !session.can_save) {
+          throw new Error('الحفظ يحتاج اكتمال تحويل الجودة أولاً');
+        }
+        return shelf.save({
+          resourceId: id,
+          title: title,
+          quality: preferredSaveQuality(),
+          session: session,
+        });
+      }).then(function () {
+        saveToast('حُفظت المحاضرة على حسابك في هذا المتصفح');
+      }).catch(function (err) {
+        saveToast((err && err.message) || 'تعذّر الحفظ');
+      }).then(function () {
+        btn.classList.remove('is-busy');
+        paintSaveButtons();
+      });
+    }
+
+    document.addEventListener('fma-hls-shelf-changed', paintSaveButtons);
+    paintSaveButtons();
 
     if (window.StudentHlsShelf) {
       StudentHlsShelf.mountPanel(document.getElementById('savedLecturesShelf'), {

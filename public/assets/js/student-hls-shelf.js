@@ -68,7 +68,24 @@
   }
 
   function qualityLabel(q) {
-    return q === 'high' ? 'جودة عالية' : 'توفير البيانات';
+    if (q === 'high') return 'جودة عالية';
+    if (q === 'low') return 'توفير البيانات';
+    return 'من المنصة';
+  }
+
+  function bookmark(opts) {
+    var id = String(opts.resourceId || '');
+    if (!id) return Promise.reject(new Error('المحاضرة غير معروفة'));
+    upsert({
+      id: id,
+      title: opts.title || 'محاضرة',
+      quality: opts.quality || 'online',
+      kind: opts.kind || 'link',
+      segments: 0,
+      bytes: 0,
+      savedAt: Date.now()
+    });
+    return Promise.resolve(find(id));
   }
 
   function openCache() {
@@ -331,6 +348,7 @@
     qualityLabel: qualityLabel,
     loader: createLoader,
     save: save,
+    bookmark: bookmark,
     forget: forget,
     abort: abort,
     mountPanel: mountPanel

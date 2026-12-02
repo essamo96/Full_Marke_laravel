@@ -17,6 +17,51 @@
     padding-inline-end: 64px !important;
 }
 
+.resource-card.has-save {
+    padding-inline-end: 148px !important;
+}
+
+.resource-card.has-save.has-download {
+    padding-inline-end: 200px !important;
+}
+
+.resource-save-btn {
+    position: absolute;
+    top: 50%;
+    inset-inline-end: 16px;
+    transform: translateY(-50%);
+    z-index: 10;
+    appearance: none;
+    border: 0;
+    background: rgba(230, 35, 30, .92);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    padding: .45rem .8rem;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 42%;
+}
+
+.resource-save-btn.with-download {
+    inset-inline-end: 68px;
+}
+
+.resource-save-btn:hover {
+    background: #c91812;
+}
+
+.resource-save-btn.is-saved {
+    background: rgba(16, 185, 129, .92);
+}
+
+.resource-save-btn.is-busy {
+    opacity: .75;
+    cursor: wait;
+}
+
 .resource-card .resource-text {
     min-width: 0;
     overflow-wrap: anywhere;

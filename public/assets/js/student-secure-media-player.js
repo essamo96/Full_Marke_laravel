@@ -103,8 +103,7 @@
       '.smp-quality-menu button.active{background:rgba(230,35,30,.85);}' +
       '.smp-quality-now{display:none;font-size:11px;opacity:.88;white-space:nowrap;flex-shrink:0;}' +
       '.smp-quality-now.on{display:block;}' +
-      '.smp-controls button.smp-save{display:none;}' +
-      '.smp-controls button.smp-save.on{display:inline-flex;}' +
+      '.smp-controls button.smp-save{display:inline-flex;width:auto;padding:0 10px;font-size:12px;font-weight:700;}' +
       '.smp-big-play{position:absolute;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);cursor:pointer;}' +
       '.smp-big-play.hidden{display:none;}' +
       '.smp-big-play span{width:72px;height:72px;border-radius:50%;background:rgba(230,35,30,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
@@ -301,14 +300,7 @@
       qualityHandler(btn.getAttribute('data-q'));
     });
     saveBtn.addEventListener('click', function () {
-      if (saveHandler) {
-        saveHandler();
-        return;
-      }
-      toast.textContent = 'الحفظ متاح للمحاضرات المرفوعة بعد التحويل، وليس لفيديوهات يوتيوب.';
-      toast.classList.add('show');
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 4000);
+      if (saveHandler) saveHandler();
     });
     function onDocClick() {
       qualityMenu.classList.remove('open');
@@ -327,9 +319,14 @@
         qualityWrap.classList.remove('is-soon');
         qualityBtn.disabled = false;
         qualityHandler = api && api.onQuality;
-        saveHandler = api && api.onSave;
-        saveBtn.classList.toggle('on', !!(api && api.canSave));
+        if (api && api.onSave) saveHandler = api.onSave;
+        saveBtn.classList.add('on');
         this.setQualityUi(qualityPreference(), null);
+        if (api && api.saved) this.setSaveState('saved');
+      },
+      enableSave: function (api) {
+        saveHandler = api && api.onSave;
+        saveBtn.classList.add('on');
         this.setSaveState(api && api.saved ? 'saved' : 'idle');
       },
       showQualitySoon: function () {
@@ -753,6 +750,10 @@
     function onSave() {
       var shelf = global.StudentHlsShelf;
       if (!shelf || saving) return;
+      if (!session.can_save) {
+        ui.controls.showToast('حفظ المحاضرة داخل الحساب متاح بعد تسديد الرسوم');
+        return;
+      }
       if (shelf.has(opts.resourceId)) {
         shelf.forget(opts.resourceId);
         ui.controls.setSaveState('idle');
@@ -819,7 +820,7 @@
     ui.controls.enableHls({
       onQuality: onQuality,
       onSave: onSave,
-      canSave: !!session.can_save && !!(global.StudentHlsShelf && global.caches),
+      canSave: true,
       saved: !!(global.StudentHlsShelf && global.StudentHlsShelf.has(opts.resourceId)),
     });
     updateQualityUi();
@@ -1159,6 +1160,38 @@
 
     var ui = { loader: loader, controls: controls, fullscreen: fullscreen };
     var localOpts = Object.assign({}, opts, { stage: stage });
+
+    function accountSaveBookmark() {
+      var shelf = global.StudentHlsShelf;
+      if (!shelf) {
+        controls.showToast('تعذّر الحفظ على هذا المتصفح');
+        return;
+      }
+      if (shelf.has(opts.resourceId)) {
+        shelf.forget(opts.resourceId);
+        controls.setSaveState('idle');
+        controls.showToast('أُزيلت المحاضرة من حسابك على هذا المتصفح');
+        return;
+      }
+      controls.setSaveState('busy');
+      Promise.resolve(shelf.bookmark({
+        resourceId: opts.resourceId,
+        title: opts.title || '',
+        kind: 'youtube',
+        quality: 'online',
+      })).then(function () {
+        controls.setSaveState('saved');
+        controls.showToast('أُضيفت إلى محاضراتك المحفوظة — التشغيل من المنصة');
+      }).catch(function (err) {
+        controls.setSaveState('idle');
+        controls.showToast((err && err.message) || 'تعذّر الحفظ');
+      });
+    }
+
+    controls.enableSave({
+      onSave: accountSaveBookmark,
+      saved: !!(global.StudentHlsShelf && global.StudentHlsShelf.has(opts.resourceId)),
+    });
 
     function fail(message) {
       loader.destroy();

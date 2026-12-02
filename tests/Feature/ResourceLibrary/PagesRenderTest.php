@@ -125,6 +125,7 @@ class PagesRenderTest extends TestCase
             ->get(route('student.resources'))
             ->assertOk()
             ->assertSee('data-resource-open="link"', false)
+            ->assertSee('حفظ على حسابي')
             ->getContent();
 
         $this->assertStringNotContainsString('onclick="openLessonLink', $html);
