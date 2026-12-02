@@ -91,30 +91,37 @@
       '.smp-shield-tr{top:0;right:0;width:120px;height:80px;}' +
       '.smp-shield-br{right:0;bottom:0;width:150px;height:58px;}' +
       '.smp-shield-bottom{left:0;right:150px;bottom:0;height:14px;}' +
-      '.smp-controls{position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;gap:8px;padding:10px 12px;background:linear-gradient(transparent,rgba(0,0,0,.88));color:#fff;font:13px/1.2 system-ui,sans-serif;flex-wrap:wrap;}' +
-      '.smp-controls button{appearance:none;border:0;background:rgba(255,255,255,.12);color:#fff;width:36px;height:36px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}' +
-      '.smp-controls button:hover{background:rgba(230,35,30,.85);}' +
-      '.smp-controls button.smp-wide{width:auto;padding:0 10px;font-size:12px;font-weight:700;}' +
-      '.smp-progress-wrap{flex:1;position:relative;min-width:80px;height:10px;display:flex;align-items:center;}' +
+      '.smp-controls{position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:8px;padding:12px 12px 14px;background:linear-gradient(180deg,transparent 0%,rgba(0,0,0,.55) 28%,rgba(0,0,0,.92) 100%);color:#fff;font:13px/1.2 Tajawal,system-ui,sans-serif;}' +
+      '.smp-ctrl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;}' +
+      '.smp-ctrl-cluster{display:flex;align-items:center;gap:6px;min-width:0;}' +
+      '.smp-ctrl-end{margin-inline-start:auto;flex-shrink:1;max-width:58%;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}' +
+      '.smp-ctrl-end::-webkit-scrollbar{display:none;}' +
+      '.smp-controls button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;width:44px;height:44px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}' +
+      '.smp-controls button:hover,.smp-controls button:focus-visible{background:#e6231e;outline:none;}' +
+      '.smp-controls button.smp-wide{width:auto;min-height:44px;padding:0 12px;font-size:12px;font-weight:700;}' +
+      '.smp-progress-wrap{position:relative;width:100%;flex:none;min-width:0;height:18px;display:flex;align-items:center;direction:ltr;}' +
       '.smp-buffer{position:absolute;left:0;right:0;height:6px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;pointer-events:none;}' +
-      '.smp-buffer-fill{height:100%;width:0;background:rgba(255,255,255,.4);}' +
+      '.smp-buffer-fill{height:100%;width:0;background:rgba(197,168,128,.55);}' +
       '.smp-progress{position:relative;z-index:1;width:100%;height:6px;border-radius:999px;accent-color:#e6231e;cursor:pointer;background:transparent;}' +
-      '.smp-time{min-width:92px;text-align:center;opacity:.9;font-variant-numeric:tabular-nums;flex-shrink:0;}' +
+      '.smp-time{min-width:4.6rem;text-align:start;opacity:.95;font-variant-numeric:tabular-nums;flex-shrink:0;font-size:12px;font-weight:600;letter-spacing:.02em;}' +
       '.smp-quality-wrap{position:relative;flex-shrink:0;display:none;}' +
       '.smp-quality-wrap.on{display:inline-flex;align-items:center;}' +
       '.smp-quality-wrap.is-soon button{opacity:.55;cursor:not-allowed;}' +
-      '.smp-quality-wrap .smp-wide{min-width:158px;font-weight:700;}' +
-      '.smp-quality-menu{display:none;position:absolute;bottom:42px;inset-inline-end:0;background:rgba(10,10,14,.96);border-radius:10px;padding:6px;min-width:168px;z-index:25;}' +
+      '.smp-quality-wrap .smp-wide{min-width:0;font-weight:700;}' +
+      '.smp-save-short,.smp-q-short{display:none;}' +
+      '.smp-quality-menu{display:none;position:absolute;bottom:48px;inset-inline-end:0;background:rgba(10,10,14,.96);border-radius:10px;padding:6px;min-width:168px;z-index:25;}' +
       '.smp-quality-menu.open{display:block;}' +
-      '.smp-quality-menu button{width:100%;height:auto;padding:8px 10px;border-radius:8px;justify-content:flex-start;margin:0 0 4px;font-size:12px;font-weight:600;}' +
+      '.smp-quality-menu button{width:100%;height:auto;min-height:40px;padding:8px 10px;border-radius:8px;justify-content:flex-start;margin:0 0 4px;font-size:12px;font-weight:600;}' +
       '.smp-quality-menu button:last-child{margin:0;}' +
-      '.smp-quality-menu button.active{background:rgba(230,35,30,.85);}' +
+      '.smp-quality-menu button.active{background:#e6231e;}' +
       '.smp-quality-now{display:none;font-size:11px;opacity:.88;white-space:nowrap;flex-shrink:0;}' +
       '.smp-quality-now.on{display:block;}' +
-      '.smp-controls button.smp-save{display:inline-flex;width:auto;padding:0 10px;font-size:12px;font-weight:700;}' +
-      '.smp-big-play{position:absolute;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);cursor:pointer;}' +
+      '.smp-controls button.smp-save{display:inline-flex;width:auto;padding:0 12px;font-size:12px;font-weight:700;background:rgba(197,168,128,.22);color:#f3e6c8;}' +
+      '.smp-controls button.smp-save.is-saved{background:#059669;color:#fff;}' +
+      '.smp-controls button.smp-save.is-busy{background:#e6231e;color:#fff;}' +
+      '.smp-big-play{position:absolute;top:0;left:0;right:0;bottom:84px;z-index:15;display:flex;align-items:center;justify-content:center;background:transparent;cursor:pointer;}' +
       '.smp-big-play.hidden{display:none;}' +
-      '.smp-big-play span{width:72px;height:72px;border-radius:50%;background:rgba(230,35,30,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
+      '.smp-big-play span{width:68px;height:68px;border-radius:50%;background:#e6231e;display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
       '.smp-loading{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;background:rgba(10,10,14,.88);color:#fff;}' +
       '.smp-loading.hidden{display:none;}' +
       '.smp-spinner{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#e6231e;animation:smpSpin .9s linear infinite;}' +
@@ -135,21 +142,31 @@
       '.smp-root:fullscreen,.smp-root:-webkit-full-screen{width:100vw;height:100vh;border-radius:0;}' +
       '.modal.video-is-fullscreen .modal-header{display:none!important;}' +
       '@media (max-width:768px){' +
-        '.smp-root{min-height:180px;}' +
-        '.smp-controls{padding:8px 8px 14px;gap:6px;}' +
-        '.smp-controls button{width:42px;height:42px;}' +
-        '.smp-controls button.smp-wide,.smp-controls button.smp-save{width:auto;height:42px;padding:0 9px;font-size:11px;}' +
-        '.smp-time{min-width:0;font-size:11px;}' +
-        '.smp-progress-wrap{flex:1 1 100%;order:8;min-width:0;height:16px;}' +
+        '.smp-root{min-height:200px;}' +
+        '.smp-controls{padding:10px 10px max(12px, env(safe-area-inset-bottom));gap:6px;}' +
+        '.smp-ctrl-row{min-height:48px;gap:6px;}' +
+        '.smp-controls button{width:44px;height:44px;}' +
+        '.smp-controls button.smp-wide,.smp-controls button.smp-save{width:auto;min-height:44px;height:44px;padding:0 10px;font-size:12px;}' +
+        '.smp-time{min-width:auto;font-size:12px;}' +
+        '.smp-progress-wrap{height:22px;}' +
         '.smp-progress,.smp-buffer{height:8px;}' +
-        '.smp-quality-wrap .smp-wide{min-width:0;}' +
-        '.smp-resume{bottom:72px;inset-inline:12px;inset-inline-end:auto;}' +
-        '.smp-big-play span{width:64px;height:64px;font-size:24px;}' +
+        '.smp-save-full,.smp-q-full{display:none;}' +
+        '.smp-save-short,.smp-q-short{display:inline;}' +
+        '.smp-quality-now{display:none!important;}' +
+        '.smp-resume{bottom:96px;inset-inline-end:12px;}' +
+        '.smp-big-play{bottom:96px;}' +
+        '.smp-big-play span{width:60px;height:60px;font-size:22px;}' +
+        '.smp-ctrl-end{max-width:52%;}' +
+      '}' +
+      '@media (max-width:380px){' +
+        '.smp-controls button[data-act="rewind"],.smp-controls button[data-act="forward"]{display:none;}' +
       '}' +
       '@media (min-width:769px) and (max-width:1024px){' +
-        '.smp-controls button{width:40px;height:40px;}' +
-        '.smp-progress-wrap{min-width:120px;}' +
-      '}';
+        '.smp-controls button{width:44px;height:44px;}' +
+        '.smp-progress-wrap{height:16px;}' +
+        '.smp-big-play{bottom:88px;}' +
+      '}' +
+      '@media (prefers-reduced-motion:reduce){.smp-spinner{animation:none;}.smp-load-fill{transition:none;}}';
     document.head.appendChild(style);
   }
 
@@ -273,27 +290,37 @@
     var bar = document.createElement('div');
     bar.className = 'smp-controls';
     bar.innerHTML =
-      '<button type="button" data-act="play" title="تشغيل / إيقاف">▶</button>' +
-      '<button type="button" data-act="rewind" title="تأخير 10 ثوان" style="font-size:14px;line-height:1;">⏪</button>' +
-      '<button type="button" data-act="forward" title="تقديم 10 ثوان" style="font-size:14px;line-height:1;">⏩</button>' +
       '<div class="smp-progress-wrap">' +
         '<div class="smp-buffer"><div class="smp-buffer-fill" data-act="buffer"></div></div>' +
-        '<input type="range" class="smp-progress" data-act="seek" min="0" max="1000" value="0" step="1">' +
+        '<input type="range" class="smp-progress" data-act="seek" min="0" max="1000" value="0" step="1" aria-label="شريط التقدم">' +
       '</div>' +
-      '<div class="smp-time" data-act="time">0:00 / 0:00</div>' +
-      '<button type="button" data-act="speed" title="سرعة التشغيل" style="font-size:13px;font-weight:bold;">1x</button>' +
-      '<div class="smp-quality-wrap" data-act="quality-wrap">' +
-        '<button type="button" class="smp-wide" data-act="quality" title="اختيار جودة المشاهدة والحفظ">الجودة: تلقائي</button>' +
-        '<div class="smp-quality-menu" data-act="quality-menu">' +
-          '<button type="button" data-q="auto">تلقائي</button>' +
-          '<button type="button" data-q="low">توفير البيانات</button>' +
-          '<button type="button" data-q="high">جودة عالية</button>' +
+      '<div class="smp-ctrl-row">' +
+        '<div class="smp-ctrl-cluster">' +
+          '<button type="button" data-act="play" title="تشغيل / إيقاف" aria-label="تشغيل أو إيقاف">▶</button>' +
+          '<button type="button" data-act="rewind" title="تأخير 10 ثوان" aria-label="تأخير عشر ثوان">⏪</button>' +
+          '<button type="button" data-act="forward" title="تقديم 10 ثوان" aria-label="تقديم عشر ثوان">⏩</button>' +
+          '<div class="smp-time" data-act="time">0:00 / 0:00</div>' +
         '</div>' +
-      '</div>' +
-      '<span class="smp-quality-now" data-act="quality-now"></span>' +
-      '<button type="button" class="smp-wide smp-save" data-act="save" title="حفظ المقاطع المشفّرة داخل حسابك على هذا المتصفح — ليست ملفاً يمكن نسخه">حفظ على حسابي</button>' +
-      '<button type="button" data-act="mute" title="كتم">🔊</button>' +
-      '<button type="button" data-act="fs" title="ملء الشاشة داخل المنصة">⛶</button>';
+        '<div class="smp-ctrl-cluster smp-ctrl-end">' +
+          '<button type="button" data-act="speed" title="سرعة التشغيل" aria-label="سرعة التشغيل">1x</button>' +
+          '<div class="smp-quality-wrap" data-act="quality-wrap">' +
+            '<button type="button" class="smp-wide" data-act="quality" title="اختيار جودة المشاهدة والحفظ" aria-label="الجودة">' +
+              '<span class="smp-q-full">الجودة: تلقائي</span><span class="smp-q-short">تلقائي</span>' +
+            '</button>' +
+            '<div class="smp-quality-menu" data-act="quality-menu">' +
+              '<button type="button" data-q="auto">تلقائي</button>' +
+              '<button type="button" data-q="low">توفير البيانات</button>' +
+              '<button type="button" data-q="high">جودة عالية</button>' +
+            '</div>' +
+          '</div>' +
+          '<span class="smp-quality-now" data-act="quality-now"></span>' +
+          '<button type="button" class="smp-wide smp-save" data-act="save" title="حفظ داخل حسابك على هذا المتصفح" aria-label="حفظ على حسابي">' +
+            '<span class="smp-save-full">حفظ على حسابي</span><span class="smp-save-short">حفظ</span>' +
+          '</button>' +
+          '<button type="button" data-act="mute" title="كتم" aria-label="كتم الصوت">🔊</button>' +
+          '<button type="button" data-act="fs" title="ملء الشاشة داخل المنصة" aria-label="ملء الشاشة">⛶</button>' +
+        '</div>' +
+      '</div>';
     root.appendChild(bar);
 
     var playBtn = bar.querySelector('[data-act="play"]');
@@ -331,6 +358,17 @@
       if (mode === 'low') return 'توفير البيانات';
       if (mode === 'high') return 'جودة عالية';
       return 'تلقائي';
+    }
+
+    function fillPair(btn, fullSel, shortSel, fullText, shortText) {
+      var fullEl = btn.querySelector(fullSel);
+      var shortEl = btn.querySelector(shortSel);
+      if (fullEl && shortEl) {
+        fullEl.textContent = fullText;
+        shortEl.textContent = shortText;
+        return;
+      }
+      btn.textContent = fullText;
     }
 
     big.addEventListener('click', function () { handlers.togglePlay(); });
@@ -398,11 +436,12 @@
       showQualitySoon: function () {
         qualityWrap.classList.add('on', 'is-soon');
         qualityBtn.disabled = true;
-        qualityBtn.textContent = 'الجودة بعد التحويل';
+        fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة بعد التحويل', 'لاحقاً');
         qualityBtn.title = 'قائمة الجودة تظهر بعد اكتمال تحويل البث المتدرج';
       },
       setQualityUi: function (mode, currentName) {
-        qualityBtn.textContent = 'الجودة: ' + qualityLabel(mode);
+        var label = qualityLabel(mode);
+        fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة: ' + label, label);
         qualityMenu.querySelectorAll('[data-q]').forEach(function (btn) {
           btn.classList.toggle('active', btn.getAttribute('data-q') === mode);
         });
@@ -416,15 +455,14 @@
       },
       setSaveState: function (state) {
         saveBtn.disabled = state === 'busy';
+        saveBtn.classList.toggle('is-saved', state === 'saved');
+        saveBtn.classList.toggle('is-busy', state === 'busy');
         if (state === 'saved') {
-          saveBtn.textContent = 'محفوظ على حسابي';
-          saveBtn.style.background = 'rgba(16,185,129,.85)';
+          fillPair(saveBtn, '.smp-save-full', '.smp-save-short', 'محفوظ على حسابي', 'محفوظ');
         } else if (state === 'busy') {
-          saveBtn.textContent = 'جاري الحفظ…';
-          saveBtn.style.background = 'rgba(230,35,30,.85)';
+          fillPair(saveBtn, '.smp-save-full', '.smp-save-short', 'جاري الحفظ…', '…');
         } else {
-          saveBtn.textContent = 'حفظ على حسابي';
-          saveBtn.style.background = '';
+          fillPair(saveBtn, '.smp-save-full', '.smp-save-short', 'حفظ على حسابي', 'حفظ');
         }
       },
       setPrepNote: function (text) {
@@ -1274,7 +1312,7 @@
         quality: 'online',
       })).then(function () {
         controls.setSaveState('saved');
-        controls.showToast('أُضيفت إلى محاضراتك المحفوظة — التشغيل من المنصة');
+        controls.showToast('أُضيفت إلى التنزيلات — التشغيل من المنصة');
       }).catch(function (err) {
         controls.setSaveState('idle');
         controls.showToast((err && err.message) || 'تعذّر الحفظ');

@@ -285,6 +285,12 @@ class StudentDeviceChallengeTest extends TestCase
         $this->assertStringContainsString('isMobilePlayer', $player);
         $this->assertStringContainsString('مرّت', $player);
         $this->assertStringContainsString('enableWorker: !mobile', $player);
+        $this->assertStringContainsString('smp-ctrl-row', $player);
+        $this->assertStringContainsString('flex-direction:column', $player);
+        $this->assertStringContainsString('bottom:84px', $player);
+        $this->assertStringNotContainsString('flex:1 1 100%;order:8', $player);
+        $this->assertStringContainsString('width:44px;height:44px', $player);
+        $this->assertStringContainsString('smp-save-short', $player);
 
         $passkeys = (string) file_get_contents(public_path('assets/js/student-passkeys.js'));
         $this->assertStringContainsString('isSecureContext', $passkeys);
