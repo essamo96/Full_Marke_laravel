@@ -1066,7 +1066,9 @@
         if (!pinnedSaved) applyHlsQuality(hls, currentMode());
         updateQualityUi();
         if (!isMobilePlayer()) requestMediaPlay(video);
-        markReady();
+        // Not ready yet: only the playlist is in. The overlay stays until the
+        // first fragment arrives (FRAG_LOADED / loadeddata), so the bar does
+        // not vanish at ~10% and leave a black screen while data downloads.
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, function () { updateQualityUi(); });
       hls.on(Hls.Events.ERROR, function (_ev, error) {
