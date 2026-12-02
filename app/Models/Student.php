@@ -23,6 +23,7 @@ class Student extends Authenticatable implements PasskeyUser
         'status', 'email_verified_at', 'password', 'parent_id', 'study_branch_id',
         'locked_ip', 'locked_ip_set_at', 'last_seen_at',
         'locked_device_id', 'locked_device_id_set_at', 'force_logout_after', 'max_devices',
+        'device_replacements_reset_at',
     ];
 
     protected $hidden = [
@@ -41,6 +42,7 @@ class Student extends Authenticatable implements PasskeyUser
         'locked_device_id_set_at' => 'datetime',
         'force_logout_after' => 'datetime',
         'max_devices' => 'integer',
+        'device_replacements_reset_at' => 'datetime',
     ];
 
     /**
@@ -146,6 +148,11 @@ class Student extends Authenticatable implements PasskeyUser
     public function hasVerifiedEmail(): bool
     {
         return $this->isEmailVerified();
+    }
+
+    public function deviceEvents(): HasMany
+    {
+        return $this->hasMany(StudentDeviceEvent::class);
     }
 
     public function passkeys(): HasMany

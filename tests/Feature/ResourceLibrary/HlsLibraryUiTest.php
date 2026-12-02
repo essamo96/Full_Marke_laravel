@@ -153,4 +153,25 @@ class HlsLibraryUiTest extends TestCase
             ->expectsOutputToContain('Video / HLS')
             ->expectsOutputToContain('disabled');
     }
+
+    public function test_doctor_warns_when_app_url_is_http_and_rp_id_mismatches(): void
+    {
+        config([
+            'resource_library.video.enabled' => false,
+            'app.url' => 'http://wrong.example',
+            'passkeys.relying_party_id' => 'academy.example.com',
+        ]);
+
+        $this->assertSame('http://wrong.example', (string) config('app.url'));
+        $this->assertSame('academy.example.com', (string) config('passkeys.relying_party_id'));
+
+        $code = \Illuminate\Support\Facades\Artisan::call('library:doctor');
+        $output = \Illuminate\Support\Facades\Artisan::output();
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('WebAuthn', $output, $output);
+        $this->assertStringContainsString('wrong.example', $output, $output);
+        $this->assertStringContainsString('APP_URL is not https', $output, $output);
+        $this->assertStringContainsString('does not match rp_id', $output, $output);
+    }
 }

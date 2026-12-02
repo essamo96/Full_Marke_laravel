@@ -36,7 +36,7 @@
     @endif
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
     <script src="{{ asset('assets/vendor/resumable/resumable.js') }}"></script>
-    <script src="{{ asset('assets/js/secure-watermark.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
 
     <script>window.RL_CONFIG = @json($config);</script>
     <script src="{{ asset_ver($jsBase.'rl-core.js') }}"></script>

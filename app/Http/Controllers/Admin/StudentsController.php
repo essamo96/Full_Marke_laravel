@@ -10,6 +10,7 @@ use App\Models\Region;
 use App\Models\Guardian;
 use App\Notifications\StudentFeeDuesNotification;
 use App\Notifications\StudentForceLogoutNotification;
+use App\Services\StudentDeviceGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
@@ -319,9 +320,10 @@ class StudentsController extends AdminController
             $query->where('last_seen_at', '>=', now()->subMinutes(5));
         }
 
-        $students = $query->get(['id', 'full_name_ar', 'full_name_en', 'email', 'image', 'locked_ip', 'locked_device_id', 'locked_device_id_set_at', 'last_seen_at', 'max_devices']);
+        $students = $query->get(['id', 'full_name_ar', 'full_name_en', 'email', 'image', 'locked_ip', 'locked_device_id', 'locked_device_id_set_at', 'last_seen_at', 'max_devices', 'device_replacements_reset_at']);
 
-        $data = $students->map(function ($student) {
+        $guard = app(StudentDeviceGuard::class);
+        $data = $students->map(function ($student) use ($guard) {
             $deviceCount = count($student->locked_device_ids);
 
             return [
@@ -333,6 +335,8 @@ class StudentsController extends AdminController
                 'is_locked' => $deviceCount > 0,
                 'device_count' => $deviceCount,
                 'max_devices' => $student->max_devices,
+                'replacements_used' => $guard->replacementsUsed($student),
+                'replacements_limit' => (int) config('student_devices.replacements_per_window', 1),
                 'locked_device_id_set_at' => $student->locked_device_id_set_at?->format('Y-m-d H:i'),
                 'last_seen_at' => $student->last_seen_at?->diffForHumans(),
                 'is_online' => $student->is_online,
@@ -347,7 +351,7 @@ class StudentsController extends AdminController
      * accepted from whatever device they use (a new phone, browser, etc.),
      * and force-signs-out any session still open on the old device.
      */
-    public function postClearIp(Request $request)
+    public function postClearIp(Request $request, StudentDeviceGuard $devices)
     {
         $id = $request->input('id');
 
@@ -361,6 +365,8 @@ class StudentsController extends AdminController
         if (!$student) {
             return response()->json(['success' => false, 'message' => __('app.not_found')]);
         }
+
+        $devices->closeStreams($student, $student->locked_device_ids);
 
         $student->update([
             'locked_device_id' => null,
@@ -404,5 +410,23 @@ class StudentsController extends AdminController
         $student->update(['max_devices' => $request->integer('max_devices')]);
 
         return response()->json(['success' => true, 'message' => 'تم تحديث الحد الأقصى لعدد الأجهزة المسموح بها لهذا الطالب.']);
+    }
+
+    public function postResetReplacements(Request $request, StudentDeviceGuard $devices)
+    {
+        try {
+            $id = Crypt::decrypt($request->input('id'));
+        } catch (\Exception $e) {
+            return response()->json(['success' => false, 'message' => __('app.execution_error')]);
+        }
+
+        $student = Student::find($id);
+        if (! $student) {
+            return response()->json(['success' => false, 'message' => __('app.not_found')]);
+        }
+
+        $devices->resetReplacements($student, $request);
+
+        return response()->json(['success' => true, 'message' => 'تم تصفير عداد استبدال الأجهزة. يمكن للطالب اعتماد جهازاً جديداً ضمن الحد.']);
     }
 }

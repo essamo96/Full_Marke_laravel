@@ -1138,6 +1138,8 @@
     var cleanup = [];
     var engineApi = null;
     var destroyed = false;
+    document.body.classList.add('fma-player-open');
+    cleanup.push(function () { document.body.classList.remove('fma-player-open'); });
 
     var loader = mountLoading(root);
     var fullscreen = bindStageFullscreen(root);

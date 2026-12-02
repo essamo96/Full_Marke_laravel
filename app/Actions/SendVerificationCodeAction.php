@@ -11,8 +11,10 @@ use Illuminate\Support\Facades\Log;
 
 class SendVerificationCodeAction
 {
-    public function execute(Student $student, int $minutes = 10)
+    public function execute(Student $student, int $minutes = 10, bool $queue = true)
     {
+        EmailVerificationCode::where('student_id', $student->id)->delete();
+
         // 1. Generate 6-digit random code
         $code = (string) random_int(100000, 999999);
 
@@ -24,9 +26,15 @@ class SendVerificationCodeAction
             'attempts' => 0,
         ]);
 
-        // 3. Dispatch the email job (queued)
+        // Device-lock codes are sent immediately so a new browser is not stuck
+        // waiting for queue:work. Registration can still queue.
         try {
-            Mail::to($student->email)->send(new StudentVerificationMail($code, $minutes));
+            $mailable = new StudentVerificationMail($code, $minutes);
+            if ($queue) {
+                Mail::to($student->email)->send($mailable);
+            } else {
+                Mail::to($student->email)->sendNow($mailable);
+            }
         } catch (\Throwable $e) {
             Log::error('Student Verification OTP mail send failed', [
                 'student_id' => $student->id, 

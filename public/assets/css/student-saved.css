@@ -2,9 +2,10 @@
 
 .fma-saved-fab {
   position: fixed;
-  inset-inline-start: 1.1rem;
-  bottom: 1.4rem;
-  z-index: 1040;
+  inset-inline-end: 1.15rem;
+  inset-inline-start: auto;
+  bottom: 6.4rem;
+  z-index: 1105;
   width: 56px;
   height: 56px;
   border: 0;
@@ -176,11 +177,15 @@
 }
 .fma-saved-del:hover { opacity: 1; color: #e6231e; background: rgba(230, 35, 30, .1); }
 
-@media (min-width: 768px) {
-  .fma-saved-fab { inset-inline-start: calc(280px + 1.1rem); }
-}
-@media (min-width: 768px) and (max-width: 1199px) {
-  .fma-saved-fab { inset-inline-start: calc(240px + 1.1rem); }
+.fma-saved-rail-list { display: flex; flex-direction: column; gap: .55rem; }
+.fma-saved-rail .fma-saved-item { background: rgba(255,255,255,.04); }
+
+.sidebar-nav-item[data-open-saved-lectures] {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
 }
 
 .fma-save-hud {
@@ -266,12 +271,16 @@
   .fma-save-ring { animation: none; }
 }
 
+@media (max-width: 767px) {
+  .fma-saved-fab { display: none; }
+}
+body.fma-player-open .fma-saved-fab { display: none; }
+
 .sidebar-submenu-item[data-open-saved-lectures] {
   cursor: pointer;
   color: inherit;
 }
-.sidebar-submenu-item .saved-lectures-count,
-.sidebar-nav-item .saved-lectures-count {
+.saved-lectures-count {
   margin-inline-start: auto;
   min-width: 1.2rem;
   height: 1.2rem;
@@ -284,5 +293,4 @@
   display: none;
   place-items: center;
 }
-.sidebar-submenu-item .saved-lectures-count.is-on,
-.sidebar-nav-item .saved-lectures-count.is-on { display: grid; }
+.saved-lectures-count.is-on { display: grid; }

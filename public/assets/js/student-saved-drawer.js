@@ -44,30 +44,40 @@
     });
   }
 
+  function itemHtml(row, api) {
+    return '<article class="fma-saved-item">' +
+      '<button type="button" class="fma-saved-play" data-play="' + encodeURIComponent(row.id) + '" title="تشغيل">' +
+        '<i class="bi bi-play-fill"></i></button>' +
+      '<div class="fma-saved-copy"><strong></strong><small>' + api.qualityLabel(row.quality) + '</small></div>' +
+      '<button type="button" class="fma-saved-del" data-del="' + encodeURIComponent(row.id) + '" title="حذف من الحساب">' +
+        '<i class="bi bi-trash3"></i></button></article>';
+  }
+
+  function fillList(host, rows, api) {
+    if (!host) return;
+    host.innerHTML = rows.map(function (row) { return itemHtml(row, api); }).join('');
+    host.querySelectorAll('.fma-saved-item').forEach(function (el, i) {
+      var title = el.querySelector('strong');
+      if (title) title.textContent = rows[i].title || 'محاضرة';
+    });
+  }
+
   function paint() {
     var api = shelf();
     var rows = api && api.list ? api.list() : [];
     paintCounts(rows.length);
-    if (!listEl) return;
+    var railList = document.querySelector('[data-saved-rail-list]');
+    var railEmpty = document.querySelector('[data-saved-rail-empty]');
+    if (railEmpty) railEmpty.hidden = rows.length > 0;
     if (!rows.length) {
-      listEl.innerHTML = '';
+      if (listEl) listEl.innerHTML = '';
       if (emptyEl) emptyEl.hidden = false;
+      if (railList) railList.innerHTML = '';
       return;
     }
     if (emptyEl) emptyEl.hidden = true;
-    listEl.innerHTML = rows.map(function (row) {
-      var q = api.qualityLabel(row.quality);
-      return '<article class="fma-saved-item">' +
-        '<button type="button" class="fma-saved-play" data-play="' + encodeURIComponent(row.id) + '" title="تشغيل">' +
-          '<i class="bi bi-play-fill"></i></button>' +
-        '<div class="fma-saved-copy"><strong></strong><small>' + q + '</small></div>' +
-        '<button type="button" class="fma-saved-del" data-del="' + encodeURIComponent(row.id) + '" title="حذف من الحساب">' +
-          '<i class="bi bi-trash3"></i></button></article>';
-    }).join('');
-    listEl.querySelectorAll('.fma-saved-item').forEach(function (el, i) {
-      var title = el.querySelector('strong');
-      if (title) title.textContent = rows[i].title || 'محاضرة';
-    });
+    fillList(listEl, rows, api);
+    fillList(railList, rows, api);
   }
 
   function play(id) {
@@ -134,14 +144,13 @@
       close();
       return;
     }
-    if (!drawer || !drawer.contains(e.target)) return;
     var playBtn = e.target.closest('[data-play]');
-    if (playBtn) {
+    if (playBtn && (drawer && drawer.contains(playBtn) || playBtn.closest('[data-saved-rail-list]'))) {
       play(decodeURIComponent(playBtn.getAttribute('data-play')));
       return;
     }
     var delBtn = e.target.closest('[data-del]');
-    if (delBtn && shelf()) {
+    if (delBtn && shelf() && (drawer && drawer.contains(delBtn) || delBtn.closest('[data-saved-rail-list]'))) {
       shelf().forget(decodeURIComponent(delBtn.getAttribute('data-del')));
     }
   });

@@ -23,3 +23,4 @@ Route::get('students-active-devices', [StudentsController::class, 'getActiveDevi
 Route::get('students-active-devices/list', [StudentsController::class, 'getActiveDevicesList'])->name('students.active-devices.list')->middleware('permission:admin.students.view');
 Route::post('students-active-devices/clear-ip', [StudentsController::class, 'postClearIp'])->name('students.active-devices.clear-ip')->middleware('permission:admin.students.edit');
 Route::post('students-active-devices/max-devices', [StudentsController::class, 'postUpdateMaxDevices'])->name('students.active-devices.max-devices')->middleware('permission:admin.students.edit');
+Route::post('students-active-devices/reset-replacements', [StudentsController::class, 'postResetReplacements'])->name('students.active-devices.reset-replacements')->middleware('permission:admin.students.edit');

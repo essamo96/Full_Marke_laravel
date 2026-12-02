@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers\Student\Auth;
 
+use App\Actions\SendVerificationCodeAction;
 use App\Http\Controllers\Controller;
+use App\Models\Student;
+use App\Services\StudentDeviceGuard;
 use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,50 +23,65 @@ class LoginController extends Controller
         return view('student.auth.login');
     }
 
-    public function login(Request $request)
+    public function login(Request $request, SendVerificationCodeAction $sendCode, StudentDeviceGuard $devices)
     {
         $credentials = $request->validate([
             'email' => 'required|email',
             'password' => 'required|string',
         ]);
 
-        if (Auth::guard('student')->attempt($credentials, $request->boolean('remember'))) {
-            $student = Auth::guard('student')->user();
+        if (! Auth::guard('student')->validate($credentials)) {
+            return back()->withErrors([
+                'email' => __('auth.failed'),
+            ])->onlyInput('email');
+        }
 
-            if (! $student->status) {
-                Auth::guard('student')->logout();
+        $student = Student::query()->where('email', $credentials['email'])->first();
+        if (! $student) {
+            return back()->withErrors([
+                'email' => __('auth.failed'),
+            ])->onlyInput('email');
+        }
 
-                // A never-verified account still needs the OTP flow; a previously-verified
-                // account with status=0 was suspended by the admin (fees) — block it outright.
-                if (! $student->isEmailVerified()) {
-                    $request->session()->put('otp.student.email', $student->email);
+        if (! $student->status) {
+            if (! $student->isEmailVerified()) {
+                $request->session()->put('otp.student.email', $student->email);
+                $sendCode->execute($student);
 
-                    return redirect()->route('student.verify')->withErrors([
-                        'email' => __('app.account_not_verified'),
-                    ]);
-                }
+                return redirect()->route('student.login')->withErrors([
+                    'email' => __('app.account_not_verified'),
+                ]);
+            }
 
+            return back()->withErrors([
+                'email' => __('app.account_suspended_fees', ['amount' => number_format($student->total_due, 2)]),
+            ])->onlyInput('email');
+        }
+
+        if (StudentDeviceLock::needsChallenge($request, $student)) {
+            if ($denied = $devices->denyIfCannotReplace($request, $student)) {
                 return back()->withErrors([
-                    'email' => __('app.account_suspended_fees', ['amount' => number_format($student->total_due, 2)]),
+                    'email' => $denied,
                 ])->onlyInput('email');
             }
 
-            // Device lock: random UUID cookie (not IP). Password-proven login
-            // always succeeds; if this browser is new and slots are full the
-            // oldest slot is replaced and older sessions are force-logged-out.
-            // A lost cookie on the same phone therefore no longer looks like
-            // "someone else is logged in".
-            $deviceId = StudentDeviceLock::bind($request, $student);
+            $blocked = $devices->sendOtp($request, $student);
+            if ($blocked) {
+                return back()->withErrors(['email' => $blocked])->onlyInput('email');
+            }
 
-            $request->session()->regenerate();
-            StudentDeviceLock::stampLogin($request, $deviceId);
+            StudentDeviceLock::beginChallenge($request, $student, $request->boolean('remember'));
 
-            return redirect()->intended(route('student.dashboard'))->with('show_welcome', true);
+            return redirect()->route('student.device-otp')->with('status', 'جهاز جديد — أدخل الرمز المرسل إلى بريدك لتفعيله.');
         }
 
-        return back()->withErrors([
-            'email' => __('auth.failed'),
-        ])->onlyInput('email');
+        Auth::guard('student')->attempt($credentials, $request->boolean('remember'));
+        $deviceId = StudentDeviceLock::bind($request, $student->fresh());
+
+        $request->session()->regenerate();
+        StudentDeviceLock::stampLogin($request, $deviceId);
+
+        return redirect()->intended(route('student.dashboard'))->with('show_welcome', true);
     }
 
     public function logout(Request $request)

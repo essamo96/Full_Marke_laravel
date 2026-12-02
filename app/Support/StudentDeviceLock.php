@@ -24,6 +24,10 @@ class StudentDeviceLock
 
     public const LOGIN_STAMP = 'student_logged_in_at';
 
+    public const CHALLENGE_KEY = 'student.device_challenge';
+
+    public const CHALLENGE_TTL = 900;
+
     // 10 years — effectively "until the student clears their browser data".
     public const COOKIE_MINUTES = 60 * 24 * 365 * 10;
 
@@ -39,6 +43,10 @@ class StudentDeviceLock
         $fromCookie = self::normalize((string) $request->cookie(self::COOKIE));
         if ($fromCookie !== '') {
             return $fromCookie;
+        }
+
+        if (! $request->hasSession()) {
+            return '';
         }
 
         return self::normalize((string) $request->session()->get(self::SESSION_KEY, ''));
@@ -115,25 +123,30 @@ class StudentDeviceLock
     }
 
     /**
-     * Persist this browser as an allowed device. If the account is already
-     * at max_devices, the oldest slot is replaced and older sessions are
-     * marked for force-logout — password-proven login wins, so a lost
-     * cookie on the same phone is not a lockout.
+     * Persist this browser as an allowed device. Call only after the student
+     * has proven this browser (known cookie, or Gmail OTP for a new one).
+     * If the account is already at max_devices, the oldest slot is dropped
+     * and older sessions are marked for force-logout.
+     *
+     * @return array{dropped: list<string>, replaced: bool, added: bool}
      */
-    public static function claim(Student $student, string $deviceId): void
+    public static function claim(Student $student, string $deviceId): array
     {
+        $empty = ['dropped' => [], 'replaced' => false, 'added' => false];
         $deviceId = self::normalize($deviceId);
         if ($deviceId === '') {
-            return;
+            return $empty;
         }
 
         $ids = self::sanitizeIds($student->locked_device_ids);
         $max = self::cap($student->max_devices);
         $already = in_array($deviceId, $ids, true);
+        $dropped = [];
 
         if (! $already) {
             $ids[] = $deviceId;
             if (count($ids) > $max) {
+                $dropped = array_values(array_slice($ids, 0, count($ids) - $max));
                 $ids = array_values(array_slice($ids, -$max));
                 $student->force_logout_after = now();
             }
@@ -141,11 +154,17 @@ class StudentDeviceLock
 
         $encoded = json_encode($ids);
         if ($already && $encoded === $student->getRawOriginal('locked_device_id')) {
-            return;
+            return $empty;
         }
 
         $student->locked_device_id = $encoded;
         $student->locked_device_id_set_at = now();
+
+        return [
+            'dropped' => $dropped,
+            'replaced' => $dropped !== [],
+            'added' => ! $already,
+        ];
     }
 
     public static function bind(Request $request, Student $student): string
@@ -182,6 +201,50 @@ class StudentDeviceLock
         }
 
         return $deviceId !== '' && in_array($deviceId, $ids, true);
+    }
+
+    /**
+     * True when this browser is new and the account already has at least one
+     * locked device — login must wait for the email OTP before claim().
+     */
+    public static function needsChallenge(Request $request, Student $student): bool
+    {
+        return $student->locked_device_ids !== []
+            && ! self::allows($student, self::read($request));
+    }
+
+    public static function beginChallenge(Request $request, Student $student, bool $remember = false): void
+    {
+        $request->session()->put(self::CHALLENGE_KEY, [
+            'student_id' => $student->id,
+            'remember' => $remember,
+            'at' => now()->timestamp,
+        ]);
+    }
+
+    /**
+     * @return array{student_id:int, remember:bool, at:int}|null
+     */
+    public static function pullChallenge(Request $request, bool $forget = false): ?array
+    {
+        $raw = $request->session()->get(self::CHALLENGE_KEY);
+        if (! is_array($raw) || empty($raw['student_id'])) {
+            return null;
+        }
+        if (now()->timestamp - (int) ($raw['at'] ?? 0) > self::CHALLENGE_TTL) {
+            $request->session()->forget(self::CHALLENGE_KEY);
+
+            return null;
+        }
+        if ($forget) {
+            $request->session()->forget(self::CHALLENGE_KEY);
+        }
+
+        return [
+            'student_id' => (int) $raw['student_id'],
+            'remember' => (bool) ($raw['remember'] ?? false),
+            'at' => (int) ($raw['at'] ?? 0),
+        ];
     }
 
     private static function decryptLegacyCookie(string $raw): string

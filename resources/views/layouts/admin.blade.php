@@ -39,11 +39,11 @@
     @if ($isRtl)
         <link href="{{ asset('assets/plugins/global/plugins.bundle.rtl.css') }}" rel="stylesheet" type="text/css">
         <link href="{{ asset('assets/plugins/custom/datatables/datatables.bundle.css') }}" rel="stylesheet" type="text/css">
-        <link href="{{ asset('assets/css/style.bundle.rtl.css') }}" rel="stylesheet" type="text/css">
+        <link href="{{ asset_ver('assets/css/style.bundle.rtl.css') }}" rel="stylesheet" type="text/css">
     @else
         <link href="{{ asset('assets/plugins/global/plugins.bundle.css') }}" rel="stylesheet" type="text/css">
         <link href="{{ asset('assets/plugins/custom/datatables/datatables.bundle.css') }}" rel="stylesheet" type="text/css">
-        <link href="{{ asset('assets/css/style.bundle.css') }}" rel="stylesheet" type="text/css">
+        <link href="{{ asset_ver('assets/css/style.bundle.css') }}" rel="stylesheet" type="text/css">
     @endif
 
     @if ($isRtl)
@@ -121,7 +121,7 @@
 
     <script src="{{ asset('assets/plugins/global/plugins.bundle.js') }}"></script>
     <script src="{{ asset('assets/plugins/custom/datatables/datatables.bundle.js') }}"></script>
-    <script src="{{ asset('assets/js/scripts.bundle.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/scripts.bundle.js') }}"></script>
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {

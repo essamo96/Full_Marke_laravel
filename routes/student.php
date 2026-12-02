@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Student\AttendanceController;
+use App\Http\Controllers\Student\Auth\DeviceOtpController;
 use App\Http\Controllers\Student\Auth\ForgotPasswordController;
 use App\Http\Controllers\Student\Auth\LoginController;
 use App\Http\Controllers\Student\Auth\RegisterController;
@@ -34,6 +35,10 @@ Route::prefix('student')->name('student.')->middleware('student.referrer-policy'
 
     Route::post('verify', [VerifyEmailController::class, 'verify'])->name('verify.submit')->middleware('throttle:10,1');
     Route::post('verify/resend', [VerifyEmailController::class, 'resend'])->name('verify.resend')->middleware('throttle:1,1');
+
+    Route::get('device-otp', [DeviceOtpController::class, 'show'])->name('device-otp');
+    Route::post('device-otp', [DeviceOtpController::class, 'verify'])->name('device-otp.submit')->middleware('throttle:10,1');
+    Route::post('device-otp/resend', [DeviceOtpController::class, 'resend'])->name('device-otp.resend')->middleware('throttle:1,1');
 
     Route::middleware(['auth:student', 'student.verified', 'student.device-lock'])->group(function () {
         Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');

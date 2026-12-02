@@ -16,12 +16,14 @@ class VideoAccessLog extends Model
         'user_agent',
         'last_seen_at',
         'ended_at',
+        'closed_at',
         'expires_at',
     ];
 
     protected $casts = [
         'last_seen_at' => 'datetime',
         'ended_at' => 'datetime',
+        'closed_at' => 'datetime',
         'expires_at' => 'datetime',
     ];
 
@@ -38,6 +40,7 @@ class VideoAccessLog extends Model
     public function scopeActive($query)
     {
         return $query->whereNull('ended_at')
+            ->whereNull('closed_at')
             ->where(function ($q) {
                 $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
             });
@@ -50,6 +53,6 @@ class VideoAccessLog extends Model
 
     public function isUsable(): bool
     {
-        return $this->ended_at === null && ! $this->isExpired();
+        return $this->ended_at === null && $this->closed_at === null && ! $this->isExpired();
     }
 }

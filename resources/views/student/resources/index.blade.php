@@ -6,6 +6,14 @@
 
 @section('content')
   <h1 class="h3 fw-bold mb-4" style="color: var(--text-primary);" data-en="Learning Resources" data-ar="الموارد التعليمية">Learning Resources</h1>
+  <aside class="fma-saved-rail glass-panel rounded-4 p-3 mb-4">
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+      <h6 class="fw-bold mb-0" style="color: var(--text-primary);">محاضراتي المحفوظة</h6>
+      <button type="button" class="btn btn-sm btn-glass" data-open-saved-lectures>عرض الكل</button>
+    </div>
+    <p class="small opacity-75 mb-2 mb-md-3" data-saved-rail-empty>اضغط «حفظ على حسابي» بجانب الفيديو أو داخل المشغّل.</p>
+    <div class="fma-saved-rail-list" data-saved-rail-list></div>
+  </aside>
 
 @push('styles')
   <link rel="stylesheet" href="{{ asset_ver('assets/css/student-resources.css') }}">

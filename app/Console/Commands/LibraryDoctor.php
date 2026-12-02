@@ -47,6 +47,7 @@ class LibraryDoctor extends Command
         if ($this->option('encode-test')) {
             $this->encodeTest($binaries);
         }
+        $this->webauthn();
         $this->scheduler();
 
         $this->newLine();
@@ -308,6 +309,31 @@ class LibraryDoctor extends Command
             return $line !== '' ? $line : null;
         } catch (Throwable) {
             return null;
+        }
+    }
+
+    private function webauthn(): void
+    {
+        $this->section('WebAuthn');
+
+        $appUrl = (string) config('app.url');
+        $rpId = (string) config('passkeys.relying_party_id');
+        $scheme = parse_url($appUrl, PHP_URL_SCHEME);
+        $host = parse_url($appUrl, PHP_URL_HOST) ?: '';
+
+        $this->row('APP_URL', $appUrl !== '' ? $appUrl : '(empty)');
+        $this->row('WEBAUTHN_ID / rp_id', $rpId !== '' ? $rpId : '(empty)');
+
+        if ($scheme !== 'https' && ! in_array($host, ['localhost', '127.0.0.1'], true)) {
+            $this->line('  ! APP_URL is not https. Browsers refuse WebAuthn on plain http except localhost.');
+            $this->warnings++;
+        }
+        if ($rpId === '') {
+            $this->line('  ! Set WEBAUTHN_ID to the site host (e.g. academy.example.com).');
+            $this->warnings++;
+        } elseif ($host !== '' && $host !== $rpId && ! str_ends_with($host, '.'.$rpId)) {
+            $this->line("  ! APP_URL host ({$host}) does not match rp_id ({$rpId}). Passkeys will fail.");
+            $this->warnings++;
         }
     }
 

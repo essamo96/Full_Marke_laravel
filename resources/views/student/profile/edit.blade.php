@@ -99,7 +99,17 @@
   (function () {
     var btn = document.getElementById('addPasskeyBtn');
     var status = document.getElementById('passkeyStatus');
-    if (!btn || !window.StudentPasskeys || !StudentPasskeys.supported()) return;
+    if (!btn || !status) return;
+    var secure = !!window.isSecureContext;
+    var api = !!(window.PublicKeyCredential && navigator.credentials);
+    if (!secure || !api) {
+      status.textContent = !secure
+        ? 'القياسات الحيوية تحتاج رابطاً آمناً (https). على الجهاز المحلي فعّل SSL من Laragon وافتح https:// وليس http://.'
+        : 'هذا المتصفح لا يدعم القياسات الحيوية.';
+      status.className = 'alert alert-warning';
+      return;
+    }
+    if (!window.StudentPasskeys || !StudentPasskeys.supported()) return;
     btn.classList.remove('d-none');
     btn.addEventListener('click', function () {
       var name = window.prompt('اسم هذا الجهاز (مثلاً: هاتفي)', 'هذا الجهاز');

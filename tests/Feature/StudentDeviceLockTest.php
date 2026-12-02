@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Mail\StudentVerificationMail;
 use App\Models\Student;
 use App\Support\StudentDeviceLock;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -13,8 +15,9 @@ class StudentDeviceLockTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_lost_cookie_on_login_replaces_the_old_slot_instead_of_rejecting(): void
+    public function test_lost_cookie_on_login_asks_for_email_otp_before_replacing_the_slot(): void
     {
+        Mail::fake();
         $student = $this->verifiedStudent([
             'max_devices' => 1,
             'locked_device_id' => json_encode(['old-device']),
@@ -25,6 +28,12 @@ class StudentDeviceLockTest extends TestCase
                 'email' => $student->email,
                 'password' => 'password',
             ])
+            ->assertRedirect(route('student.device-otp'));
+
+        $this->assertGuest('student');
+        $this->assertSame(['old-device'], $student->fresh()->locked_device_ids);
+        $code = $this->lastOtpCode();
+        $this->post(route('student.device-otp.submit'), ['code' => $code])
             ->assertRedirect(route('student.dashboard'))
             ->assertPlainCookie(StudentDeviceLock::COOKIE);
 
@@ -130,21 +139,17 @@ class StudentDeviceLockTest extends TestCase
 
         $garbage = 'eyJ'.str_repeat('A', 400);
 
+        Mail::fake();
         $this->withUnencryptedCookie(StudentDeviceLock::COOKIE, $garbage)
             ->post(route('student.login.submit'), [
                 'email' => $student->email,
                 'password' => 'password',
             ])
-            ->assertRedirect(route('student.dashboard'));
+            ->assertRedirect(route('student.device-otp'));
 
         $ids = $student->fresh()->locked_device_ids;
-        $this->assertCount(2, $ids);
-        foreach ($ids as $id) {
-            $this->assertLessThanOrEqual(64, strlen($id));
-            $this->assertStringStartsNotWith('eyJ', $id);
-            $this->assertTrue(StudentDeviceLock::isValid($id));
-        }
-        $this->assertAuthenticatedAs($student, 'student');
+        $this->assertSame([$first, $second], $ids);
+        $this->assertGuest('student');
     }
 
     public function test_email_verification_stamps_the_device_cookie(): void
@@ -170,6 +175,29 @@ class StudentDeviceLockTest extends TestCase
         $this->assertNotEmpty($student->fresh()->locked_device_ids);
     }
 
+    public function test_a_second_slot_is_added_after_otp_when_max_devices_allows_it(): void
+    {
+        Mail::fake();
+        $student = $this->verifiedStudent([
+            'max_devices' => 2,
+            'locked_device_id' => json_encode(['dev-1']),
+        ]);
+
+        $this->post(route('student.login.submit'), [
+            'email' => $student->email,
+            'password' => 'password',
+        ])->assertRedirect(route('student.device-otp'));
+
+        $code = $this->lastOtpCode();
+        $this->post(route('student.device-otp.submit'), ['code' => $code])
+            ->assertRedirect(route('student.dashboard'));
+
+        $ids = $student->fresh()->locked_device_ids;
+        $this->assertCount(2, $ids);
+        $this->assertContains('dev-1', $ids);
+        $this->assertNull($student->fresh()->force_logout_after);
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -179,5 +207,18 @@ class StudentDeviceLockTest extends TestCase
             'email_verified_at' => now(),
             'status' => 1,
         ], $attributes));
+    }
+
+    private function lastOtpCode(): string
+    {
+        $code = null;
+        Mail::assertSent(StudentVerificationMail::class, function (StudentVerificationMail $mail) use (&$code) {
+            $code = $mail->code;
+
+            return true;
+        });
+        $this->assertNotEmpty($code);
+
+        return $code;
     }
 }

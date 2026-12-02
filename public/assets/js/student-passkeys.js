@@ -96,12 +96,48 @@
     return global.studentPasskeyRoutes || {};
   }
 
+  function isWebAuthnFail(err) {
+    if (!err) return false;
+    var name = err.name || '';
+    return name === 'NotAllowedError' || name === 'NotSupportedError' || name === 'SecurityError'
+      || name === 'InvalidStateError' || name === 'AbortError' || name === 'ConstraintError';
+  }
+
+  function explainWebAuthn(err) {
+    if (!global.isSecureContext) {
+      return 'القياسات الحيوية تعمل فقط على رابط آمن (https). على الجهاز المحلي فعّل SSL لنطاق الأكاديمية من Laragon ثم افتح https:// وليس http://.';
+    }
+    var name = err && err.name;
+    if (name === 'NotAllowedError' || name === 'AbortError' || /timed out or was not allowed/i.test((err && err.message) || '')) {
+      return 'أُلغي التحقق أو لا يوجد مفتاح مرور محفوظ على هذا الجهاز. سجّل المفتاح من الملف الشخصي بعد الدخول بكلمة المرور، أو أعد المحاولة.';
+    }
+    if (name === 'InvalidStateError') {
+      return 'هذا المفتاح مسجّل مسبقاً على هذا الجهاز.';
+    }
+    if (name === 'NotSupportedError') {
+      return 'هذا المتصفح لا يدعم القياسات الحيوية.';
+    }
+    return (err && err.message) || 'تعذّر إكمال العملية.';
+  }
+
+  function withWebAuthnErrors(promise) {
+    return promise.catch(function (err) {
+      if (isWebAuthnFail(err) || !global.isSecureContext) {
+        throw new Error(explainWebAuthn(err));
+      }
+      throw err;
+    });
+  }
+
   global.StudentPasskeys = {
     supported: function () {
-      return !!(global.PublicKeyCredential && navigator.credentials);
+      return !!global.isSecureContext && !!(global.PublicKeyCredential && navigator.credentials);
     },
     login: function (remember) {
-      return fetchJson(routes().loginOptions).then(function (data) {
+      if (!global.isSecureContext) {
+        return Promise.reject(new Error(explainWebAuthn({ name: 'SecurityError' })));
+      }
+      return withWebAuthnErrors(fetchJson(routes().loginOptions).then(function (data) {
         return navigator.credentials.get({
           publicKey: publicKeyFromJson(data.options)
         });
@@ -111,10 +147,13 @@
           method: 'POST',
           body: { credential: credentialToJson(cred), remember: !!remember }
         });
-      });
+      }));
     },
     register: function (name) {
-      return fetchJson(routes().registerOptions).then(function (data) {
+      if (!global.isSecureContext) {
+        return Promise.reject(new Error(explainWebAuthn({ name: 'SecurityError' })));
+      }
+      return withWebAuthnErrors(fetchJson(routes().registerOptions).then(function (data) {
         return navigator.credentials.create({
           publicKey: publicKeyFromJson(data.options)
         });
@@ -124,7 +163,7 @@
           method: 'POST',
           body: { name: name, credential: credentialToJson(cred) }
         });
-      });
+      }));
     }
   };
 })(typeof window !== 'undefined' ? window : this);

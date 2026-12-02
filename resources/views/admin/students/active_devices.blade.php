@@ -51,6 +51,7 @@
     const listUrl = '{{ route('students.active-devices.list') }}';
     const clearIpUrl = '{{ route('students.active-devices.clear-ip') }}';
     const maxDevicesUrl = '{{ route('students.active-devices.max-devices') }}';
+    const resetReplacementsUrl = '{{ route('students.active-devices.reset-replacements') }}';
     let pollTimer = null;
 
     // The token baked into the page at load time goes stale if this tab is
@@ -95,6 +96,7 @@
             const clearBtn = row.is_locked
                 ? '<button type="button" class="btn btn-sm btn-light-danger clear-ip-btn" data-id="' + row.id + '"><i class="bi bi-x-circle me-1"></i> حذف الأجهزة</button>'
                 : '';
+            const resetBtn = '<button type="button" class="btn btn-sm btn-light-warning reset-replacements-btn ms-1" data-id="' + row.id + '">تصفير الاستبدال (' + (row.replacements_used || 0) + '/' + (row.replacements_limit || 1) + ')</button>';
             const maxDevicesSelect =
                 '<select class="form-select form-select-sm max-devices-select" data-id="' + row.id + '" style="width: auto; display: inline-block;">' +
                     [1, 2, 3].map(function (n) {
@@ -113,7 +115,7 @@
                 '<td>' + ipCell + '</td>' +
                 '<td class="text-muted fs-8">' + (row.locked_device_id_set_at || '-') + '</td>' +
                 '<td class="text-muted fs-8">' + (row.last_seen_at || '-') + '</td>' +
-                '<td>' + clearBtn + '</td>' +
+                '<td>' + clearBtn + resetBtn + '</td>' +
             '</tr>';
         }).join('');
     }
@@ -163,6 +165,30 @@
     });
 
     document.getElementById('activeDevicesBody').addEventListener('click', function (e) {
+        const resetBtn = e.target.closest('.reset-replacements-btn');
+        if (resetBtn) {
+            fetch(resetReplacementsUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-XSRF-TOKEN': currentCsrfToken()
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify({ id: resetBtn.dataset.id })
+            })
+            .then(function (res) {
+                if (res.status === 419) { handleCsrfExpired(); return null; }
+                return res.json();
+            })
+            .then(function (data) {
+                if (!data) return;
+                if (typeof toastr === 'undefined') { loadList(); return; }
+                data.success ? toastr.success(data.message) : toastr.error(data.message);
+                loadList();
+            });
+            return;
+        }
         const btn = e.target.closest('.clear-ip-btn');
         if (!btn) return;
         const id = btn.dataset.id;

@@ -52,6 +52,11 @@
           <i class="bi bi-award-fill"></i>
         </button>
 
+        <button class="btn btn-glass icon-btn position-relative" type="button" data-open-saved-lectures title="محاضراتي المحفوظة" aria-label="محاضراتي المحفوظة">
+          <i class="bi bi-collection-play-fill"></i>
+          <span class="saved-lectures-count position-absolute badge rounded-pill bg-danger" data-saved-count style="top: -2px; inset-inline-end: -2px; font-size: 0.65rem;">0</span>
+        </button>
+
         <!-- My Invoices — slide-in side panel listing every subject registration with its payment status -->
         <button class="btn btn-glass icon-btn position-relative" type="button" id="studentInvoicesBtn" data-bs-toggle="offcanvas" data-bs-target="#studentInvoicesPanel" aria-controls="studentInvoicesPanel" title="فواتيري">
           <i class="bi bi-receipt"></i>

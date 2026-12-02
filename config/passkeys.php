@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'relying_party_id' => parse_url(config('app.url'), PHP_URL_HOST),
+    'relying_party_id' => env('WEBAUTHN_ID') ?: parse_url((string) config('app.url'), PHP_URL_HOST),
 
     /*
     |--------------------------------------------------------------------------
@@ -27,6 +27,7 @@ return [
     */
 
     'allowed_origins' => array_values(array_filter([
+        env('WEBAUTHN_ORIGIN'),
         config('app.url'),
         env('PASSKEYS_EXTRA_ORIGIN'),
     ])),

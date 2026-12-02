@@ -258,7 +258,7 @@
     
     <script src="{{ asset('site/js/theme-manager.js') }}"></script>
     <!-- Particles and Slideshow Script -->
-    <script src="{{ asset('assets/js/admin-login-particles.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/admin-login-particles.js') }}"></script>
     <script>
         (function () {
             var slides = document.querySelectorAll('.admin-bg-slide');
