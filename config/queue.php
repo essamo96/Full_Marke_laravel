@@ -44,6 +44,20 @@ return [
             'after_commit' => false,
         ],
 
+        /*
+         * Same jobs table as `database`, with retry_after longer than the HLS
+         * transcode timeout (4h + 10 min). Point VIDEO_QUEUE_CONNECTION here
+         * so Laravel does not retry a still-running FFmpeg job.
+         */
+        'database_videos' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => env('VIDEO_QUEUE', 'videos'),
+            'retry_after' => (int) env('DB_VIDEOS_QUEUE_RETRY_AFTER', 15000),
+            'after_commit' => false,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\HlsStatus;
 use App\Support\Library\StudentVisibility;
 use App\Traits\EncryptsRouteKey;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,14 +24,15 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  */
 class SubjectResource extends Model
 {
-    use HasFactory, SoftDeletes, EncryptsRouteKey;
     use Concerns\HasEducationalContentVisibility;
+    use EncryptsRouteKey, HasFactory, SoftDeletes;
 
     protected $table = 'subject_resources';
 
     protected $fillable = [
         'subject_id', 'educational_lesson_id', 'category', 'title', 'type', 'url', 'description', 'is_active', 'sort_order',
         'processing_status', 'hls_path', 'encryption_key_path', 'duration_seconds', 'original_filename', 'processing_error',
+        'hls_status', 'hls_progress', 'hls_error', 'hls_renditions', 'hls_ready_at',
         'allow_download', 'is_shared',
         'size_bytes', 'mime_type', 'content_hash',
         'created_by_type', 'created_by_id',
@@ -44,6 +46,10 @@ class SubjectResource extends Model
         'allow_download' => 'boolean',
         'size_bytes' => 'integer',
         'deactivated_at' => 'datetime',
+        'hls_status' => HlsStatus::class,
+        'hls_progress' => 'integer',
+        'hls_renditions' => 'array',
+        'hls_ready_at' => 'datetime',
     ];
 
     // ---------------------------------------------------------------- relations
@@ -189,6 +195,11 @@ class SubjectResource extends Model
     public function isReady(): bool
     {
         return $this->processing_status === 'ready';
+    }
+
+    public function hasHls(): bool
+    {
+        return $this->hls_status === HlsStatus::Ready && filled($this->hls_path);
     }
 
     public function isExternalLink(): bool

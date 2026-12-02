@@ -87,4 +87,78 @@ return [
     |
     */
     'fingerprint_bytes' => 1048576,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Video / HLS
+    |--------------------------------------------------------------------------
+    |
+    | Two renditions in one FFmpeg process (split + var_stream_map). Encoder
+    | flags live here so the job never hardcodes bitrates or GOP length.
+    | `connection` should be `database_videos` (see config/queue.php) so
+    | retry_after outlives the four-hour timeout; leave it empty in tests.
+    |
+    */
+    'video' => [
+        'queue' => env('VIDEO_QUEUE', 'videos'),
+        'connection' => env('VIDEO_QUEUE_CONNECTION') ?: null,
+        'timeout' => (int) env('VIDEO_TRANSCODE_TIMEOUT', 4 * 3600),
+        'tries' => 2,
+        'keep_original' => true,
+        'min_free_space_factor' => 2.5,
+        'progress_step' => 5,
+        'lock_path' => storage_path('app/hls-transcode.lock'),
+        'lock_retry_after' => 30,
+        'ffprobe_timeout' => 60,
+        'max_muxing_queue_size' => 2048,
+        'hls_time' => 4,
+        'hls_playlist_type' => 'vod',
+        'key_rotation_interval' => 0,
+        'accel' => env('VIDEO_ACCEL', 'none'),
+        'segment_cache_seconds' => 3600,
+        'heartbeat_interval_seconds' => 120,
+        'session_absolute_max_hours' => 8,
+        'common' => [
+            'video_codec' => 'libx264',
+            'audio_codec' => 'aac',
+            'profile' => 'main',
+            'pix_fmt' => 'yuv420p',
+            'preset' => 'slow',
+            'max_fps' => 30,
+            'keyframe_seconds' => 4,
+            'force_key_frames' => 'expr:gte(t,n_forced*4)',
+            'sc_threshold' => 0,
+        ],
+        'renditions' => [
+            'low' => [
+                'label' => 'توفير البيانات',
+                'height' => 480,
+                'video_bitrate' => '600k',
+                'maxrate' => '650k',
+                'bufsize' => '1300k',
+                'audio_bitrate' => '64k',
+                'audio_channels' => 1,
+            ],
+            'high' => [
+                'label' => 'جودة عالية',
+                'height' => 1080,
+                'crf' => 21,
+                'maxrate' => '3500k',
+                'bufsize' => '7000k',
+                'audio_bitrate' => '96k',
+                'audio_channels' => null,
+            ],
+        ],
+        'hls' => [
+            'directory' => 'hls',
+            'keys_directory' => 'keys',
+            'tmp_directory' => 'tmp',
+            'master_name' => 'master.m3u8',
+            'index_name' => 'index.m3u8',
+            'segment_pattern' => 'seg_%04d.ts',
+            'segment_regex' => 'seg_\\d{4}',
+            'allowed_renditions' => ['low', 'high'],
+            'key_uri' => 'key',
+        ],
+    ],
 ];
