@@ -1,0 +1,520 @@
+# دليل النظام: المجموعات، والموارد الإلكترونية، وتشغيل الفيديو
+
+> **لمن هذا الملف؟** لمن يدير المنصة أو يطوّرها ويريد أن يفهم — بلغة واضحة ومع الإشارة إلى الكود — كيف تعمل
+> **المجموعات**، وكيف تصل **الموارد الإلكترونية** إلى الطالب، وبالتفصيل **كيف يُرفع الفيديو ويُشغَّل ويُحمى**.
+>
+> يصف الملف الكود كما هو في **1 ديسمبر 2026** (بما فيه تعديلات الجدولة وأوقات المعلمين غير المرفوعة إلى git بعد).
+> تفاصيل مكتبة المرفقات الكاملة (الـ API، الترحيلات، فحص الجودة، التراجع) موجودة في [resource-library.md](resource-library.md)
+> وهذا الملف يلخّصها ويحيل إليها بدل تكرارها.
+
+---
+
+## المحتويات
+
+1. [الصورة الكبيرة](#1-الصورة-الكبيرة)
+2. [المجموعات](#2-المجموعات)
+3. [الموارد الإلكترونية](#3-الموارد-الإلكترونية)
+4. [الفيديو: من الرفع إلى التشغيل](#4-الفيديو-من-الرفع-إلى-التشغيل)
+5. [ملاحظات ومخاطر اكتُشفت أثناء إعداد هذا الدليل](#5-ملاحظات-ومخاطر-اكتشفت-أثناء-إعداد-هذا-الدليل)
+6. [مرجع سريع](#6-مرجع-سريع)
+
+---
+
+## 1) الصورة الكبيرة
+
+المنصة لها ثلاث بوابات لكل منها تسجيل دخول مستقل (guard): **الإدارة** (`admin`)، **المدرس** (`teacher`)، **الطالب** (`student`)،
+إضافة إلى بوابة ولي الأمر.
+
+### الهيكل الأكاديمي (أين يعيش المحتوى)
+
+```
+البرنامج (Program)
+  └─ المادة (Subject)                     ← وحدة البيع والتسجيل
+       ├─ المجموعات (Group)               ← «من» يدرس: صف بمعلم وأيام ووقت
+       └─ المراحل (EducationalStage)
+            └─ الوحدات (EducationalUnit)
+                 └─ الدروس (EducationalLesson)
+                      └─ الموارد (SubjectResource)  ← فيديو / ملف / صورة / رابط / Zoom
+```
+
+### كيف يرتبط الطالب بكل هذا
+
+```
+الطالب ──(تسجيل Registration)──► المادة
+                │
+                └── group_id ──► المجموعة   (قد يكون فارغاً: «بانتظار التوزيع»)
+```
+
+* **التسجيل** (`registrations`) هو عقد الطالب مع المادة، وعليه الدفعات. الحالات التي تعتبر «فعّالة»:
+  `pending` و`partially_paid` و`fully_paid`.
+* **المجموعة** تُحدَّد بحقل `group_id` على التسجيل نفسه. لذلك نقل الطالب بين المجموعات لا يمس دفعاته.
+* **ما يراه الطالب من محتوى** يتقرر من مجموعته (وأي منح شخصية واستثناءات) — انظر §3.4.
+
+---
+
+## 2) المجموعات
+
+### 2.1 ما هي المجموعة
+
+النموذج: [app/Models/Group.php](../app/Models/Group.php) — الجدول `groups`.
+
+| الحقل | المعنى |
+|---|---|
+| `subject_id` | المادة التي تتبع لها المجموعة |
+| `teacher_id` | المدرس (اختياري) |
+| `name`، `image` | الاسم والصورة |
+| `days` | أيام اللقاء (مصفوفة JSON من `sat, sun, mon, tue, wed, thu, fri`) |
+| `start_time` / `end_time` | وقت المحاضرة |
+| `max_capacity` | السعة القصوى |
+| `current_count` | عدّاد الطلاب (يُحدَّث يدوياً عند النقل — انظر §5) |
+| `start_date` / `end_date` | تاريخ البدء والانتهاء. **`start_date` فارغ = «لم تبدأ بعد»** |
+| `zoom_link` | رابط المحاضرة المباشرة |
+| `is_active` | مفتاح تفعيل المجموعة |
+
+### 2.2 دورة حياة المجموعة
+
+تُحسب الحالة في [WeeklySchedule::status](../app/Services/WeeklySchedule.php#L69) من التواريخ فقط:
+
+| الحالة | الشرط |
+|---|---|
+| `not_started` — لم تبدأ بعد | لا يوجد `start_date` (المجموعة قيد التعبئة؛ يمكن وضع طلاب فيها) |
+| `upcoming` — قادمة | اليوم قبل `start_date` |
+| `active` — جارية | بين البدء والانتهاء (أو بلا تاريخ انتهاء) |
+| `ended` — منتهية | اليوم بعد `end_date` |
+
+إضافة إلى ذلك: `remainingLectures()` تحسب عدد اللقاءات المتبقية حتى `end_date` حسب أيام المجموعة،
+و`isLiveNow()` تشغّل مؤشر «مباشر الآن» في الجدول الأسبوعي.
+
+> ترحيل [2026_10_10_100000_backfill_start_date_of_running_groups](../database/migrations/2026_10_10_100000_backfill_start_date_of_running_groups.php)
+> أعطى المجموعات الجارية القديمة التي بلا تاريخ بدء تاريخَ أول حضور (أو تاريخ الإنشاء)، كي لا تظهر فجأة «لم تبدأ بعد».
+
+### 2.3 إنشاء المجموعة وتعديلها
+
+الشاشة: الإدارة ⟵ المادة ⟵ المجموعات ⟵ إضافة/تعديل (`/admin/subjects/{subject}/groups/...` أو القائمة العامة `/admin/groups`).
+قواعد التحقق في [GroupRequest](../app/Http/Requests/Admin/GroupRequest.php):
+
+* الاسم، يوم واحد على الأقل، وقت بدء وانتهاء (`end_time` بعد `start_time`)، سعة ≥ 1.
+* مفتاح **«لم تبدأ بعد»** يُفرغ تاريخ البدء حتى لو بقي في الحقل.
+* `end_date` يجب ألا يسبق `start_date`، و`zoom_link` يجب أن يكون رابطاً صحيحاً.
+* **منع تعارض المعلم** ([GroupRequest::after](../app/Http/Requests/Admin/GroupRequest.php#L51)): إذا كانت المجموعة فعّالة ولها مدرس،
+  يُرفض الحفظ إن تقاطع وقتها مع مجموعة فعّالة أخرى غير منتهية لنفس المدرس في يوم مشترك، برسالة تذكر المجموعة المتعارضة واليوم والوقت.
+
+#### لوحة الأوقات المتاحة (الجدولة)
+
+[TeacherSchedulePlanner](../app/Services/TeacherSchedulePlanner.php) يقسّم يوم الأكاديمية (10:00 – 18:30) إلى خانات من 30 دقيقة.
+كل خانة في أسبوع المدرس في حالة واحدة:
+
+| الحالة | المعنى | اللون |
+|---|---|---|
+| `available` | المدرس حدّدها متاحة ولا توجد محاضرة فيها | أخضر |
+| `lecture` | إحدى مجموعاته الجارية تلتقي فيها | أحمر |
+| `busy` | المدرس حدّدها مشغولة | أحمر مخطط |
+| `unset` | المدرس لم يملأ هذا اليوم | رمادي |
+
+* **المحاضرة = ساعتان** ⟵ الموعد الصالح = 4 خانات متاحة متتالية.
+* المدرس يملأ أوقاته من **«أوقاتي المتاحة»** ([Teacher/AvailabilityController](../app/Http/Controllers/Teacher/AvailabilityController.php)) — الجدول `teacher_availabilities`.
+* الإدارة ترى كل المدرسين من شاشة **الجدولة** (`/admin/scheduling`، صلاحية `admin.scheduling.view`)، ونفس البيانات تظهر كلوحة جانبية
+  في نموذج إضافة المجموعة.
+* ربط المدرسين بالفروع عبر الجدول الجديد `branch_teacher`.
+
+### 2.4 كيف يدخل الطالب المجموعة
+
+الطالب لا يختار مجموعته عند الشراء (السلة تتجاهل `group_id`). يدخلها بإحدى طريقتين:
+
+**أ) الإدارة توزّعه** من شاشة طلاب المادة/المجموعة (نقل — انظر §2.5).
+
+**ب) كود الانضمام** ([Student/GroupsController::joinByCode](../app/Http/Controllers/Student/GroupsController.php#L41)):
+
+1. الإدارة تولّد كوداً من تفاصيل المجموعة (صلاحية `admin.groups.generate_code`): 8 أحرف/أرقام كبيرة،
+   مع **عدد استخدامات أقصى** و**تاريخ انتهاء** (حتى نهاية اليوم). الجدول `group_join_codes`.
+2. الطالب يُدخل الكود في صفحة «مجموعاتي». يُقبل فقط إذا تحقق **كل** ما يلي:
+   * الكود موجود، لم تُستنفد استخداماته، ولم ينتهِ.
+   * المجموعة فعّالة، والمادة فعّالة، ونحن ضمن فترة التسجيل في المادة (`reg_start_date` – `reg_end_date`).
+   * المجموعة فيها سعة ([Group::hasAvailableCapacity](../app/Models/Group.php#L98) — تَعُدّ التسجيلات الفعّالة مقابل `max_capacity`).
+   * حساب الطالب فعّال.
+   * **الطالب مسجّل مسبقاً في المادة** (الكود لا يُنشئ تسجيلاً ولا يتجاوز الدفع).
+   * ليس في نفس المجموعة أصلاً.
+3. ثم يُنفَّذ «النقل» نفسه (§2.5) ويزيد عدّاد استخدام الكود.
+
+### 2.5 نقل الطالب بين مجموعتين
+
+الخدمة: [StudentGroupTransferService::transfer](../app/Services/StudentGroupTransferService.php#L25) — تُستعمل من الإدارة ومن كود الانضمام.
+
+* يجب أن تكون المجموعة الجديدة من **نفس المادة**.
+* داخل معاملة (transaction) واحدة:
+  1. **منح شخصية للمحتوى السابق:** كل مورد كان الطالب يراه في مجموعته القديمة ولا تراه المجموعة الجديدة يُمنح له شخصياً
+     (`student_content_grants`)، وكذلك الامتحانات المنشورة للمجموعة القديمة (`student_exam_grants`). فلا يفقد الطالب ما درسه.
+     الاستثناءات تبقى أقوى من المنح.
+  2. **العلامات** (`grades`) الخاصة بالمجموعة القديمة تُنقل إلى الجديدة.
+  3. `current_count` ينقص في القديمة ويزيد في الجديدة.
+  4. `group_id` على التسجيل يتغيّر ⟵ **الدفعات تتبع تلقائياً** لأنها على التسجيل.
+
+**إزالة الطالب من المجموعة** (بدون نقل): تجعل `group_id = null` فقط، ويبقى التسجيل والدفعات كما هي («بانتظار التوزيع»).
+
+### 2.6 حالة الطالب داخل المجموعة
+
+على التسجيل حقل `group_status`: `active` (فعّال) / `suspended` (موقوف) / `deferred` (مؤجل).
+شاشة طلاب المجموعة في الإدارة فيها مفتاح سريع فعّال/موقوف؛ الحالات الثلاث كاملة من شاشة التسجيلات.
+
+* الطالب **الموقوف** لا يستطيع فتح صفحة المجموعة؛ يرى رسالة «تم إيقاف حالتك… لحين تسديد الرسوم المتبقية البالغة …».
+* ⚠️ لكنه **ما زال يستطيع** فتح الموارد وتشغيل الفيديوهات من صفحة «الموارد» ومن الروابط المباشرة — انظر §5.
+
+### 2.7 التعطيل والحذف
+
+* **تعطيل** (`is_active`) من مفتاح الحالة: المجموعة تخرج من حسابات تعارض المدرس، والكود لا يقبل الانضمام إليها.
+* **الحذف** مرفوض إذا كان في المجموعة أي تسجيل. وعند الحذف: الامتحان المنشور لعدة مجموعات يُسلَّم لمجموعة أخرى قبل الحذف كي لا يُحذف معها.
+
+### 2.8 ماذا يرى كل طرف
+
+| الطرف | الشاشة | المحتوى |
+|---|---|---|
+| **الإدارة** | `/admin/groups`، تفاصيل المجموعة، طلاب المجموعة | الجدول مع الحالة والسعة والبدء، الطلاب مع حالة الدفع، النقل، الإزالة، توليد الكود |
+| **المدرس** | `/teacher/groups` و`/teacher/groups/{group}` ([Teacher/GroupsController](../app/Http/Controllers/Teacher/GroupsController.php)) | مجموعاته فقط مرتبة حسب أول يوم ووقت؛ في الصفحة: **المحتوى كما يراه طلاب المجموعة فعلاً** (من نفس بوابة الطالب)، قائمة الطلاب، الإعلانات، الامتحانات، أفضل 5 طلاب، أكثر 5 غياباً |
+| **الطالب** | «مجموعاتي» و`/student/groups/{group}` ([Student/GroupsController::show](../app/Http/Controllers/Student/GroupsController.php#L109)) | مجموعاته + التسجيلات بانتظار التوزيع + حقل الكود؛ في صفحة المجموعة: شجرة المحتوى (وحدات ⟵ دروس ⟵ موارد + «عام»)، إعلانات المجموعة وملاحظات المدرس الشخصية له، جدول الامتحانات (بما فيها الممنوحة بالنقل)، علاماته |
+
+### 2.9 الصلاحيات
+
+`admin.groups.view` · `admin.groups.add` · `admin.groups.edit` (يشمل النقل والإزالة) · `admin.groups.status` · `admin.groups.delete` ·
+`admin.groups.generate_code` · `admin.scheduling.view`. المسارات في [routes/groups.php](../routes/groups.php) و[routes/scheduling.php](../routes/scheduling.php).
+
+---
+
+## 3) الموارد الإلكترونية
+
+### 3.1 الأنواع
+
+من [config/resource_library.php](../config/resource_library.php):
+
+| النوع | يُخزَّن كـ | يُعرض عند الطالب عبر |
+|---|---|---|
+| `video` فيديو | ملف MP4 (أو رابط يوتيوب/درايف) | المشغّل الآمن (§4) |
+| `document` ملف / PDF | ملف (pdf, doc(x), ppt(x), xls(x)) | عارض PDF على canvas + علامة مائية؛ باقي الصيغ تُفتح بتطبيقها |
+| `image` صورة | ملف | عارض الصور الآمن + علامة مائية |
+| `link` رابط | URL | يوتيوب/درايف داخل المشغّل؛ غيره يُفتح بعد التحقق |
+| `zoom` Zoom | URL | زر «فتح الرابط الآمن» بعد التحقق |
+
+### 3.2 أين تُحفظ الملفات
+
+* القرص الخاص `protected_videos` ⟵ `storage/app/private/protected_videos/` (**ليس** داخل `public`، ولا يوجد رابط مباشر لأي ملف).
+  * `incoming/` — ملفات رُفعت ولم تُربط بمورد بعد (مع ملف جانبي `.json` لكل رفع).
+  * `resources/<uuid>.<ext>` — الملفات المربوطة بموارد.
+* الروابط الخارجية تُخزَّن كـ URL في عمود `url` نفسه.
+* كل مورد يحمل: الحجم، النوع (mime)، **بصمة** (SHA-1 للحجم + أول وآخر 1MB) لكشف الفيديو المرفوع مرتين.
+
+### 3.3 ثلاثة أسئلة تحدد كل مورد
+
+مبدأ المكتبة: **«ارفع مرة واحدة — اعرض في أي مكان»**. المورد الواحد (صف واحد في `subject_resources`) يُجيب عن:
+
+| السؤال | أين يُخزَّن | ملاحظات |
+|---|---|---|
+| **أين يظهر؟** (المكان) | `resource_placements` — درس، أو وحدة مباشرة، أو «عام» | يمكن وضع نفس الفيديو في عدة دروس بلا إعادة رفع. مورد **بلا مكان = غير مرئي** |
+| **من يراه؟** (الجمهور) | `is_shared` (كل مجموعات المادة) أو روابط صريحة بمجموعات `group_subject_resource` | الرابط الموقوف (`is_active=false`) = «موقوف عن هذه المجموعة» ويتغلّب على `is_shared` |
+| **من المستثنى؟** | `student_content_exclusions` — على مورد أو درس أو وحدة | الاستثناء **يتتالى**: وحدة ⟵ كل دروسها ⟵ كل مواردها |
+
+ومفاتيح الإيقاف على خمسة مستويات: المورد، رابط المورد بمجموعة، المكان، الدرس، الوحدة — بالإضافة إلى زر **«إيقاف كل الفيديوهات»**.
+كل فعل قابل للتراجع (توست 5 ثوانٍ، والخادم يقبل التراجع حتى 15 دقيقة) ويُسجَّل في سجل النشاط.
+
+### 3.4 قاعدة الظهور للطالب (المرجع الوحيد)
+
+**بوابة واحدة** هي [StudentContentGate](../app/Services/StudentContentGate.php) — تُستعمل في كل قائمة وكل رابط مباشر (تشغيل، ملف، رابط، تحميل).
+يرى الطالب `S` المورد `R` إذا تحقق **كل** ما يلي:
+
+1. `R` غير محذوف و`is_active = 1` (والفيديو جاهز `processing_status = ready`).
+2. `S` غير مستثنى من `R`.
+3. **الجمهور:** `R` مشترك مع كل المجموعات ولم يُوقف عن مجموعة `S`، **أو** مربوط بمجموعة `S` برابط فعّال، **أو** ممنوح لـ`S` شخصياً (بالنقل).
+4. **المكان:** له مكان فعّال واحد على الأقل مساره مفتوح (وحدة فعّالة ومرحلة فعّالة ودرس فعّال، و`S` غير مستثنى من الدرس/الوحدة).
+   «عام» مفتوح دائماً.
+
+يُطبَّق في موضعين متطابقين: SQL في `App\Support\Library\StudentVisibility` (للقوائم)، وPHP في
+[StudentContentGate::canAccess](../app/Services/StudentContentGate.php#L70) (للروابط المباشرة). النتيجة: **رابط منسوخ قبل استثناء الطالب
+يتوقف فوراً** لحظة حفظ الاستثناء.
+
+### 3.5 أين يدير الأدمن والمدرس الموارد
+
+| الشاشة | المسار | الوظيفة |
+|---|---|---|
+| محتوى المادة (المدرس) | `/teacher/content/{مادة}` | شجرة وحدات ⟵ دروس ⟵ موارد؛ رفع، أماكن، نطاق العرض، استثناءات، إيقاف، «كما يراها الطالب»، «لماذا لا يراه؟» |
+| مكتبة الموارد (المدرس) | `/teacher/library` | كل موارده في جدول + مصفوفة توزيع (موارد × مجموعات) |
+| محتوى المادة (الأدمن) | `/admin/subject-content/...` | نفس شاشة المدرس بنطاق كل المجموعات |
+| مكتبة المرفقات (الأدمن) | `/admin/resource-library` | جدول كل الموارد + مرشحات + مصفوفة التوزيع |
+| الأرشيف | `resource_archive` | استرجاع / حذف نهائي |
+
+**حدود المدرس:** يصل إلى مواده ومجموعاته وطلابه فقط. يعدّل/يحذف المورد فقط إذا كان جمهوره كله داخل مجموعاته؛ وإلا يصبح الإيقاف والحذف عنده
+«إيقاف عن مجموعاتي» ولا يمس مجموعات زملائه.
+
+> التفاصيل الكاملة (الخدمات، الـ API، الترحيلات، فحص الجودة `library:audit`) في [resource-library.md](resource-library.md).
+
+---
+
+## 4) الفيديو: من الرفع إلى التشغيل
+
+### 4.1 المسار الكامل في صورة واحدة
+
+```
+ المدرس/الأدمن                         الخادم                                     الطالب
+ ─────────────                         ──────                                     ──────
+ اختيار الفيديو
+   │  resumable.js: قطع ≈5MB
+   ├──── POST upload-chunk ──────►  فحص الحجم من أول قطعة (≤4GB)
+   │        (تكرار لكل قطعة)         تجميع القطع في storage/app/private/chunks
+   │                                  آخر قطعة ⟵ دمج ⟵ incoming/<uuid>.mp4 (+ .json)
+   │◄──── {path} ────────────────
+   │  ping كل 5 دقائق (إبقاء الجلسة + CSRF)
+   │
+ حفظ نموذج المورد
+   ├──── POST resources ─────────►  ingest: نقل إلى resources/<uuid>.mp4
+                                      حساب الحجم/النوع/البصمة
+                                      processing_status = ready (فوراً، بلا تحويل)
+                                      أماكن + جمهور + سجل نشاط
+                                                                         فتح الدرس ⟵ نقر الفيديو
+                                    ◄──── GET resources/{id}/resolve ─────────── mountSecureMediaPlayer
+                                      بوابة الظهور ⟵ {kind: "mp4"}
+                                    ◄──── POST videos/{id}/start ──────────────
+                                      بوابة الظهور + الملف موجود + جاهز
+                                      فحص الجهاز + حد الأجهزة المتزامنة
+                                      إنشاء video_access_logs (session_token, expires_at)
+                                      ──── {stream_url: .../stream?st=TOKEN} ───►
+                                                                         <video src=stream_url>
+                                    ◄──── GET videos/{id}/stream?st=… (Range) ── (طلبات متكررة أثناء المشاهدة)
+                                      بوابة الظهور + Referer + الجلسة مفتوحة
+                                      + غير منتهية + نفس الجهاز
+                                      ──── 206 Partial Content (MP4 bytes) ────►  تشغيل + علامة مائية
+```
+
+### 4.2 الرفع (المدرس أو الأدمن)
+
+* **المكتبة في المتصفح:** resumable.js داخل [rl-forms.js](../public/assets/js/resource-library/rl-forms.js). الرفع مجزأ وقابل للاستئناف.
+* **الاستقبال:** [HandlesChunkedUploads::receiveChunkedUpload](../app/Traits/HandlesChunkedUploads.php#L23) (حزمة `pion/laravel-chunk-upload`):
+  * يرفض الملف الأكبر من الحد (**4GB** افتراضياً، `LIBRARY_MAX_VIDEO_BYTES`) **من أول قطعة**، لا بعد رفع غيغابايتات.
+  * الامتدادات المسموحة للرفع المجزأ: `mp4, mov, avi, webm, mkv` (ومعها صيغ المستندات).
+  * حجم القطعة = الأصغر بين 5MB وحدود PHP (`upload_max_filesize`/`post_max_size`) ناقص هامش — كي لا تفشل على خادم حدوده صغيرة.
+  * عند آخر قطعة يُدمج الملف ويوضع في `incoming/<uuid>.<ext>` ويُسجَّل له ملف جانبي (الاسم الأصلي، الحجم، من رفعه، متى).
+* **الحفاظ على الجلسة:** طلب `ping` كل 5 دقائق أثناء الرفع، وتجديد CSRF تلقائياً عند 419.
+* **الإلغاء:** إغلاق النموذج دون حفظ يحذف الفيديو المرفوع. ما يبقى في `incoming/` يُحذف بعد 7 أيام بالأمر المجدول `library:cleanup-incoming` (03:30 يومياً).
+* **الحفظ:** [ResourceFileStore::ingest](../app/Services/ResourceLibrary/ResourceFileStore.php#L33) ينقل الملف إلى `resources/<uuid>.<ext>`،
+  ويحسب الحجم والنوع والبصمة، ثم [ContentManager](../app/Services/ResourceLibrary/ContentManager.php) يُنشئ المورد بحالة **`ready` مباشرة**
+  ويضعه في أماكنه ويعطيه جمهوره.
+
+### 4.3 لا يوجد تحويل (Transcoding) حالياً
+
+**الفيديو يُعرض كما رُفع تماماً — ملف MP4 واحد بجودة واحدة.**
+
+يوجد في الكود Job اسمه [ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php) يحوّل الفيديو إلى HLS مشفّر بثلاث جودات (360p/480p/720p)
+مع مفتاح تشفير يتغير كل 6 مقاطع، لكنه **غير مستدعى من أي مكان** — لا يوجد `dispatch` له. كذلك الأعمدة `hls_path` و`encryption_key_path`
+والحدث `VideoProcessingProgress` والثابت `ALLOWED_EXTENSIONS` في المتحكم بقايا من ذلك التصميم. انظر §5.
+
+مدة الفيديو (`duration_seconds`) لا تُحسب عند الرفع؛ تُحسب **عند أول تشغيل** بـ FFmpeg وتُخزَّن (تُستعمل لحساب صلاحية رابط التشغيل).
+
+### 4.4 التشغيل عند الطالب خطوة بخطوة
+
+الطالب يصل إلى الفيديو من **صفحة المجموعة** ([student/groups/show](../resources/views/student/groups/show.blade.php)) أو **صفحة الموارد**
+([student/resources/index](../resources/views/student/resources/index.blade.php))؛ كلاهما يستدعي نفس المشغّل
+[mountSecureMediaPlayer](../public/assets/js/student-secure-media-player.js#L503).
+
+كل مسارات الطالب محمية بـ `auth:student` + `student.verified` + `student.device-lock`.
+
+**الخطوة 1 — التعرّف على نوع الوسائط:** `GET /student/resources/{id}/resolve`
+([SecureResourceController](../app/Http/Controllers/Student/SecureResourceController.php)) يمر على بوابة الظهور ثم يرجع النوع:
+`mp4` لملف مرفوع، `youtube` (معرّف الفيديو فقط، لا الرابط)، `drive` (رابط معاينة)، أو `external`.
+
+**الخطوة 2 — فتح جلسة تشغيل:** `POST /student/videos/{id}/start`
+([VideoStreamController::startSession](../app/Http/Controllers/Student/VideoStreamController.php#L101)):
+
+| الفحص | عند الفشل |
+|---|---|
+| بوابة الظهور (§3.4) | 403 مع كود `E-GATE-*` |
+| الملف موجود على القرص | **410** «هذا الملف غير متاح حالياً، تواصل مع المدرس.» |
+| فيديو وجاهز | 409 «الفيديو غير جاهز للعرض بعد.» |
+| كوكي الجهاز موجود | 403 «الجهاز غير معرّف — أعد تسجيل الدخول.» (`E-DEV-01`) |
+| الجهاز من أجهزة الطالب المسموحة | 403 «هذا الجهاز غير مصرّح له بتشغيل الفيديو.» (`E-DEV-02`) |
+
+ثم:
+1. تُغلق أي جلسة مفتوحة سابقة **على نفس الجهاز**، وأي جلسة انتهت صلاحيتها.
+2. **حد البث المتزامن:** عدد الجلسات المفتوحة على الأجهزة الأخرى لا يتجاوز `max_devices − 1`؛ الزائد يُغلق **الأقدم أولاً**.
+   (طالب بجهاز واحد: فتح الفيديو في تبويب جديد يُنهي التبويب القديم.)
+3. يُنشأ صف في `video_access_logs`: رمز عشوائي 48 حرفاً، الجهاز، IP، المتصفح، وقت الانتهاء.
+4. يُرجَع `stream_url = /student/videos/{id}/stream?st=<الرمز>`.
+
+**الخطوة 3 — البث:** المتصفح يضع الرابط في `<video>` ويطلب أجزاء الملف بطلبات `Range` متكررة. كل طلب
+([VideoStreamController::stream](../app/Http/Controllers/Student/VideoStreamController.php#L179)) يفحص من جديد:
+
+| الفحص | رسالة الرفض (403) |
+|---|---|
+| بوابة الظهور | (إيقاف أو استثناء أثناء المشاهدة يقطع البث فوراً) |
+| `Referer` من نطاق آخر (الفارغ مقبول) | «لا يمكن تشغيل هذا الملف من خارج المنصة.» (`E-REF-01`) |
+| جلسة الرمز موجودة ومفتوحة | «انتهت هذه الجلسة — على الأرجح تم تشغيل الفيديو من جهاز آخر أو انتهت صلاحية الرابط.» |
+| لم تنتهِ صلاحيتها | «انتهت صلاحية رابط التشغيل حسب مدة الفيديو — أعد فتح الدرس.» |
+| نفس الجهاز الذي فتح الجلسة | «رابط التشغيل مربوط بجهاز آخر ولا يمكن استخدامه هنا.» |
+
+ثم يُحدَّث `last_seen_at` (مرة كل 10 ثوانٍ على الأكثر) ويُرسل الملف بـ `response()->file()` مع
+`Content-Type: video/mp4` و`Accept-Ranges: bytes` و`Cache-Control: no-store, private`.
+
+### 4.5 صلاحية رابط التشغيل
+
+من [tokenExpiresAt](../app/Http/Controllers/Student/VideoStreamController.php#L46):
+
+| الحالة | المدة |
+|---|---|
+| مدة الفيديو معروفة | المدة + 25% (والإضافة لا تقل عن 30 دقيقة) |
+| مدة الفيديو غير معروفة | 4 ساعات |
+| الحد الأقصى في كل الأحوال | 8 ساعات |
+
+مثال: فيديو ساعة ⟵ 60 + 30 = 90 دقيقة. فيديو ساعتين ⟵ 120 + 30 = 150 دقيقة.
+بعد انتهائها يكفي أن يعيد الطالب فتح الدرس لتُنشأ جلسة جديدة.
+
+### 4.6 قفل الأجهزة
+
+* **هوية الجهاز** = كوكي عشوائي `fma_student_device_id` يعيش 10 سنوات ([StudentDeviceLock](../app/Support/StudentDeviceLock.php)) — **وليس IP**،
+  فتغيير الشبكة (Wi-Fi/بيانات) على نفس الهاتف لا يخرج الطالب.
+* **عند تسجيل الدخول** ([LoginController](../app/Http/Controllers/Student/Auth/LoginController.php#L61)): أول `max_devices` متصفحات تحجز الأماكن
+  (`students.locked_device_id` مصفوفة JSON). `max_devices` افتراضياً **1**، ويمكن للإدارة رفعه (مثلاً 2 = هاتف + لابتوب).
+  جهاز جديد بعد امتلاء الأماكن يُرفض: «حسابك مسجّل الدخول حالياً من جهاز آخر…».
+* **في كل طلب** ([EnforceStudentDeviceLock](../app/Http/Middleware/EnforceStudentDeviceLock.php)): إن لم يعد الجهاز ضمن المسموح، أو حذفت الإدارة
+  الأجهزة (`force_logout_after`) بعد بدء الجلسة ⟵ خروج فوري «تم تسجيل خروجك — تم فتح هذا الحساب من جهاز آخر». ويحدّث `last_seen_at` كل دقيقة
+  لشاشة «من المتصل الآن».
+* **«حذف الجهاز»** من شاشة الأجهزة النشطة في الإدارة (صلاحية `admin.students.edit`): يفرّغ الأجهزة ويُخرج الجلسات القديمة، فيستطيع الطالب الدخول من جهازه الجديد.
+
+### 4.7 المشغّل في المتصفح
+
+الملف: [student-secure-media-player.js](../public/assets/js/student-secure-media-player.js). أربعة «محركات»:
+
+| المحرك | متى | كيف |
+|---|---|---|
+| **mp4** ([engineMp4](../public/assets/js/student-secure-media-player.js#L247)) | فيديو مرفوع | `start` ثم `<video src=stream_url>` |
+| **youtube** ([engineYoutube](../public/assets/js/student-secure-media-player.js#L325)) | رابط يوتيوب | IFrame API من `youtube-nocookie.com` بدون أزرار يوتيوب (`controls:0`)، الإطار لا يستقبل النقرات، ودروع شفافة فوق الشعار وروابط «شاهد على يوتيوب» |
+| **drive** ([engineDrive](../public/assets/js/student-secure-media-player.js#L434)) | Google Drive/Docs | إطار المعاينة داخل `sandbox` مع دروع فوق زر «فتح في نافذة جديدة»؛ زر ملء الشاشة فقط (درايف لا يسمح بالتحكم) |
+| **external** ([engineExternal](../public/assets/js/student-secure-media-player.js#L470)) | Zoom وروابط أخرى | زر «فتح الرابط الآمن» بعد التحقق؛ الرابط لا يوجد في HTML الصفحة أصلاً |
+
+**أزرار التحكم (موحّدة):** تشغيل/إيقاف، تأخير وتقديم 10 ثوانٍ، شريط تقدّم، الوقت، السرعة (1، 1.25، 1.5، 2، 0.5، 0.75)، كتم، ملء الشاشة داخل المنصة.
+
+**وسائل الحماية في المتصفح:**
+
+* لا أزرار تحكم أصلية للمتصفح (`controls` محذوفة) ⟵ لا زر «تنزيل»؛ مع `controlsList="nodownload noremoteplayback"` وتعطيل «صورة داخل صورة».
+* منع القائمة اليمنى والسحب فوق المشغّل.
+* **إيقاف الفيديو تلقائياً عند إخفاء التبويب** (تبديل التبويب أو تصغير المتصفح).
+* **علامة مائية متحركة** ([secure-watermark.js](../public/assets/js/secure-watermark.js)) باسم الطالب وصورته على canvas فوق الفيديو:
+  تتجول في الإطار أول 4 ثوانٍ ثم تثبت في الزاوية — حتى يُعرف مصدر أي تسجيل شاشة مسرَّب. نفس العلامة على PDF والصور.
+* مؤشر تحميل «جاري تجهيز المشغّل الآمن» يتعلم متوسط زمن التحميل على جهاز الطالب (`localStorage`) ويعرض الوقت المتبقي تقديرياً.
+* رسائل الخطأ العربية القادمة من الخادم تُعرض كما هي؛ غيرها يُستبدل برسالة عامة.
+
+### 4.8 المستندات والصور والتحميل (للمقارنة)
+
+* **PDF:** `GET resources/{id}/file` يرجع البايتات (مع فحص Referer)، و[student-document-viewer.js](../public/assets/js/student-document-viewer.js) يرسم كل صفحة
+  على canvas بـ pdf.js — لا يُفتح عارض PDF الخاص بالمتصفح (الذي فيه زر تنزيل). يمنع Ctrl+S/Ctrl+P أثناء التركيز، ويضع العلامة المائية.
+  كل فتح يُسجَّل في `document_access_logs`.
+* **Word/PowerPoint/Excel:** لا يوجد عارض داخلي، فتُرسل `inline` ليفتحها تطبيقها.
+* **التحميل:** `GET resources/{id}/download` يعمل **فقط** إذا فعّل المدرس/الأدمن «السماح بالتحميل» (`allow_download`) للمورد.
+
+### 4.9 معاينة الأدمن والمدرس
+
+داخل المكتبة: `GET {admin|teacher}/library/resources/{key}/file` ([LibraryApiController::file](../app/Http/Controllers/Library/LibraryApiController.php#L290))
+— يدعم Range للفيديو، مع `X-Frame-Options: SAMEORIGIN` و`no-store`. لا يمر على قفل الأجهزة ولا على جلسات التشغيل (هذه للطلاب فقط).
+
+### 4.10 دليل سريع: الطالب يقول «الفيديو لا يعمل»
+
+| ما يراه الطالب | السبب المرجّح | الحل |
+|---|---|---|
+| لا يظهر الفيديو في القائمة أصلاً | موقوف / غير مشارك مع مجموعته / مستثنى / بلا مكان / الدرس أو الوحدة موقوفة | في المكتبة: «لماذا لا يراه؟» مع اختيار الطالب |
+| «هذا الملف غير متاح حالياً، تواصل مع المدرس.» (410) | الملف محذوف من القرص (مثلاً استرجاع قاعدة بيانات بلا الملفات) | «فحص الجودة» ⟵ `missing_file` ⟵ استبدال الملف |
+| «الفيديو غير جاهز للعرض بعد.» (409) | `processing_status` ليس `ready` | تحقق من الحالة؛ أعد الرفع إن كانت `failed` |
+| «هذا الجهاز غير مصرّح له…» / «الجهاز غير معرّف» | يحاول من جهاز آخر أو مُسحت الكوكيز | «حذف الجهاز» من شاشة الأجهزة النشطة، أو رفع `max_devices` |
+| «انتهت هذه الجلسة — على الأرجح تم تشغيل الفيديو من جهاز آخر…» | فتح الفيديو في تبويب/جهاز آخر فأُغلقت هذه الجلسة | إغلاق التبويبات الأخرى وإعادة فتح الدرس |
+| «انتهت صلاحية رابط التشغيل حسب مدة الفيديو» | الصفحة مفتوحة أطول من المدة المسموحة | إعادة فتح الدرس |
+| «رابط التشغيل مربوط بجهاز آخر» | نُسخ رابط البث إلى جهاز آخر | — (مقصود) |
+| Invalid Referer / `E-REF-01` | رابط البث فُتح من موقع آخر. **Referer الفارغ مقبول** | التشغيل من داخل المنصة؛ شاشة «حالات رفض الوصول» في الإدارة |
+| تسجيل خروج مفاجئ | الإدارة حذفت أجهزته، أو دخل من جهاز آخر | تسجيل الدخول مجدداً |
+| بطء شديد قبل بدء الفيديو | الملف ضخم وبجودة رفعه الأصلية، أو بيانات `moov` في آخر الملف | انظر §5 (ضغط الفيديو / faststart) |
+
+### 4.11 حدود الحماية — بصراحة
+
+ما سبق **يصعّب** السرقة ويجعلها **قابلة للتتبع**، لكنه لا يمنعها تماماً:
+
+* الطالب المسجَّل يستطيع تسجيل الشاشة؛ الرادع هو العلامة المائية باسمه وصورته.
+* ملف MP4 غير مشفّر؛ من يملك جلسة صالحة ويعرف أدوات المطوّر يمكنه — بصعوبة — حفظ البايتات أثناء صلاحية الجلسة ومن نفس الجهاز.
+* فحص `Referer` رادع بسيط يمكن تزويره بأدوات مثل curl.
+* روابط يوتيوب/درايف: الحماية واجهة فقط؛ من يقرأ تبويب الشبكة يستطيع استخراج المعرّف.
+
+---
+
+## 5) ملاحظات ومخاطر اكتُشفت أثناء إعداد هذا الدليل
+
+مرتبة من الأهم. لم يُعدَّل أي كود — هذه للعلم واتخاذ القرار.
+
+| # | الملاحظة | الأثر | الاقتراح |
+|---|---|---|---|
+| 1 | **الطالب الموقوف (`group_status = suspended`) يستطيع تشغيل الفيديوهات.** صفحة المجموعة تمنعه، لكن `StudentContentGate::groupIds()` و`isEnrolled()` لا تفحصان `group_status`، فصفحة «الموارد» وروابط `start/stream/file` تعمل له | الإيقاف لعدم الدفع لا يحجب المحتوى فعلياً (موثّق كقرار عمل قديم في resource-library.md §2 بند 15) | إن كان المقصود الحجب: استبعاد التسجيلات الموقوفة في الدالتين المذكورتين في [StudentContentGate](../app/Services/StudentContentGate.php) |
+| 2 | **لا يوجد تحويل للفيديو؛ خط HLS معطّل.** [ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php) لا يُستدعى. الفيديو يُرسل بجودته الأصلية كملف واحد، ويخدمه PHP نفسه | استهلاك عالٍ لباقة الطالب وبطء على الشبكات الضعيفة؛ كل مشاهد يشغل عملية PHP أثناء التحميل؛ لا جودات متعددة | قرار: إما تفعيل الـ Job (يحتاج FFmpeg على الخادم وطابور `queue:work` ومسار بث لملفات `.m3u8/.ts/.key` ومشغّل hls.js)، أو حذف الكود الميت. كحد أدنى: ضغط الفيديو قبل رفعه وتصديره بخيار **faststart** (بيانات `moov` في أول الملف) كي يبدأ التشغيل قبل اكتمال التحميل |
+| 3 | **سجلات المشاهدة لا تُعرض في أي مكان.** `video_access_logs` و`document_access_logs` تُكتب في كل تشغيل/فتح، لكن لا توجد شاشة تقرؤها | ميزة «تتبع التسريب» ناقصة: لا يمكن للإدارة معرفة من شاهد ماذا ومتى ومن أي IP دون استعلام يدوي | **عُولج جزئياً (كانون الأول 2026):** شاشة أدمن «مشاهدات الفيديو» + «حالات رفض الوصول» (`student_access_denials`) مع أكواد `E-GATE-*` / `E-DEV-*` / `E-SES-*` / `E-REF-01`. `document_access_logs` ما زالت بلا شاشة |
+| 4 | **عدّاد `current_count` ينحرف.** «إزالة من المجموعة» ([postRemoveFromGroup](../app/Http/Controllers/Admin/GroupsController.php#L296)) لا ينقصه، بينما النقل يعدّله. والسعة الفعلية في [hasAvailableCapacity](../app/Models/Group.php#L98) تُحسب من عدد التسجيلات لا من هذا العدّاد | أي شاشة تعرض `current_count` قد تُظهر رقماً أكبر من الحقيقي | الاعتماد على `registrations` count في العرض، أو إنقاص العدّاد عند الإزالة |
+| 5 | **عدّاد استخدام كود الانضمام ليس ذرياً.** الفحص `isValid()` ثم الزيادة بعد النقل؛ طالبان في نفس اللحظة قد يتجاوزان `max_uses` بواحد. وكذلك فحص السعة | نادر وأثره صغير | قفل الصف (`lockForUpdate`) داخل معاملة عند الاستعمال |
+| 6 | **حد الأجهزة غير متطابق.** المشغّل يقصّ `max_devices` إلى 5 كحد أعلى، بينما تسجيل الدخول لا يقصّه | لو وُضع 6+ يستطيع الطالب الدخول من 6 أجهزة لكن البث المتزامن يبقى 5 | توحيد الحد في مكان واحد |
+
+---
+
+## 6) مرجع سريع
+
+### الملفات الأساسية
+
+| الموضوع | الملف |
+|---|---|
+| نموذج المجموعة | [app/Models/Group.php](../app/Models/Group.php) |
+| إدارة المجموعات | [app/Http/Controllers/Admin/GroupsController.php](../app/Http/Controllers/Admin/GroupsController.php) |
+| مجموعات المدرس / الطالب | [Teacher/GroupsController.php](../app/Http/Controllers/Teacher/GroupsController.php) · [Student/GroupsController.php](../app/Http/Controllers/Student/GroupsController.php) |
+| قواعد إنشاء المجموعة وتعارض المعلم | [app/Http/Requests/Admin/GroupRequest.php](../app/Http/Requests/Admin/GroupRequest.php) |
+| النقل بين المجموعات | [app/Services/StudentGroupTransferService.php](../app/Services/StudentGroupTransferService.php) · [StudentContentGrantService.php](../app/Services/StudentContentGrantService.php) |
+| حالة المجموعة والجدول الأسبوعي | [app/Services/WeeklySchedule.php](../app/Services/WeeklySchedule.php) |
+| أوقات المعلمين والجدولة | [app/Services/TeacherSchedulePlanner.php](../app/Services/TeacherSchedulePlanner.php) · [Admin/SchedulingController.php](../app/Http/Controllers/Admin/SchedulingController.php) · [Teacher/AvailabilityController.php](../app/Http/Controllers/Teacher/AvailabilityController.php) |
+| نموذج المورد | [app/Models/SubjectResource.php](../app/Models/SubjectResource.php) |
+| بوابة ما يراه الطالب | [app/Services/StudentContentGate.php](../app/Services/StudentContentGate.php) |
+| خدمات المكتبة | [app/Services/ResourceLibrary/](../app/Services/ResourceLibrary/) |
+| استقبال الرفع المجزأ | [app/Traits/HandlesChunkedUploads.php](../app/Traits/HandlesChunkedUploads.php) |
+| حفظ الملفات | [app/Services/ResourceLibrary/ResourceFileStore.php](../app/Services/ResourceLibrary/ResourceFileStore.php) |
+| بث الفيديو والملفات للطالب | [app/Http/Controllers/Student/VideoStreamController.php](../app/Http/Controllers/Student/VideoStreamController.php) |
+| تحديد نوع الوسائط | [SecureResourceController.php](../app/Http/Controllers/Student/SecureResourceController.php) · [Concerns/AuthorizesStudentResourceAccess.php](../app/Http/Controllers/Student/Concerns/AuthorizesStudentResourceAccess.php) |
+| قفل الأجهزة | [app/Support/StudentDeviceLock.php](../app/Support/StudentDeviceLock.php) · [app/Http/Middleware/EnforceStudentDeviceLock.php](../app/Http/Middleware/EnforceStudentDeviceLock.php) |
+| سجل جلسات التشغيل | [app/Models/VideoAccessLog.php](../app/Models/VideoAccessLog.php) |
+| سجلات رفض الوصول | [app/Models/StudentAccessDenial.php](../app/Models/StudentAccessDenial.php) · [StudentAccessDenialService.php](../app/Services/StudentAccessDenialService.php) · [StudentAccessError.php](../app/Support/StudentAccessError.php) |
+| شاشات الأدمن للسجلات | [StudentAccessLogsController.php](../app/Http/Controllers/Admin/StudentAccessLogsController.php) |
+| المشغّل / العلامة المائية / عارض PDF | [student-secure-media-player.js](../public/assets/js/student-secure-media-player.js) · [secure-watermark.js](../public/assets/js/secure-watermark.js) · [student-document-viewer.js](../public/assets/js/student-document-viewer.js) |
+| إعدادات المكتبة | [config/resource_library.php](../config/resource_library.php) |
+| خط HLS غير المفعّل | [app/Jobs/ProcessLessonVideo.php](../app/Jobs/ProcessLessonVideo.php) |
+
+### مسارات الطالب الخاصة بالموارد ([routes/student.php](../routes/student.php))
+
+| الطريقة | المسار | الوظيفة |
+|---|---|---|
+| GET | `/student/resources` | كل ما يحق للطالب فتحه مقسماً حسب المادة |
+| GET | `/student/resources/{id}/resolve` | نوع الوسائط (mp4 / youtube / drive / external) |
+| POST | `/student/videos/{id}/start` | فتح جلسة تشغيل ⟵ `stream_url` |
+| GET | `/student/videos/{id}/stream?st=` | بث الفيديو (Range) |
+| GET | `/student/resources/{id}/file` | بايتات PDF/صورة/مستند للعارض |
+| GET | `/student/resources/{id}/link` | الرابط الخارجي بعد التحقق |
+| GET | `/student/resources/{id}/download` | التحميل (إن سُمح) |
+| GET | `/student/secure-embed/{id}` | صفحة تضمين قديمة (احتياطية) |
+
+`{id}` في كل المسارات معرّف **مشفّر** وليس رقماً.
+
+### الجداول المهمة
+
+| الجدول | المحتوى |
+|---|---|
+| `groups` | المجموعات |
+| `registrations` | تسجيل الطالب في المادة + `group_id` + `group_status` |
+| `group_join_codes` | أكواد الانضمام (`code`, `max_uses`, `used_count`, `expires_at`) |
+| `teacher_availabilities` · `branch_teacher` | أوقات المعلمين المتاحة · ربط المعلمين بالفروع |
+| `subject_resources` | الموارد (الملف أو الرابط + الحالة + الحجم + البصمة) |
+| `resource_placements` | أين يظهر المورد |
+| `group_subject_resource` | روابط المورد بالمجموعات (فعّال / موقوف) |
+| `student_content_exclusions` · `student_content_grants` | الاستثناءات · المنح الشخصية |
+| `video_access_logs` | جلسات التشغيل (الرمز، الجهاز، IP، آخر ظهور، الانتهاء) |
+| `document_access_logs` | فتح المستندات |
+| `resource_audit_logs` | سجل نشاط المكتبة + بيانات التراجع |
+
+### أوامر مفيدة
+
+```bash
+php artisan library:audit [--subject=ID]     # فحص جودة المكتبة (ملفات مفقودة، موارد بلا مكان، مكررات…)
+php artisan library:doctor                   # فحص الخادم: حدود PHP، المساحة، الجدولة
+php artisan library:cleanup-incoming --dry-run -v   # الملفات المرفوعة غير المربوطة
+php artisan schedule:run                     # يجب أن يعمل كل دقيقة (cron / Task Scheduler)
+```

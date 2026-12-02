@@ -12,6 +12,7 @@ use App\Models\StudentContentExclusion;
 use App\Models\StudentContentGrant;
 use App\Models\SubjectResource;
 use App\Services\StudentContentGate;
+use App\Support\StudentAccessError;
 
 /**
  * "Why can't this student see this video?" - the answer in plain Arabic, one line per rule.
@@ -40,6 +41,73 @@ final class ResourceExplainer
             throw LibraryException::forbidden('يمكنك الاستعلام عن طلاب مجموعاتك فقط.');
         }
 
+        return $this->report($resource, $student);
+    }
+
+    /**
+     * Map a failed visibility check to the student-facing 403 code and Arabic message.
+     *
+     * @return array{code: string, message: string, detail: ?string}
+     */
+    public function denialFor(SubjectResource $resource, Student|int $student): array
+    {
+        $student = $student instanceof Student ? $student : Student::findOrFail($student);
+        $report = $this->report($resource, $student);
+
+        if ($report['visible']) {
+            return [
+                'code' => StudentAccessError::GATE_HIDDEN,
+                'message' => 'غير مصرّح لك بمشاهدة هذا المحتوى.',
+                'detail' => null,
+            ];
+        }
+
+        $blocking = collect($report['steps'])->firstWhere('ok', false) ?: ['label' => '', 'detail' => null];
+        $groupIds = $this->gate->groupIds((int) $student->id, (int) $resource->subject_id);
+        $detail = $blocking['detail'] ?? null;
+        $label = $blocking['label'] ?? '';
+
+        [$code, $message] = match (true) {
+            $label === 'الطالب مسجل في المادة' => [
+                StudentAccessError::GATE_NOT_ENROLLED,
+                'لست مسجّلاً في هذه المادة.',
+            ],
+            $label === 'الطالب غير مستثنى من هذا المورد'
+                || str_contains((string) $detail, 'مستثنى') => [
+                    StudentAccessError::GATE_EXCLUDED,
+                    'تم استثناؤك من هذا المحتوى.',
+                ],
+            $label === 'المورد موجّه لمجموعة الطالب' && $groupIds === [] => [
+                StudentAccessError::GATE_UNGROUPED,
+                'حسابك بانتظار التوزيع على مجموعة. تواصل مع الإدارة.',
+            ],
+            $label === 'المورد موجّه لمجموعة الطالب' => [
+                StudentAccessError::GATE_AUDIENCE,
+                'هذا المحتوى غير موجّه لمجموعتك أو أُوقف عنها.',
+            ],
+            $label === 'يظهر في مكان مفتوح للطالب' => [
+                StudentAccessError::GATE_UNPLACED,
+                'هذا المحتوى غير متاح في مكان مفتوح حالياً.',
+            ],
+            default => [
+                StudentAccessError::GATE_HIDDEN,
+                'غير مصرّح لك بمشاهدة هذا المحتوى.',
+            ],
+        };
+
+        return [
+            'code' => $code,
+            'message' => $message,
+            'detail' => $report['summary'],
+        ];
+    }
+
+    /**
+     * @return array{visible: bool, summary: string, steps: array<int, array{ok: bool, label: string, detail: ?string}>}
+     */
+    public function report(SubjectResource $resource, Student $student): array
+    {
+        $subjectId = (int) $resource->subject_id;
         $steps = [];
         $step = function (bool $ok, string $label, ?string $detail = null) use (&$steps) {
             $steps[] = ['ok' => $ok, 'label' => $label, 'detail' => $detail];
@@ -47,20 +115,16 @@ final class ResourceExplainer
             return $ok;
         };
 
-        // 1. not deleted
         $alive = $step(! $resource->trashed(), 'المورد غير محذوف', $resource->trashed() ? 'المورد في سلة المحذوفات' : null);
 
-        // 2. kill switch
         $active = $step((bool) $resource->is_active, 'المورد مفعّل (مفتاح الإيقاف)',
             $resource->is_active ? null : 'تم إيقاف عرضه عن كل الطلاب'.($resource->deactivated_at ? ' بتاريخ '.$resource->deactivated_at->format('Y-m-d') : ''));
 
-        // 3. enrolment and groups
         $enrolled = $this->gate->isEnrolled((int) $student->id, $subjectId);
         $groupIds = $this->gate->groupIds((int) $student->id, $subjectId);
         $groupNames = Group::whereIn('id', $groupIds)->pluck('name')->join('، ');
         $step($enrolled, 'الطالب مسجل في المادة', $enrolled ? ($groupNames ? "المجموعة: {$groupNames}" : 'بدون مجموعة') : 'لا يوجد تسجيل فعّال في هذه المادة');
 
-        // 4. exclusion on the resource itself
         $excluded = StudentContentExclusion::query()
             ->where('student_id', $student->id)
             ->where('excludable_type', $resource->getMorphClass())
@@ -68,7 +132,6 @@ final class ResourceExplainer
             ->exists();
         $notExcluded = $step(! $excluded, 'الطالب غير مستثنى من هذا المورد', $excluded ? 'تم استثناؤه من المورد مباشرة' : null);
 
-        // 5. audience
         $links = ResourceGroupLink::where('subject_resource_id', $resource->id)->get();
         $pausedAll = $groupIds !== [] && collect($groupIds)->every(fn ($g) => $links->where('group_id', $g)->where('is_active', false)->isNotEmpty());
         $linked = $links->where('is_active', true)->pluck('group_id')->intersect($groupIds)->isNotEmpty();
@@ -85,7 +148,6 @@ final class ResourceExplainer
         };
         $step($audienceOk, 'المورد موجّه لمجموعة الطالب', $audienceDetail);
 
-        // 6. placements: at least one fully open path
         $placements = ResourcePlacement::where('subject_resource_id', $resource->id)->get();
         $openPath = false;
         $pathLines = [];

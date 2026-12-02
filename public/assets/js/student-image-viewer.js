@@ -21,9 +21,17 @@
   // Our own refusals carry an Arabic `message` (e.g. "file unavailable"); framework defaults are English.
   function failure(res, fallback) {
     return res.json()
-      .then(function (body) { return body && body.message; }, function () { return null; })
+      .then(function (body) {
+        var message = body && body.message;
+        var code = body && body.code;
+        if (message && /[\u0600-\u06FF]/.test(message)) {
+          if (code && message.indexOf(code) === -1) message = message + ' (' + code + ')';
+          return message;
+        }
+        return null;
+      }, function () { return null; })
       .then(function (message) {
-        throw new Error(message && /[\u0600-\u06FF]/.test(message) ? message : fallback);
+        throw new Error(message || fallback);
       });
   }
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\StudentAccessDeniedException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -38,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
             'student.verified' => \App\Http\Middleware\EnsureEmailIsVerified::class,
             'student.device-lock' => \App\Http\Middleware\EnforceStudentDeviceLock::class,
+            'student.referrer-policy' => \App\Http\Middleware\SetStudentReferrerPolicy::class,
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request) {
@@ -74,5 +76,22 @@ return Application::configure(basePath: dirname(__DIR__))
         });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->renderable(function (StudentAccessDeniedException $e, Request $request) {
+            $payload = [
+                'success' => false,
+                'message' => $e->getMessage(),
+                'code' => $e->errorCode,
+            ];
+            $headers = ['X-Student-Error' => $e->errorCode];
+            $isNavigate = $request->header('Sec-Fetch-Mode') === 'navigate';
+
+            if (! $isNavigate) {
+                return response()->json($payload, 403, $headers);
+            }
+
+            return response()->view('errors.student-denied', [
+                'message' => $e->getMessage(),
+                'code' => $e->errorCode,
+            ], 403, $headers);
+        });
     })->create();

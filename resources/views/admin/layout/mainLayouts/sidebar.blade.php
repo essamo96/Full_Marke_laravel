@@ -88,6 +88,14 @@
                                                 :title="$lang === 'ar' ? 'الطلاب المتصلون الآن' : 'Active Devices'"
                                                 :url="route('students.active-devices')"
                                                 :active="isset($active_menu) && $active_menu == 'students_active_devices'" />
+                                            <x-admin.sidebar-item
+                                                :title="$lang === 'ar' ? 'حالات رفض الوصول' : 'Access denials'"
+                                                :url="route('students.access-denials')"
+                                                :active="isset($active_menu) && $active_menu == 'students_access_denials'" />
+                                            <x-admin.sidebar-item
+                                                :title="$lang === 'ar' ? 'مشاهدات الفيديو' : 'Video views'"
+                                                :url="route('students.video-access-logs')"
+                                                :active="isset($active_menu) && $active_menu == 'students_video_logs'" />
                                         @endcan
                                     @endif
                                 @endforeach

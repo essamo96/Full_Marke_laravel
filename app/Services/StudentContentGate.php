@@ -10,6 +10,8 @@ use App\Models\ResourcePlacement;
 use App\Models\StudentContentExclusion;
 use App\Models\Subject;
 use App\Models\SubjectResource;
+use App\Services\ResourceLibrary\ResourceExplainer;
+use App\Support\StudentAccessError;
 use Illuminate\Support\Collection;
 
 /**
@@ -81,13 +83,27 @@ class StudentContentGate
 
     /**
      * Abort the request unless the student may open the resource.
-     * 404 when the resource is switched off or deleted, 403 for everything else.
+     * 404 when the resource is switched off or deleted, 403 (coded + logged) for everything else.
      */
     public function authorize(SubjectResource $resource, int $studentId): void
     {
         abort_if($resource->trashed() || ! $resource->is_active, 404);
-        abort_unless($this->isEnrolled($studentId, (int) $resource->subject_id), 403);
-        abort_unless($this->canAccess($resource, $studentId), 403);
+
+        $denials = app(StudentAccessDenialService::class);
+
+        if (! $this->isEnrolled($studentId, (int) $resource->subject_id)) {
+            $denials->deny(
+                StudentAccessError::GATE_NOT_ENROLLED,
+                'لست مسجّلاً في هذه المادة.',
+                $studentId,
+                $resource
+            );
+        }
+
+        if (! $this->canAccess($resource, $studentId)) {
+            $mapped = app(ResourceExplainer::class)->denialFor($resource, $studentId);
+            $denials->deny($mapped['code'], $mapped['message'], $studentId, $resource, $mapped['detail']);
+        }
     }
 
     /**

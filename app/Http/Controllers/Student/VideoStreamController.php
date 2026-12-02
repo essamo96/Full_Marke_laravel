@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\DocumentAccessLog;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
+use App\Services\StudentAccessDenialService;
+use App\Support\StudentAccessError;
 use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -107,13 +109,17 @@ class VideoStreamController extends Controller
 
         $student = Auth::guard('student')->user();
         $deviceId = (string) $request->cookie(StudentDeviceLock::COOKIE);
-        abort_unless($deviceId !== '', 403, 'الجهاز غير معرّف — أعد تسجيل الدخول.');
+        $denials = app(StudentAccessDenialService::class);
+
+        if ($deviceId === '') {
+            $denials->deny(StudentAccessError::DEV_UNKNOWN, 'الجهاز غير معرّف — أعد تسجيل الدخول.', $student, $resource);
+        }
 
         $allowedDevices = $student->locked_device_ids;
         // Mid-session first visit before login stamped a device should still
         // match; if the account already has locks, require membership.
-        if (! empty($allowedDevices)) {
-            abort_unless(in_array($deviceId, $allowedDevices, true), 403, 'هذا الجهاز غير مصرّح له بتشغيل الفيديو.');
+        if (! empty($allowedDevices) && ! in_array($deviceId, $allowedDevices, true)) {
+            $denials->deny(StudentAccessError::DEV_NOT_ALLOWED, 'هذا الجهاز غير مصرّح له بتشغيل الفيديو.', $student, $resource);
         }
 
         $maxDevices = max(1, min(5, (int) ($student->max_devices ?: 1)));
@@ -182,31 +188,45 @@ class VideoStreamController extends Controller
 
         abort_unless($resource->isVideo() && $resource->url, 404);
 
-        $referer = $request->headers->get('referer');
-        $host = $request->getHost();
-        if (! $referer || ! str_contains(parse_url($referer, PHP_URL_HOST) ?? '', $host)) {
-            abort(403, 'Unauthorized access: Invalid Referer.');
-        }
+        $this->assertSameOriginReferer($request, $resource);
 
         $student = Auth::guard('student')->user();
         $token = (string) $request->query('st');
         $deviceId = (string) $request->cookie(StudentDeviceLock::COOKIE);
+        $denials = app(StudentAccessDenialService::class);
 
         $log = VideoAccessLog::where('student_id', $student->id)
             ->where('session_token', $token)
             ->whereNull('ended_at')
             ->first();
 
-        abort_unless($log, 403, 'انتهت هذه الجلسة — على الأرجح تم تشغيل الفيديو من جهاز آخر أو انتهت صلاحية الرابط.');
+        if (! $log) {
+            $denials->deny(
+                StudentAccessError::SES_CLOSED,
+                'انتهت هذه الجلسة — على الأرجح تم تشغيل الفيديو من جهاز آخر أو انتهت صلاحية الرابط.',
+                $student,
+                $resource
+            );
+        }
 
         if ($log->isExpired()) {
             $log->update(['ended_at' => now()]);
-            abort(403, 'انتهت صلاحية رابط التشغيل حسب مدة الفيديو — أعد فتح الدرس.');
+            $denials->deny(
+                StudentAccessError::SES_EXPIRED,
+                'انتهت صلاحية رابط التشغيل حسب مدة الفيديو — أعد فتح الدرس.',
+                $student,
+                $resource
+            );
         }
 
         // Copied stream URL on a different allowed (or foreign) device fails.
         if ($log->device_id && $log->device_id !== $deviceId) {
-            abort(403, 'رابط التشغيل مربوط بجهاز آخر ولا يمكن استخدامه هنا.');
+            $denials->deny(
+                StudentAccessError::DEV_SESSION_MISMATCH,
+                'رابط التشغيل مربوط بجهاز آخر ولا يمكن استخدامه هنا.',
+                $student,
+                $resource
+            );
         }
 
         if (! $log->last_seen_at || $log->last_seen_at->diffInSeconds(now()) >= 10) {
@@ -243,12 +263,7 @@ class VideoStreamController extends Controller
         abort_if(! $resource->url, 404);
         $this->ensureResourceFileExists($resource);
 
-        // Referer Protection: Block direct URL sharing or IDM downloads for documents and PDFs
-        $referer = $request->headers->get('referer');
-        $host = $request->getHost();
-        if (!$referer || !str_contains(parse_url($referer, PHP_URL_HOST) ?? '', $host)) {
-            abort(403, 'Unauthorized access: Invalid Referer.');
-        }
+        $this->assertSameOriginReferer($request, $resource);
 
         $student = Auth::guard('student')->user();
 
@@ -321,7 +336,14 @@ class VideoStreamController extends Controller
     {
         $this->authorizeAccess($resource);
 
-        abort_unless($resource->allow_download, 403, 'غير مسموح بالتحميل');
+        if (! $resource->allow_download) {
+            app(StudentAccessDenialService::class)->deny(
+                StudentAccessError::DL_FORBIDDEN,
+                'غير مسموح بالتحميل.',
+                Auth::guard('student')->user(),
+                $resource
+            );
+        }
 
         if ($resource->isExternalLink()) {
             return redirect()->away($resource->url);
@@ -334,6 +356,49 @@ class VideoStreamController extends Controller
             $resource->url,
             $resource->original_filename ?: basename($resource->url)
         );
+    }
+
+    /**
+     * Empty Referer is allowed (Safari ITP, in-app browsers, privacy settings).
+     * Only a Referer whose host is a different site is rejected.
+     */
+    private function assertSameOriginReferer(Request $request, SubjectResource $resource): void
+    {
+        $referer = trim((string) $request->headers->get('referer'));
+        if ($referer === '') {
+            return;
+        }
+
+        $refererHost = strtolower((string) (parse_url($referer, PHP_URL_HOST) ?: ''));
+        if ($refererHost === '') {
+            return;
+        }
+
+        $requestHost = $this->normalizedHost((string) $request->getHost());
+        $appHost = $this->normalizedHost((string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: ''));
+        $refererHost = $this->normalizedHost($refererHost);
+
+        if ($refererHost === $requestHost || ($appHost !== '' && $refererHost === $appHost)) {
+            return;
+        }
+
+        app(StudentAccessDenialService::class)->deny(
+            StudentAccessError::REF_FOREIGN,
+            'لا يمكن تشغيل هذا الملف من خارج المنصة.',
+            Auth::guard('student')->user(),
+            $resource,
+            'referer='.$referer
+        );
+    }
+
+    private function normalizedHost(string $host): string
+    {
+        $host = strtolower($host);
+        if (str_starts_with($host, 'www.')) {
+            return substr($host, 4);
+        }
+
+        return $host;
     }
 
     private function toYoutubeEmbed(string $url): ?string
