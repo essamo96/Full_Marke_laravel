@@ -18,10 +18,18 @@ final class HlsTranscodeDispatcher
         return (bool) config('resource_library.video.enabled', true);
     }
 
-    public function queue(SubjectResource $resource): void
+    public function queue(SubjectResource $resource, bool $force = false): bool
     {
         if (! $this->shouldQueue($resource)) {
-            return;
+            return false;
+        }
+
+        $status = $resource->hls_status instanceof HlsStatus
+            ? $resource->hls_status
+            : HlsStatus::tryFrom((string) $resource->hls_status) ?? HlsStatus::None;
+
+        if (! $force && in_array($status, [HlsStatus::Ready, HlsStatus::Queued, HlsStatus::Processing], true)) {
+            return false;
         }
 
         $resource->forceFill([
@@ -31,6 +39,8 @@ final class HlsTranscodeDispatcher
         ])->save();
 
         $this->dispatch($resource->id);
+
+        return true;
     }
 
     /**
