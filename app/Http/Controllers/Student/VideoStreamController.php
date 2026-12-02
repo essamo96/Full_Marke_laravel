@@ -16,6 +16,7 @@ use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
@@ -80,6 +81,13 @@ class VideoStreamController extends Controller
             return 0;
         }
 
+        // A failed probe is remembered for a while: otherwise every "play" would
+        // re-run FFmpeg over the whole file before the session is even issued.
+        $failedKey = 'video-duration-probe-failed:'.$resource->id;
+        if (Cache::has($failedKey)) {
+            return 0;
+        }
+
         try {
             $seconds = (int) round(
                 FFMpeg::fromDisk('protected_videos')
@@ -95,6 +103,8 @@ class VideoStreamController extends Controller
         } catch (\Throwable) {
             // FFmpeg unavailable / corrupt file — fall back to default TTL.
         }
+
+        Cache::put($failedKey, true, now()->addHours(6));
 
         return 0;
     }
@@ -192,6 +202,16 @@ class VideoStreamController extends Controller
 
         if ($useHls) {
             $payload['master_url'] = route('student.video.hls.master', ['resource' => $resource]).'?st='.$token;
+            // Lets a lecture saved in "التنزيلات" open its stored rendition directly
+            // (one round trip less, and no switching away from the local copy).
+            $payload['variant_urls'] = collect($store->paths()->allowedRenditions())
+                ->mapWithKeys(fn (string $rendition) => [
+                    $rendition => route('student.video.hls.variant', [
+                        'resource' => $resource,
+                        'rendition' => $rendition,
+                    ]).'?st='.$token,
+                ])
+                ->all();
         }
 
         return response()->json($payload);

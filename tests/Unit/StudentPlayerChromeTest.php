@@ -36,4 +36,35 @@ class StudentPlayerChromeTest extends TestCase
             $css
         );
     }
+
+    public function test_saved_lectures_play_their_stored_rendition_without_switching_to_the_network(): void
+    {
+        $root = dirname(__DIR__, 2).'/public/assets/js/';
+        $player = (string) file_get_contents($root.'student-secure-media-player.js');
+        $shelf = (string) file_get_contents($root.'student-hls-shelf.js');
+
+        // The saved rendition's playlist is loaded directly (single level, no ABR hop).
+        $this->assertStringContainsString('savedQuality(opts.resourceId)', $player);
+        $this->assertStringContainsString("hls.loadSource(sourceUrl(session))", $player);
+        $this->assertStringContainsString('variant_urls', $player);
+        // Saving no longer makes the player prefetch ten minutes in parallel with the save.
+        $this->assertStringNotContainsString('maxBufferLength = 600', $player);
+
+        // Cache opened once; save progress counts finished segments, so it never goes backwards.
+        $this->assertStringContainsString('cachePromise', $shelf);
+        $this->assertStringContainsString('progress(finished, segments.length)', $shelf);
+        $this->assertStringNotContainsString('progress(index + 1', $shelf);
+    }
+
+    public function test_loading_and_buffer_bars_follow_the_playhead_not_the_whole_video(): void
+    {
+        $player = (string) file_get_contents(dirname(__DIR__, 2).'/public/assets/js/student-secure-media-player.js');
+
+        // The loading bar is milestone based and readiness is measured ahead of the playhead.
+        $this->assertStringContainsString('stage: function (ratio, text)', $player);
+        $this->assertStringContainsString('READY_AHEAD_SECONDS', $player);
+        $this->assertStringNotContainsString('video.buffered.end(video.buffered.length - 1) / video.duration', $player);
+        // A cancelled touch on the seek bar no longer freezes it.
+        $this->assertStringContainsString("seek.addEventListener('pointercancel'", $player);
+    }
 }

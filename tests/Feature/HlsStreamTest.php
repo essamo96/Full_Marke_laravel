@@ -49,6 +49,8 @@ class HlsStreamTest extends TestCase
             ->assertJsonPath('kind', 'hls')
             ->assertJsonPath('can_save', true)
             ->assertJsonPath('master_url', fn ($url) => str_contains($url, '/hls/master.m3u8?st='))
+            ->assertJsonPath('variant_urls.low', fn ($url) => str_contains($url, '/hls/low/index.m3u8?st='))
+            ->assertJsonPath('variant_urls.high', fn ($url) => str_contains($url, '/hls/high/index.m3u8?st='))
             ->assertJsonPath('stream_url', fn ($url) => str_contains($url, '/stream?st='));
     }
 

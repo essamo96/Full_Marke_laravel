@@ -10,6 +10,7 @@
   var CACHE = 'fma-hls-shelf-v1';
   var META_KEY = 'fmaHlsShelf';
   var jobs = {};
+  var cachePromise = null;
 
   function stableUrl(url) {
     try {
@@ -57,10 +58,18 @@
 
   function find(id) {
     var sid = String(id || '');
-    for (var i = 0; i < readMeta().length; i++) {
-      if (String(readMeta()[i].id) === sid) return readMeta()[i];
+    var list = readMeta();
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].id) === sid) return list[i];
     }
     return null;
+  }
+
+  // Quality of a fully stored copy ('low' | 'high'), or null for bookmarks / nothing saved.
+  function savedQuality(id) {
+    var row = find(id);
+    if (!row || !(row.segments > 0)) return null;
+    return row.quality === 'high' ? 'high' : (row.quality === 'low' ? 'low' : null);
   }
 
   function upsert(entry) {
@@ -97,13 +106,21 @@
     return Promise.resolve(find(id));
   }
 
+  // Opened once and reused: every segment of a saved lecture goes through here.
   function openCache() {
     if (!global.caches) return Promise.reject(new Error('هذا المتصفح لا يدعم الحفظ داخل المنصة'));
-    return caches.open(CACHE);
+    if (!cachePromise) {
+      cachePromise = caches.open(CACHE).catch(function (err) {
+        cachePromise = null;
+        throw err;
+      });
+    }
+    return cachePromise;
   }
 
-  function emptyStats(bytes) {
+  function emptyStats(bytes, startedAt) {
     var now = performance && performance.now ? performance.now() : Date.now();
+    var start = typeof startedAt === 'number' ? startedAt : now;
     return {
       aborted: false,
       loaded: bytes || 0,
@@ -111,7 +128,7 @@
       total: bytes || 0,
       chunkCount: 1,
       bwEstimate: 0,
-      loading: { start: now, first: now, end: now },
+      loading: { start: start, first: start, end: Math.max(now, start + 1) },
       parsing: { start: 0, end: 0 },
       buffering: { start: 0, first: 0, end: 0 }
     };
@@ -192,11 +209,12 @@
         return Base.prototype.load.call(this, context, config, callbacks);
       }
       var key = stableUrl(url);
+      var startedAt = performance && performance.now ? performance.now() : Date.now();
       openCache().then(function (cache) {
         return cache.match(key).then(function (hit) {
           if (hit) {
             return hit.arrayBuffer().then(function (data) {
-              callbacks.onSuccess({ url: url, data: data }, emptyStats(data.byteLength), context, null);
+              callbacks.onSuccess({ url: url, data: data }, emptyStats(data.byteLength, startedAt), context, null);
             });
           }
           var original = callbacks.onSuccess;
@@ -263,14 +281,16 @@
         if (!segments.length) throw new Error('لا توجد مقاطع لحفظها');
         return openCache().then(function (cache) {
           var bytes = 0;
-          return runQueue(segments, 2, function (url, index) {
+          var finished = 0;
+          return runQueue(segments, 2, function (url) {
             if (token.aborted) throw new Error('أُلغي الحفظ');
             return fetch(url, { credentials: 'same-origin' }).then(function (res) {
               if (!res.ok) throw new Error('تعذّر حفظ أحد المقاطع');
               bytes += Number(res.headers.get('Content-Length') || 0);
               return cache.put(stableUrl(url), res);
             }).then(function () {
-              progress(index + 1, segments.length);
+              finished++;
+              progress(finished, segments.length);
             });
           }).then(function () {
             upsert({
@@ -366,6 +386,7 @@
   global.StudentHlsShelf = {
     has: function (id) { return !!find(id); },
     get: find,
+    savedQuality: savedQuality,
     list: readMeta,
     qualityLabel: qualityLabel,
     loader: createLoader,

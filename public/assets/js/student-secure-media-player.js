@@ -215,6 +215,15 @@
     localStorage.setItem(LOAD_TIME_STORAGE_KEY, String(next));
   }
 
+  /**
+   * Loading overlay. The bar follows real milestones (media type resolved →
+   * session issued → playlist parsed → first fragment → enough buffered to
+   * start) and only ever moves forward. Between milestones it eases toward the
+   * next milestone's ceiling instead of inventing a percentage, so it never
+   * races to 88% and then drops back, and a long lecture never reads "2%"
+   * when it is ready to play (the old bar divided the buffer by the whole
+   * video's duration).
+   */
   function mountLoading(container) {
     var el = document.createElement('div');
     el.className = 'smp-loading';
@@ -225,37 +234,27 @@
       '<div class="smp-load-bar"><div class="smp-load-fill"></div></div>';
     container.appendChild(el);
     var startedAt = Date.now();
-    var bufferRatio = 0;
+    var shown = 0;          // what the bar shows (0..1), never decreases
+    var ceiling = 0.12;     // the bar may ease up to here before the next milestone
+    var label = 'جاري تجهيز المشغّل الآمن...';
     var done = false;
     var timeEl = el.querySelector('.smp-load-time');
     var fillEl = el.querySelector('.smp-load-fill');
     var textEl = el.querySelector('.smp-load-text');
+    // Typical time-to-ready on this device paces the easing between milestones.
+    var pace = Math.min(0.25, Math.max(0.06, 1200 / getEstimatedLoadMs() * 0.1));
 
     function paint() {
       if (done) return;
       var elapsed = Date.now() - startedAt;
-      var seconds = elapsed / 1000;
-      timeEl.textContent = 'مرّت ' + seconds.toFixed(1) + ' ثانية';
-      var video = container.querySelector('video');
-      var live = 0;
-      try {
-        if (video && video.buffered && video.buffered.length && video.duration > 0) {
-          live = video.buffered.end(video.buffered.length - 1) / video.duration;
-        }
-      } catch (e) {}
-      var ratio = Math.max(bufferRatio, live);
-      if (ratio > 0.02) {
-        textEl.textContent = 'جاري التحميل ' + Math.round(ratio * 100) + '%';
-        fillEl.style.width = Math.min(100, Math.round(ratio * 100)) + '%';
-      } else if (elapsed > 8000) {
+      timeEl.textContent = 'مرّت ' + (elapsed / 1000).toFixed(1) + ' ثانية';
+      shown = Math.max(shown, shown + (ceiling - shown) * pace);
+      fillEl.style.width = Math.round(Math.min(1, shown) * 100) + '%';
+      if (elapsed > 8000 && ceiling < 0.9) {
         textEl.textContent = 'اضغط هنا للتشغيل';
         el.classList.add('smp-loading-tap');
-        fillEl.style.width = Math.min(90, 18 + (seconds * 4)) + '%';
       } else {
-        textEl.textContent = elapsed > 4000
-          ? 'جاري الاتصال بالبث…'
-          : 'جاري تجهيز المشغّل الآمن...';
-        fillEl.style.width = Math.min(88, 8 + (seconds / 12) * 80) + '%';
+        textEl.textContent = label;
       }
     }
 
@@ -279,8 +278,17 @@
         el.classList.add('hidden');
         setTimeout(function () { if (el.parentNode) el.remove(); }, 250);
       },
+      /** A real milestone: raise the ceiling (never lower it) and optionally relabel. */
+      stage: function (ratio, text) {
+        if (done) return;
+        if (typeof ratio === 'number') ceiling = Math.max(ceiling, Math.min(0.97, ratio));
+        if (text) label = text;
+        paint();
+      },
+      /** Readiness once media data arrives: share of the seconds needed to start that are buffered. */
       setProgress: function (ratio) {
-        if (typeof ratio === 'number' && ratio > bufferRatio) bufferRatio = Math.max(0, Math.min(1, ratio));
+        if (done || typeof ratio !== 'number' || ratio <= 0) return;
+        ceiling = Math.max(ceiling, 0.75 + 0.22 * Math.min(1, ratio));
         paint();
       },
       destroy: function () {
@@ -376,7 +384,9 @@
     }
 
     function setTime(current, duration) {
-      if (!seeking && duration > 0) seek.value = String(Math.round((current / duration) * 1000));
+      if (duration > 0) knownDuration = duration;
+      if (seeking) return;
+      if (duration > 0) seek.value = String(Math.round((current / duration) * 1000));
       timeEl.textContent = formatTime(current) + ' / ' + formatTime(duration);
     }
 
@@ -412,8 +422,15 @@
       muteBtn.textContent = muted ? '🔇' : '🔊';
     });
     fsBtn.addEventListener('click', function () { handlers.toggleFullscreen(); });
+    var knownDuration = 0;
     seek.addEventListener('pointerdown', function () { seeking = true; });
-    seek.addEventListener('pointerup', function () { seeking = false; });
+    seek.addEventListener('pointercancel', function () { seeking = false; });
+    seek.addEventListener('input', function () {
+      seeking = true;
+      if (knownDuration > 0) {
+        timeEl.textContent = formatTime((Number(seek.value) / 1000) * knownDuration) + ' / ' + formatTime(knownDuration);
+      }
+    });
     seek.addEventListener('change', function () {
       handlers.seek(Number(seek.value) / 1000);
       seeking = false;
@@ -643,12 +660,20 @@
 
   function bufferedEnd(video) {
     try {
-      if (!video.buffered || !video.buffered.length) return 0;
-      return video.buffered.end(video.buffered.length - 1);
+      var ranges = video.buffered;
+      if (!ranges || !ranges.length) return 0;
+      var t = video.currentTime || 0;
+      for (var i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= t + 0.3 && ranges.end(i) >= t) return ranges.end(i);
+      }
+      return t;
     } catch (e) {
       return 0;
     }
   }
+
+  // Seconds buffered ahead of the playhead that count as "ready to start".
+  var READY_AHEAD_SECONDS = 4;
 
   function makeVideoEl(stage) {
     var video = document.createElement('video');
@@ -669,9 +694,13 @@
       var duration = video.duration || 0;
       ui.controls.setTime(video.currentTime || 0, duration);
       if (duration > 0) {
-        var ratio = bufferedEnd(video) / duration;
-        ui.controls.setBufferRatio(ratio);
-        if (ui.loader && ui.loader.setProgress) ui.loader.setProgress(ratio);
+        var end = bufferedEnd(video);
+        // A fully saved copy is on this device: show the whole bar as available.
+        ui.controls.setBufferRatio(ui.savedFull ? 1 : end / duration);
+        var ahead = Math.max(0, end - (video.currentTime || 0));
+        if (ui.loader && ui.loader.setProgress) {
+          ui.loader.setProgress(Math.min(1, ahead / Math.min(READY_AHEAD_SECONDS, duration)));
+        }
       }
     }, 400);
     video.addEventListener('play', function () { ui.controls.setPlaying(true); });
@@ -686,8 +715,10 @@
   }
 
   function engineMp4(root, opts, ui) {
+    ui.loader.stage(0.3, 'جاري التحقق من جلسة التشغيل…');
     return startPlaybackSession(opts).then(function (data) {
       if (!data) throw new Error('تعذّر بدء التشغيل');
+      ui.loader.stage(0.45, 'جاري تجهيز البث…');
       if (data.kind === 'hls' && data.master_url) {
         return engineHls(root, opts, ui, data);
       }
@@ -820,7 +851,31 @@
     var nativeMode = false;
     var nativeMasterText = '';
     var saving = false;
+    var shelfApi = global.StudentHlsShelf;
+    // A lecture stored in "التنزيلات" is played from its saved rendition's own
+    // playlist: no master playlist round trip, and hls.js has a single level, so
+    // its bandwidth estimator (which sees cache hits as near-instant loads)
+    // cannot switch away to the other rendition and stream it from the network.
+    // Only hls.js (MSE) can read the saved segments; Safari's native HLS cannot.
+    var mseHls = !!(global.Hls && global.Hls.isSupported());
+    var savedQ = mseHls && shelfApi && shelfApi.savedQuality ? shelfApi.savedQuality(opts.resourceId) : null;
+    var pinnedSaved = !!savedQ;
+    ui.savedFull = pinnedSaved;
     var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
+
+    function variantUrl(s, q) {
+      if (s.variant_urls && s.variant_urls[q]) return s.variant_urls[q];
+      return String(s.master_url).replace('/hls/master.m3u8', '/hls/' + q + '/index.m3u8');
+    }
+
+    function sourceUrl(s) {
+      return pinnedSaved ? variantUrl(s, savedQ) : s.master_url;
+    }
+
+    function leaveSavedCopy() {
+      pinnedSaved = false;
+      ui.savedFull = false;
+    }
 
     function heartbeatUrl() { return session && session.heartbeat_url; }
     var heartbeat = attachHeartbeat(opts, heartbeatUrl, function () { silentRestart(); });
@@ -830,6 +885,10 @@
     function updateQualityUi() {
       var mode = currentMode();
       var current = '';
+      if (pinnedSaved) {
+        ui.controls.setQualityUi(savedQ, null);
+        return;
+      }
       if (hls && mode === 'auto' && hls.levels && hls.levels[hls.currentLevel]) {
         current = levelName(hls.levels[hls.currentLevel]);
       }
@@ -845,7 +904,7 @@
         if (destroyed || !next) return;
         session = next;
         if (next.kind === 'hls' && next.master_url) {
-          attachSource(next.master_url, t);
+          attachSource(sourceUrl(next), t);
         } else if (next.stream_url) {
           if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
           video.src = next.stream_url;
@@ -864,10 +923,10 @@
         if (seekTo > 1) {
           hls.once(global.Hls.Events.MANIFEST_PARSED, function () {
             video.currentTime = seekTo;
-            applyHlsQuality(hls, currentMode());
+            if (!pinnedSaved) applyHlsQuality(hls, currentMode());
             video.play().catch(function () {});
           });
-        } else {
+        } else if (!pinnedSaved) {
           applyHlsQuality(hls, currentMode());
         }
         return;
@@ -905,10 +964,6 @@
       ui.controls.setSaveState('busy');
       var q = saveQuality();
       ui.controls.showToast('جاري حفظ نسخة «' + (q === 'high' ? 'جودة عالية' : 'توفير البيانات') + '» على حسابك…', true);
-      if (hls) {
-        hls.config.maxBufferLength = 600;
-        hls.startLoad();
-      }
       shelf.save({
         resourceId: opts.resourceId,
         title: opts.title || '',
@@ -934,6 +989,16 @@
 
     function onQuality(mode) {
       saveQualityPreference(mode);
+      if (pinnedSaved) {
+        // "Auto" or the saved quality keep playing the local copy; only the
+        // other quality explicitly chosen streams from the network.
+        if (mode === 'auto' || mode === savedQ || !hls) { updateQualityUi(); return; }
+        leaveSavedCopy();
+        attachSource(session.master_url, video.currentTime || 0);
+        ui.controls.showToast('جاري التبديل إلى البث المباشر من المنصة…', true);
+        updateQualityUi();
+        return;
+      }
       if (hls) applyHlsQuality(hls, mode);
       else if (nativeMode) applyNativeQuality(mode);
       updateQualityUi();
@@ -985,13 +1050,20 @@
       if (global.StudentHlsShelf && Hls.DefaultConfig && Hls.DefaultConfig.loader && global.StudentHlsShelf.has(opts.resourceId)) {
         hlsCfg.loader = global.StudentHlsShelf.loader(Hls, opts.resourceId);
       }
+      if (pinnedSaved) {
+        // Local segments cost no data: keep a deeper buffer so seeking nearby is instant.
+        hlsCfg.maxBufferLength = 45;
+        hlsCfg.maxMaxBufferLength = 90;
+      }
       hls = new Hls(hlsCfg);
       hls.attachMedia(video);
+      if (pinnedSaved) ui.loader.stage(0.5, 'تشغيل من التنزيلات على هذا الجهاز…');
       hls.on(Hls.Events.MEDIA_ATTACHED, function () {
-        hls.loadSource(session.master_url);
+        hls.loadSource(sourceUrl(session));
       });
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
-        applyHlsQuality(hls, currentMode());
+        ui.loader.stage(0.62, pinnedSaved ? 'تشغيل من التنزيلات على هذا الجهاز…' : 'جاري تحميل أول جزء من الفيديو…');
+        if (!pinnedSaved) applyHlsQuality(hls, currentMode());
         updateQualityUi();
         if (!isMobilePlayer()) requestMediaPlay(video);
         markReady();
@@ -1020,7 +1092,7 @@
       });
       hls.on(Hls.Events.FRAG_LOADED, function (_ev, data) {
         ui.controls.hideToast();
-        if (data && data.frag && data.frag.duration) ui.loader.setProgress(0.15);
+        if (data && data.frag && data.frag.duration) ui.loader.stage(0.75);
         markReady();
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -1385,6 +1457,7 @@
 
     function boot(payload) {
       var kind = payload.kind;
+      loader.stage(0.2);
       var starter;
       if (kind === 'mp4' || kind === 'hls') {
         if (!opts.startUrl) throw new Error('مسار تشغيل الفيديو غير متوفر');
