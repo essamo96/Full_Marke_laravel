@@ -5,7 +5,9 @@ namespace App\Support;
 use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Shared constants and helpers for the student device lock.
@@ -34,12 +36,61 @@ class StudentDeviceLock
 
     public static function read(Request $request): string
     {
-        $fromCookie = trim((string) $request->cookie(self::COOKIE));
+        $fromCookie = self::normalize((string) $request->cookie(self::COOKIE));
         if ($fromCookie !== '') {
             return $fromCookie;
         }
 
-        return trim((string) $request->session()->get(self::SESSION_KEY, ''));
+        return self::normalize((string) $request->session()->get(self::SESSION_KEY, ''));
+    }
+
+    /**
+     * UUID (or a short legacy token). Rejects leftover EncryptCookies payloads
+     * that would overflow VARCHAR and count as a new phone.
+     */
+    public static function isValid(string $id): bool
+    {
+        if ($id === '' || strlen($id) > 64) {
+            return false;
+        }
+
+        if (Str::isUuid($id)) {
+            return true;
+        }
+
+        return (bool) preg_match('/^[A-Za-z0-9._-]+$/', $id);
+    }
+
+    public static function normalize(?string $raw): string
+    {
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return '';
+        }
+        if (self::isValid($raw)) {
+            return $raw;
+        }
+
+        $plain = self::decryptLegacyCookie($raw);
+
+        return self::isValid($plain) ? $plain : '';
+    }
+
+    /**
+     * @param  list<mixed>  $ids
+     * @return list<string>
+     */
+    public static function sanitizeIds(array $ids): array
+    {
+        $out = [];
+        foreach ($ids as $id) {
+            $id = self::normalize(is_string($id) ? $id : '');
+            if ($id !== '' && ! in_array($id, $out, true)) {
+                $out[] = $id;
+            }
+        }
+
+        return $out;
     }
 
     public static function queue(string $deviceId): void
@@ -71,20 +122,29 @@ class StudentDeviceLock
      */
     public static function claim(Student $student, string $deviceId): void
     {
-        $ids = $student->locked_device_ids;
-        $max = self::cap($student->max_devices);
-
-        if (in_array($deviceId, $ids, true)) {
+        $deviceId = self::normalize($deviceId);
+        if ($deviceId === '') {
             return;
         }
 
-        $ids[] = $deviceId;
-        if (count($ids) > $max) {
-            $ids = array_values(array_slice($ids, -$max));
-            $student->force_logout_after = now();
+        $ids = self::sanitizeIds($student->locked_device_ids);
+        $max = self::cap($student->max_devices);
+        $already = in_array($deviceId, $ids, true);
+
+        if (! $already) {
+            $ids[] = $deviceId;
+            if (count($ids) > $max) {
+                $ids = array_values(array_slice($ids, -$max));
+                $student->force_logout_after = now();
+            }
         }
 
-        $student->locked_device_id = json_encode($ids);
+        $encoded = json_encode($ids);
+        if ($already && $encoded === $student->getRawOriginal('locked_device_id')) {
+            return;
+        }
+
+        $student->locked_device_id = $encoded;
         $student->locked_device_id_set_at = now();
     }
 
@@ -122,5 +182,24 @@ class StudentDeviceLock
         }
 
         return $deviceId !== '' && in_array($deviceId, $ids, true);
+    }
+
+    private static function decryptLegacyCookie(string $raw): string
+    {
+        if (! str_starts_with($raw, 'eyJ')) {
+            return '';
+        }
+
+        foreach ([false, true] as $unserialize) {
+            try {
+                $plain = Crypt::decrypt($raw, $unserialize);
+
+                return is_string($plain) ? trim($plain) : '';
+            } catch (Throwable) {
+                continue;
+            }
+        }
+
+        return '';
     }
 }

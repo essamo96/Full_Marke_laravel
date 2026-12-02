@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Student;
 use App\Support\StudentDeviceLock;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class StudentDeviceLockTest extends TestCase
@@ -92,6 +94,57 @@ class StudentDeviceLockTest extends TestCase
         $this->assertSame(5, StudentDeviceLock::cap(99));
         $this->assertSame(1, StudentDeviceLock::cap(0));
         $this->assertSame(2, StudentDeviceLock::cap(2));
+    }
+
+    public function test_encrypted_leftover_cookie_is_recovered_instead_of_stored_raw(): void
+    {
+        $uuid = (string) Str::uuid();
+        $other = (string) Str::uuid();
+        $student = $this->verifiedStudent([
+            'max_devices' => 2,
+            'locked_device_id' => json_encode([$uuid, $other]),
+        ]);
+
+        $this->withUnencryptedCookie(StudentDeviceLock::COOKIE, Crypt::encryptString($uuid))
+            ->post(route('student.login.submit'), [
+                'email' => $student->email,
+                'password' => 'password',
+            ])
+            ->assertRedirect(route('student.dashboard'))
+            ->assertPlainCookie(StudentDeviceLock::COOKIE, $uuid);
+
+        $student->refresh();
+        $this->assertSame([$uuid, $other], $student->locked_device_ids);
+        $this->assertNull($student->force_logout_after);
+        $this->assertAuthenticatedAs($student, 'student');
+    }
+
+    public function test_garbage_cookie_does_not_overflow_locked_device_id(): void
+    {
+        $first = (string) Str::uuid();
+        $second = (string) Str::uuid();
+        $student = $this->verifiedStudent([
+            'max_devices' => 2,
+            'locked_device_id' => json_encode([$first, $second]),
+        ]);
+
+        $garbage = 'eyJ'.str_repeat('A', 400);
+
+        $this->withUnencryptedCookie(StudentDeviceLock::COOKIE, $garbage)
+            ->post(route('student.login.submit'), [
+                'email' => $student->email,
+                'password' => 'password',
+            ])
+            ->assertRedirect(route('student.dashboard'));
+
+        $ids = $student->fresh()->locked_device_ids;
+        $this->assertCount(2, $ids);
+        foreach ($ids as $id) {
+            $this->assertLessThanOrEqual(64, strlen($id));
+            $this->assertStringStartsNotWith('eyJ', $id);
+            $this->assertTrue(StudentDeviceLock::isValid($id));
+        }
+        $this->assertAuthenticatedAs($student, 'student');
     }
 
     public function test_email_verification_stamps_the_device_cookie(): void

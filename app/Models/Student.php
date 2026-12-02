@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\StudentDeviceLock;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -58,7 +59,9 @@ class Student extends Authenticatable implements PasskeyUser
 
         $decoded = json_decode($raw, true);
 
-        return is_array($decoded) ? $decoded : [$raw];
+        return StudentDeviceLock::sanitizeIds(
+            is_array($decoded) ? $decoded : [$raw]
+        );
     }
 
     /**
