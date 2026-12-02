@@ -278,16 +278,18 @@ final class HlsTranscodeCommandBuilder
             '-filter_complex_threads', $filterThreads,
         ];
 
+        $args = array_merge($args, $this->inputArgs($inputPath, $probe));
+        $args[] = '-progress';
+        $args[] = 'pipe:1';
+        $args[] = '-nostats';
+
+        // Output option — before -i FFmpeg 7 treats it as an input option and
+        // fails with "Error opening input files: Invalid argument" (exit 234).
         $muxQueue = $this->config['max_muxing_queue_size'] ?? null;
         if (is_int($muxQueue) && $muxQueue > 0) {
             $args[] = '-max_muxing_queue_size';
             $args[] = (string) $muxQueue;
         }
-
-        $args = array_merge($args, $this->inputArgs($inputPath, $probe));
-        $args[] = '-progress';
-        $args[] = 'pipe:1';
-        $args[] = '-nostats';
 
         return $args;
     }
@@ -301,8 +303,8 @@ final class HlsTranscodeCommandBuilder
             $seconds = max(1, (int) substr($inputPath, 6) ?: (int) $probe->duration);
 
             return [
-                '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration='.$seconds,
-                '-f', 'lavfi', '-i', 'sine=frequency=1000:duration='.$seconds,
+                '-f', 'lavfi', '-t', (string) $seconds, '-i', 'testsrc2=s=1280x720:r=30',
+                '-f', 'lavfi', '-t', (string) $seconds, '-i', 'sine=f=1000',
             ];
         }
 

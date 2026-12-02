@@ -142,6 +142,37 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame('120', $this->valueAfter($plan->steps[1]->arguments, '-g:v:0'));
     }
 
+    public function test_mux_queue_is_an_output_option_not_before_input(): void
+    {
+        $low = $this->plan($this->probe(1920, 1080))->steps[0]->arguments;
+        $inputAt = array_search('-i', $low, true);
+        $muxAt = array_search('-max_muxing_queue_size', $low, true);
+
+        $this->assertNotFalse($inputAt);
+        $this->assertNotFalse($muxAt);
+        $this->assertGreaterThan($inputAt, $muxAt);
+        $this->assertSame('2048', $this->valueAfter($low, '-max_muxing_queue_size'));
+    }
+
+    public function test_lavfi_probe_uses_t_and_short_filter_names(): void
+    {
+        $plan = (new HlsTranscodeCommandBuilder)
+            ->buildLavfiTest('/tmp/x', '/tmp/x/key.info', 2);
+        $args = $plan->steps[0]->arguments;
+
+        $this->assertSame('lavfi', $this->valueAfter($args, '-f'));
+        $this->assertContains('testsrc2=s=1280x720:r=30', $args);
+        $this->assertContains('sine=f=1000', $args);
+        $this->assertNotFalse(array_search('-t', $args, true));
+        $this->assertSame('2', $this->valueAfter($args, '-t'));
+        foreach ($args as $arg) {
+            $this->assertStringNotContainsString('duration=', (string) $arg);
+        }
+        $inputAt = array_search('-i', $args, true);
+        $muxAt = array_search('-max_muxing_queue_size', $args, true);
+        $this->assertGreaterThan($inputAt, $muxAt);
+    }
+
     public function test_encoder_override_lowers_threads_for_resource_retry(): void
     {
         $plan = (new HlsTranscodeCommandBuilder)

@@ -254,7 +254,12 @@ class LibraryDoctor extends Command
 
                 $this->errors++;
                 $this->error("  ✗ {$step->id} failed ({$elapsed}s, exit {$process->getExitCode()}): ".$classifier->headline($stderr));
-                foreach ($classifier->x264Errors($stderr) as $line) {
+                $this->line('    command: '.implode(' ', array_map(
+                    fn (string $a) => preg_match('/[\s]/', $a) ? escapeshellarg($a) : $a,
+                    $argv
+                )));
+                $x264 = $classifier->x264Errors($stderr);
+                foreach ($x264 !== [] ? $x264 : $this->stderrTail($stderr, 20) as $line) {
                     $this->line('    '.$line);
                 }
             }
@@ -265,6 +270,16 @@ class LibraryDoctor extends Command
             $artifacts->purgeTmp($uuid);
             $artifacts->purgePublished($uuid);
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function stderrTail(string $stderr, int $maxLines = 20): array
+    {
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $stderr) ?: []), fn ($l) => $l !== ''));
+
+        return array_slice($lines, -$maxLines);
     }
 
     private function hostLimits(): void

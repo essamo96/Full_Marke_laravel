@@ -43,4 +43,12 @@ ERR;
         $c = new FfmpegErrorClassifier;
         $this->assertSame(FfmpegErrorClassifier::COMMAND, $c->classify('No such file or directory', 1));
     }
+
+    public function test_opening_input_files_is_a_command_failure(): void
+    {
+        $stderr = "Error opening input files: Invalid argument\n";
+        $c = new FfmpegErrorClassifier;
+        $this->assertSame(FfmpegErrorClassifier::COMMAND, $c->classify($stderr, 234));
+        $this->assertFalse($c->isResource($stderr, 234));
+    }
 }

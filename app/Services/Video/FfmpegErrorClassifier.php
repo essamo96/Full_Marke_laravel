@@ -81,7 +81,7 @@ final class FfmpegErrorClassifier
         }
 
         return (bool) preg_match(
-            '/error when evaluating|error evaluating|error initializing complex filters|error reinitializing filters|no such filter|no such file or directory|unrecognized option|undefined constant|failed to configure output pad/i',
+            '/error when evaluating|error evaluating|error initializing complex filters|error reinitializing filters|no such filter|no such file or directory|unrecognized option|undefined constant|failed to configure output pad|error opening input files/i',
             $stderr
         );
     }
