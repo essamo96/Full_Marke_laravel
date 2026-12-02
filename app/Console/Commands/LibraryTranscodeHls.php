@@ -8,6 +8,8 @@ use App\Services\ResourceLibrary\ResourceFileStore;
 use App\Services\Video\HlsTranscodeDispatcher;
 use App\Support\Library\UploadLimits;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
 
 /**
  * Queue two-rendition HLS transcodes for videos that still play as MP4.
@@ -43,6 +45,12 @@ class LibraryTranscodeHls extends Command
             return self::FAILURE;
         }
 
+        if ($schemaError = $this->schemaError()) {
+            $this->error($schemaError);
+
+            return self::FAILURE;
+        }
+
         $limit = $this->option('limit') !== null && $this->option('limit') !== ''
             ? max(1, (int) $this->option('limit'))
             : null;
@@ -61,23 +69,28 @@ class LibraryTranscodeHls extends Command
 
         $queued = 0;
         $skipped = 0;
+        $failed = 0;
         $bytes = 0;
         $candidates = [];
 
-        foreach ($query->cursor() as $resource) {
+        // Chunked each() — never Eloquent cursor(). Breaking a MySQL cursor leaves
+        // an open statement on the connection; the next UPDATE then dies with SQLSTATE HY000/2014.
+        $query->each(function (SubjectResource $resource) use (&$candidates, &$skipped, &$bytes, $files, $force, $limit) {
+            if ($limit !== null && count($candidates) >= $limit) {
+                return false;
+            }
+
             if (! $this->eligible($resource, $files, $force)) {
                 $skipped++;
 
-                continue;
+                return true;
             }
 
             $candidates[] = $resource;
             $bytes += $this->sizeOf($resource, $files);
 
-            if ($limit !== null && count($candidates) >= $limit) {
-                break;
-            }
-        }
+            return true;
+        }, 100);
 
         $factor = (float) config('resource_library.video.min_free_space_factor', 2.5);
         $expected = (int) ceil($bytes * $factor);
@@ -95,17 +108,26 @@ class LibraryTranscodeHls extends Command
                 continue;
             }
 
-            if ($dispatcher->queue($resource, $force)) {
+            try {
+                $ok = $dispatcher->queue($resource, $force);
+            } catch (Throwable $e) {
+                $failed++;
+                $this->error("  fail #{$resource->id}: ".$e->getMessage());
+
+                continue;
+            }
+
+            if ($ok) {
                 $this->info("  queued {$label}");
                 $queued++;
             } else {
-                $this->warn("  skip #{$resource->id}: not queued");
-                $skipped++;
+                $failed++;
+                $this->error("  fail #{$resource->id}: could not update HLS status or push the job onto the videos queue. See storage/logs/laravel.log");
             }
         }
 
         $this->newLine();
-        $this->info(($dry ? 'Dry run. ' : '')."{$queued} queued, {$skipped} skipped.");
+        $this->info(($dry ? 'Dry run. ' : '')."{$queued} queued, {$skipped} skipped, {$failed} failed.");
         $this->line('  original bytes:  '.UploadLimits::human($bytes));
         $this->line('  expected space:  '.UploadLimits::human($expected).' ('.$factor.' × originals, kept alongside MP4)');
         $this->line('  free space:      '.($free === null ? 'unknown' : UploadLimits::human($free)));
@@ -114,7 +136,24 @@ class LibraryTranscodeHls extends Command
             $this->warn('  ! free disk is smaller than the expected HLS footprint. Free space or raise the disk before running for real.');
         }
 
-        return self::SUCCESS;
+        return $failed > 0 ? self::FAILURE : self::SUCCESS;
+    }
+
+    private function schemaError(): ?string
+    {
+        if (! Schema::hasColumn('subject_resources', 'hls_status')) {
+            return 'Column hls_status is missing on subject_resources. Run: php artisan migrate';
+        }
+
+        $connection = (string) (config('resource_library.video.connection') ?: config('queue.default'));
+        $driver = (string) config('queue.connections.'.$connection.'.driver');
+        $table = (string) config('queue.connections.'.$connection.'.table', 'jobs');
+
+        if ($driver === 'database' && $table !== '' && ! Schema::hasTable($table)) {
+            return "Queue table {$table} is missing. Run: php artisan migrate";
+        }
+
+        return null;
     }
 
     private function eligible(SubjectResource $resource, ResourceFileStore $files, bool $force): bool

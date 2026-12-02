@@ -7,6 +7,7 @@ use App\Jobs\ProcessLessonVideo;
 use App\Models\Subject;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
+use App\Services\Video\HlsTranscodeDispatcher;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -139,6 +140,53 @@ class LibraryTranscodeHlsTest extends TestCase
             ->expectsOutputToContain('file missing');
 
         Bus::assertNothingDispatched();
+    }
+
+    public function test_dispatcher_ignores_withcount_alias_when_marking_queued(): void
+    {
+        $s = $this->scenario();
+        $resource = $this->video($s, 'resources/alias.mp4', ['title' => 'عداد']);
+
+        $hydrated = SubjectResource::query()
+            ->whereKey($resource->id)
+            ->withCount(['accessLogs as views_count'])
+            ->first();
+        $hydrated->setAttribute('views_count', 99);
+
+        $this->assertTrue(app(HlsTranscodeDispatcher::class)->queue($hydrated));
+        $this->assertSame(HlsStatus::Queued, $resource->fresh()->hls_status);
+        $this->assertSame(0, $resource->fresh()->hls_progress);
+        $this->assertNull($resource->fresh()->hls_error);
+        Bus::assertDispatched(ProcessLessonVideo::class, fn (ProcessLessonVideo $job) => $job->resourceId === $resource->id);
+    }
+
+    public function test_command_continues_when_one_resource_fails_to_queue(): void
+    {
+        $s = $this->scenario();
+        $first = $this->video($s, 'resources/first.mp4', ['title' => 'أول']);
+        $second = $this->video($s, 'resources/second.mp4', ['title' => 'ثان']);
+
+        $real = app(HlsTranscodeDispatcher::class);
+        $this->mock(HlsTranscodeDispatcher::class, function ($mock) use ($real, $first) {
+            $mock->shouldReceive('enabled')->andReturn(true);
+            $mock->shouldReceive('queue')->andReturnUsing(function ($resource, $force = false) use ($real, $first) {
+                if ($resource->id === $first->id) {
+                    return false;
+                }
+
+                return $real->queue($resource, $force);
+            });
+        });
+
+        $this->artisan('library:transcode-hls', ['--all' => true])
+            ->assertFailed()
+            ->expectsOutputToContain("fail #{$first->id}")
+            ->expectsOutputToContain("queued #{$second->id}");
+
+        $this->assertSame(HlsStatus::None, $first->fresh()->hls_status);
+        $this->assertSame(HlsStatus::Queued, $second->fresh()->hls_status);
+        Bus::assertDispatched(ProcessLessonVideo::class, 1);
+        Bus::assertDispatched(ProcessLessonVideo::class, fn (ProcessLessonVideo $job) => $job->resourceId === $second->id);
     }
 
     private function video(array $s, string $path, array $attributes = []): SubjectResource
