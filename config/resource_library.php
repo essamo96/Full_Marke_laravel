@@ -111,6 +111,7 @@ return [
         'lock_path' => storage_path('app/hls-transcode.lock'),
         'lock_retry_after' => 30,
         'ffprobe_timeout' => 60,
+        'faststart_timeout' => 600,
         'max_muxing_queue_size' => 2048,
         'hls_time' => 4,
         'hls_playlist_type' => 'vod',
