@@ -42,6 +42,7 @@
   <link rel="stylesheet" href="{{ asset_ver('assets/css/student-saved.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('site/css/rtl.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('assets/css/portal.css') }}">
+  <link rel="stylesheet" href="{{ asset_ver('assets/css/announcements.css') }}">
 
   <!-- Theme loading script -->
   <script src="{{ asset_ver('site/js/theme-manager.js') }}"></script>
@@ -68,12 +69,15 @@
 
   @auth('student')
     @include('student.partials.saved-lectures-drawer')
+    @include('student.partials.quick-actions')
   @endauth
 
   <!-- Chat Widget (Floating) -->
   <button type="button" class="btn btn-luxury portal-fab" aria-label="Chat" title="تواصل معنا">
     <i class="bi bi-chat-dots-fill" aria-hidden="true"></i>
   </button>
+
+  @include('layouts.partials.portal-notices-modal', ['audience' => 'students'])
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="{{ asset_ver('site/js/lang.js') }}"></script>

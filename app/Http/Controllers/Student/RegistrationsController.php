@@ -72,7 +72,13 @@ class RegistrationsController extends Controller
                 $data['notes'] ?? null
             );
         } catch (ValidationException $e) {
-            return back()->withErrors($e->errors());
+            return back()->withErrors($e->errors())->withInput();
+        }
+
+        // Submitted from the portal-wide quick-pay modal: stay on the page the
+        // student was on and let the modal show its own confirmation.
+        if ($request->boolean('from_quick_pay')) {
+            return back()->with('quick_pay_success', $registration->subject?->name ?? true);
         }
 
         return redirect()->route('student.registrations.show', $registration)->with('success', __('app.checkout_success'));

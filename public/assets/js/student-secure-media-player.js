@@ -18,6 +18,30 @@
     }
   }
 
+  function isVideoPlaying(video) {
+    return !!(video && !video.paused && !video.ended && video.readyState > 2);
+  }
+
+  function requestMediaPlay(video) {
+    if (!video) return Promise.resolve();
+    try {
+      var playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        return playPromise.catch(function () {
+          var wasMuted = video.muted;
+          video.muted = true;
+          var retry = video.play();
+          if (retry && typeof retry.then === 'function') {
+            return retry.then(function () {
+              if (!wasMuted) video.muted = false;
+            });
+          }
+        });
+      }
+    } catch (e) {}
+    return Promise.resolve();
+  }
+
   // Our own refusals carry an Arabic `message` (e.g. "file unavailable"); framework defaults are English.
   function failure(res, fallback) {
     return res.json()
@@ -96,7 +120,7 @@
       '.smp-ctrl-cluster{display:flex;align-items:center;gap:6px;min-width:0;}' +
       '.smp-ctrl-end{margin-inline-start:auto;flex-shrink:1;max-width:58%;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}' +
       '.smp-ctrl-end::-webkit-scrollbar{display:none;}' +
-      '.smp-controls button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;width:44px;height:44px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}' +
+      '.smp-controls button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;width:44px;height:44px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}' +
       '.smp-controls button:hover,.smp-controls button:focus-visible{background:#e6231e;outline:none;}' +
       '.smp-controls button.smp-wide{width:auto;min-height:44px;padding:0 12px;font-size:12px;font-weight:700;}' +
       '.smp-progress-wrap{position:relative;width:100%;flex:none;min-width:0;height:18px;display:flex;align-items:center;direction:ltr;}' +
@@ -119,7 +143,7 @@
       '.smp-controls button.smp-save{display:inline-flex;width:auto;padding:0 12px;font-size:12px;font-weight:700;background:rgba(197,168,128,.22);color:#f3e6c8;}' +
       '.smp-controls button.smp-save.is-saved{background:#059669;color:#fff;}' +
       '.smp-controls button.smp-save.is-busy{background:#e6231e;color:#fff;}' +
-      '.smp-big-play{position:absolute;top:0;left:0;right:0;bottom:84px;z-index:15;display:flex;align-items:center;justify-content:center;background:transparent;cursor:pointer;}' +
+      '.smp-big-play{position:absolute;top:0;left:0;right:0;bottom:84px;z-index:15;display:flex;align-items:center;justify-content:center;background:transparent;cursor:pointer;border:0;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}' +
       '.smp-big-play.hidden{display:none;}' +
       '.smp-big-play span{width:68px;height:68px;border-radius:50%;background:#e6231e;display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
       '.smp-loading{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;background:rgba(10,10,14,.88);color:#fff;}' +
@@ -241,7 +265,7 @@
     el.addEventListener('click', function () {
       if ((Date.now() - startedAt) < 3500 && !el.classList.contains('smp-loading-tap')) return;
       var video = container.querySelector('video');
-      if (video) video.play().catch(function () {});
+      if (video) requestMediaPlay(video);
       api.finish();
     });
 
@@ -269,8 +293,10 @@
   }
 
   function mountControls(root, handlers) {
-    var big = document.createElement('div');
+    var big = document.createElement('button');
+    big.type = 'button';
     big.className = 'smp-big-play';
+    big.setAttribute('aria-label', 'تشغيل');
     big.innerHTML = '<span>▶</span>';
     root.appendChild(big);
 
@@ -709,8 +735,8 @@
 
     return {
       togglePlay: function () {
-        if (video.paused) video.play().catch(function () {});
-        else video.pause();
+        if (isVideoPlaying(video)) video.pause();
+        else requestMediaPlay(video);
       },
       toggleMute: function () {
         video.muted = !video.muted;
@@ -948,7 +974,7 @@
     var readyWatchdog = setTimeout(function () {
       if (destroyed) return;
       markReady();
-      video.play().catch(function () {});
+      if (!isMobilePlayer()) requestMediaPlay(video);
     }, 10000);
 
     heartbeat.start(data.heartbeat_interval || 120);
@@ -967,7 +993,7 @@
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         applyHlsQuality(hls, currentMode());
         updateQualityUi();
-        video.play().catch(function () {});
+        if (!isMobilePlayer()) requestMediaPlay(video);
         markReady();
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, function () { updateQualityUi(); });
@@ -1019,8 +1045,14 @@
 
     return {
       togglePlay: function () {
-        if (video.paused) video.play().catch(function () {});
-        else video.pause();
+        if (isVideoPlaying(video)) {
+          video.pause();
+          return;
+        }
+        if (hls) {
+          try { hls.startLoad(); } catch (e) {}
+        }
+        requestMediaPlay(video);
       },
       toggleMute: function () {
         video.muted = !video.muted;
@@ -1269,11 +1301,33 @@
     cleanup.push(function () { document.body.classList.remove('fma-player-open'); });
 
     var loader = mountLoading(root);
-    var bootWatch = setTimeout(function () { loader.finish(); }, 12000);
+    var pendingPlay = false;
+    var bootWatch = setTimeout(function () {
+      if (engineApi) loader.finish();
+    }, 12000);
     cleanup.push(function () { clearTimeout(bootWatch); });
     var fullscreen = bindStageFullscreen(root);
+
+    function playFromUserTap() {
+      var video = root.querySelector('video');
+      if (engineApi && engineApi.togglePlay) {
+        pendingPlay = false;
+        engineApi.togglePlay();
+        return;
+      }
+      pendingPlay = true;
+      if (video) {
+        if (isVideoPlaying(video)) {
+          pendingPlay = false;
+          video.pause();
+          return;
+        }
+        requestMediaPlay(video);
+      }
+    }
+
     var controls = mountControls(root, {
-      togglePlay: function () { if (engineApi) engineApi.togglePlay(); },
+      togglePlay: playFromUserTap,
       toggleMute: function () { return engineApi ? engineApi.toggleMute() : false; },
       seek: function (ratio) { if (engineApi) engineApi.seek(ratio); },
       seekOffset: function (seconds) { if (engineApi && engineApi.seekOffset) engineApi.seekOffset(seconds); },
@@ -1352,6 +1406,10 @@
         }
         engineApi = api;
         cleanup.push(function () { if (api && api.destroy) api.destroy(); });
+        if (pendingPlay && api && api.togglePlay) {
+          pendingPlay = false;
+          api.togglePlay();
+        }
       });
     }
 

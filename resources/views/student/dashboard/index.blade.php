@@ -68,7 +68,7 @@
 
           <div class="ph-hero__actions">
             @if($totalRemaining > 0)
-              <a href="{{ route('student.checkout') }}" class="ph-chip-btn ph-chip-btn--primary"><i class="bi bi-credit-card" aria-hidden="true"></i><span data-en="Pay now" data-ar="ادفع الآن">ادفع الآن</span></a>
+              <a href="{{ route('student.registrations') }}" data-quick-pay class="ph-chip-btn ph-chip-btn--primary"><i class="bi bi-credit-card" aria-hidden="true"></i><span data-en="Pay now" data-ar="ادفع الآن">ادفع الآن</span></a>
             @elseif($registrations->isEmpty())
               <a href="{{ route('student.programs') }}" class="ph-chip-btn ph-chip-btn--primary"><i class="bi bi-mortarboard" aria-hidden="true"></i><span data-en="Browse programs" data-ar="تصفح البرامج">تصفح البرامج</span></a>
             @endif
@@ -282,7 +282,7 @@
                   @endif
                 </div>
                 @if($totalRemaining > 0)
-                  <a href="{{ route('student.checkout') }}" class="btn btn-luxury px-4"><i class="bi bi-credit-card" aria-hidden="true"></i><span data-en="Pay now" data-ar="ادفع الآن">ادفع الآن</span></a>
+                  <a href="{{ route('student.registrations') }}" data-quick-pay class="btn btn-luxury px-4"><i class="bi bi-credit-card" aria-hidden="true"></i><span data-en="Pay now" data-ar="ادفع الآن">ادفع الآن</span></a>
                 @endif
               </div>
 

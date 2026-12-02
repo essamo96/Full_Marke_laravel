@@ -40,6 +40,7 @@
   <link rel="stylesheet" href="{{ asset_ver('teacher/css/dashboard.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('site/css/rtl.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('assets/css/portal.css') }}">
+  <link rel="stylesheet" href="{{ asset_ver('assets/css/announcements.css') }}">
 
   <!-- Theme loading script -->
   <script src="{{ asset_ver('site/js/theme-manager.js') }}"></script>
@@ -63,6 +64,8 @@
 
 
   </div>
+
+  @include('layouts.partials.portal-notices-modal', ['audience' => 'teachers'])
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="{{ asset_ver('site/js/lang.js') }}"></script>

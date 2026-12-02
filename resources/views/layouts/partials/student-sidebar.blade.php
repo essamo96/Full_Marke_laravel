@@ -53,8 +53,8 @@
         </a>
 
         <button type="button" class="sidebar-nav-item hue-amber" data-open-saved-lectures>
-          <i class="fa-solid fa-bookmark sidebar-nav-item-icon" aria-hidden="true"></i>
-          <span class="sidebar-nav-item-text" data-en="Saved lectures" data-ar="محاضراتي المحفوظة">Saved lectures</span>
+          <i class="fa-solid fa-circle-down sidebar-nav-item-icon" aria-hidden="true"></i>
+          <span class="sidebar-nav-item-text" data-en="Downloads" data-ar="التنزيلات">Downloads</span>
           <span class="saved-lectures-count" data-saved-count>0</span>
         </button>
 

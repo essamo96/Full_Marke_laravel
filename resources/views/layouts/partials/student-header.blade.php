@@ -17,6 +17,7 @@
           <h2 class="header-title"
               data-en="@yield('page_title_en', 'Overview')" data-ar="@yield('page_title_ar', 'نظرة عامة')">@yield('page_title_en', 'Overview')</h2>
         </div>
+        @include('layouts.partials.portal-notices-trigger', ['audience' => 'students'])
       </div>
 
       @php
@@ -57,8 +58,8 @@
 
         <span class="header-divider header-opt" aria-hidden="true"></span>
 
-        <button class="btn btn-glass icon-btn position-relative header-opt" type="button" data-open-saved-lectures title="محاضراتي المحفوظة" aria-label="محاضراتي المحفوظة">
-          <i class="fa-solid fa-bookmark" aria-hidden="true"></i>
+        <button class="btn btn-glass icon-btn position-relative header-opt" type="button" data-open-saved-lectures title="التنزيلات" aria-label="التنزيلات">
+          <i class="fa-solid fa-circle-down" aria-hidden="true"></i>
           <span class="saved-lectures-count position-absolute badge rounded-pill bg-danger" data-saved-count style="top: -2px; inset-inline-end: -2px; font-size: 0.65rem;">0</span>
         </button>
 
@@ -188,7 +189,7 @@
                     <span class="fw-bold fs-7" style="color: #eab308;" data-en="Remaining" data-ar="المتبقي">المتبقي</span>
                     <span class="fw-bold" style="color: #eab308;">{{ number_format($registration->remaining_amount, 2) }} {{ $headerCurrency }}</span>
                   </div>
-                  <a href="{{ route('student.registrations.show', $registration) }}" class="btn btn-luxury w-100 mt-3 py-2 rounded-pill fs-7 fw-bold">
+                  <a href="{{ route('student.registrations.show', $registration) }}" data-quick-pay="{{ $registration->id }}" class="btn btn-luxury w-100 mt-3 py-2 rounded-pill fs-7 fw-bold">
                     <i class="fa-solid fa-credit-card me-1"></i>
                     <span data-en="Complete Payment" data-ar="استكمال الدفع">استكمال الدفع</span>
                   </a>

@@ -203,7 +203,7 @@
                 <input type="checkbox" id="terms" name="terms" required>
                 <label for="terms">
                   <span data-en="I confirm that the information provided is accurate and agree to the " data-ar="أقر بصحة البيانات المدخلة وأوافق على ">I confirm that the information provided is accurate and agree to the </span>
-                  <a href="#" data-en="Terms & Conditions" data-ar="شروط وأحكام الانتساب">Terms &amp; Conditions</a>
+                  <a href="#registerPoliciesModal" data-open-policies data-en="Terms & Conditions" data-ar="شروط وأحكام الانتساب">Terms &amp; Conditions</a>
                   <span data-en=" and privacy policy of the Academy." data-ar=" وسياسة الخصوصية الخاصة بالأكاديمية."> and privacy policy of the Academy.</span>
                 </label>
               </div>
@@ -224,6 +224,21 @@
           </div><!-- /form-body -->
 
 @endsection
+
+@php
+  $registerPolicies = \App\Models\Announcement::forRegister();
+@endphp
+@if($registerPolicies->isNotEmpty())
+  @push('styles')
+    <link rel="stylesheet" href="{{ asset_ver('assets/css/announcements.css') }}">
+  @endpush
+  @push('modals')
+    @include('student.auth.partials.policies-modal', [
+      'policies' => $registerPolicies,
+      'autoOpen' => ! $errors->any() && ! old('email') && empty($pendingEmail),
+    ])
+  @endpush
+@endif
 
 @push('modals')
           <!-- OTP Verification Modal -->

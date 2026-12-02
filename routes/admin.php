@@ -50,6 +50,7 @@ Route::prefix('admin')->middleware(['auth:admin', 'admin.locale'])->group(functi
 
     require __DIR__.'/pages.php';
     require __DIR__.'/faqs.php';
+    require __DIR__.'/announcements.php';
     require __DIR__.'/teams.php';
     require __DIR__.'/news.php';
     require __DIR__.'/testimonials.php';

@@ -291,6 +291,8 @@ class StudentDeviceChallengeTest extends TestCase
         $this->assertStringNotContainsString('flex:1 1 100%;order:8', $player);
         $this->assertStringContainsString('width:44px;height:44px', $player);
         $this->assertStringContainsString('smp-save-short', $player);
+        $this->assertStringContainsString('requestMediaPlay', $player);
+        $this->assertStringContainsString('playFromUserTap', $player);
 
         $passkeys = (string) file_get_contents(public_path('assets/js/student-passkeys.js'));
         $this->assertStringContainsString('isSecureContext', $passkeys);

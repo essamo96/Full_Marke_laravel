@@ -17,6 +17,7 @@
           <h2 class="header-title"
               data-en="@yield('page_title_en', 'Overview')" data-ar="@yield('page_title_ar', 'الرئيسية')">@yield('page_title_en', 'Overview')</h2>
         </div>
+        @include('layouts.partials.portal-notices-trigger', ['audience' => 'teachers'])
       </div>
 
       @php
