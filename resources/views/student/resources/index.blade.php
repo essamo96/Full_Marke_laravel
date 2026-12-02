@@ -6,6 +6,7 @@
 
 @section('content')
   <h1 class="h3 fw-bold mb-4" style="color: var(--text-primary);" data-en="Learning Resources" data-ar="الموارد التعليمية">Learning Resources</h1>
+  @include('student.resources.parts.saved-lectures-shelf')
 
 @push('styles')
   <link rel="stylesheet" href="{{ asset_ver('assets/css/student-resources.css') }}">
@@ -169,6 +170,7 @@
 @push('scripts')
   <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
   <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
+  <script src="{{ asset_ver('assets/js/student-hls-shelf.js') }}"></script>
   <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
   <script src="{{ asset_ver('assets/vendor/pdfjs/pdf.min.js') }}"></script>
   <script src="{{ asset_ver('assets/js/student-document-viewer.js') }}"></script>
@@ -228,6 +230,7 @@
       lessonMediaDestroy = mountSecureMediaPlayer({
         container: document.getElementById('lessonMediaContainer'),
         resourceId: resourceId,
+        title: title,
         resolveUrl: '{{ url('student/resources') }}/' + encodeURIComponent(resourceId) + '/resolve',
         startUrl: '{{ url('student/videos') }}/' + encodeURIComponent(resourceId) + '/start',
         studentName: studentMediaOpts.studentName,
@@ -320,5 +323,11 @@
         lessonDocumentDestroy = null;
       }
     });
+
+    if (window.StudentHlsShelf) {
+      StudentHlsShelf.mountPanel(document.getElementById('savedLecturesShelf'), {
+        onPlay: function (item) { openLessonVideo(item.id, item.title); }
+      });
+    }
   </script>
 @endpush

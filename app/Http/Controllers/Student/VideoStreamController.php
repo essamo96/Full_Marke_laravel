@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Student;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Student\Concerns\AuthorizesStudentResourceAccess;
 use App\Models\DocumentAccessLog;
+use App\Models\Registration;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
 use App\Services\StudentAccessDenialService;
@@ -186,6 +187,7 @@ class VideoStreamController extends Controller
             'stream_url' => route('student.video.stream', ['resource' => $resource]).'?st='.$token,
             'heartbeat_url' => route('student.video.heartbeat', ['resource' => $resource]).'?st='.$token,
             'heartbeat_interval' => (int) config('resource_library.video.heartbeat_interval_seconds', 120),
+            'can_save' => $useHls && $this->studentMaySaveOffline($student, $resource),
         ];
 
         if ($useHls) {
@@ -538,6 +540,23 @@ class VideoStreamController extends Controller
         $response->headers->set('Cache-Control', $cacheControl);
 
         return $response;
+    }
+
+    /**
+     * Paid students may cache encrypted HLS segments inside the portal
+     * (never as a downloadable MP4). Pending registrations can still watch.
+     */
+    private function studentMaySaveOffline($student, SubjectResource $resource): bool
+    {
+        if (! $student || ! $resource->subject_id) {
+            return false;
+        }
+
+        return Registration::query()
+            ->where('student_id', $student->id)
+            ->where('subject_id', $resource->subject_id)
+            ->whereIn('status', ['partially_paid', 'fully_paid'])
+            ->exists();
     }
 
     /**

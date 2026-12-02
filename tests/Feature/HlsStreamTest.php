@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\HlsStatus;
 use App\Http\Middleware\EnforceStudentDeviceLock;
+use App\Models\Registration;
 use App\Models\Student;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
@@ -38,6 +39,7 @@ class HlsStreamTest extends TestCase
             ->postJson(route('student.video.start', $mp4))
             ->assertOk()
             ->assertJsonPath('kind', 'mp4')
+            ->assertJsonPath('can_save', false)
             ->assertJsonPath('stream_url', fn ($url) => str_contains($url, '/stream?st='));
 
         $hls = $this->placedHlsVideo($s);
@@ -45,8 +47,23 @@ class HlsStreamTest extends TestCase
             ->postJson(route('student.video.start', $hls))
             ->assertOk()
             ->assertJsonPath('kind', 'hls')
+            ->assertJsonPath('can_save', true)
             ->assertJsonPath('master_url', fn ($url) => str_contains($url, '/hls/master.m3u8?st='))
             ->assertJsonPath('stream_url', fn ($url) => str_contains($url, '/stream?st='));
+    }
+
+    public function test_a_pending_student_cannot_save_lectures_on_their_account(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        Registration::where('student_id', $student->id)->update(['status' => 'pending']);
+        $hls = $this->placedHlsVideo($s);
+
+        $this->asStudent($student, (string) Str::uuid())
+            ->postJson(route('student.video.start', $hls))
+            ->assertOk()
+            ->assertJsonPath('kind', 'hls')
+            ->assertJsonPath('can_save', false);
     }
 
     public function test_hls_segment_and_key_require_a_live_session(): void

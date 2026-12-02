@@ -357,6 +357,9 @@
     <!-- Right Content: Player -->
     <div class="col-lg-8 col-xl-9 order-1 order-lg-2 mb-4 mb-lg-0">
         <div class="glass-panel rounded-4 h-100 p-4 p-md-5 d-flex flex-column align-items-center justify-content-center text-center glow-card" id="playerContainer">
+            <div class="w-100 text-start" style="align-self:stretch">
+                @include('student.resources.parts.saved-lectures-shelf')
+            </div>
             <div id="emptyState">
                 <div class="rounded-circle d-flex align-items-center justify-content-center mx-auto mb-4" style="width: 80px; height: 80px; background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
                     <i class="bi bi-play-btn-fill fs-1"></i>
@@ -660,6 +663,7 @@
 @push('scripts')
 <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
 <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
+<script src="{{ asset_ver('assets/js/student-hls-shelf.js') }}"></script>
 <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
 <script src="{{ asset_ver('assets/vendor/pdfjs/pdf.min.js') }}"></script>
 <script src="{{ asset_ver('assets/js/student-document-viewer.js') }}"></script>
@@ -708,6 +712,7 @@
         return mountSecureMediaPlayer({
             container: document.getElementById('groupVideoContainer'),
             resourceId: resourceId,
+            title: document.getElementById('contentTitle') ? document.getElementById('contentTitle').textContent : '',
             resolveUrl: '{{ url("student/resources") }}/' + encodeURIComponent(resourceId) + '/resolve',
             startUrl: '{{ url("student/videos") }}/' + encodeURIComponent(resourceId) + '/start',
             studentName: studentMediaOpts.studentName,
@@ -825,6 +830,23 @@
                 ? resource.url
                 : '{{ url("student/resources") }}/' + encodeURIComponent(resource.id) + '/file';
         }
+    }
+
+    if (window.StudentHlsShelf) {
+        StudentHlsShelf.mountPanel(document.getElementById('savedLecturesShelf'), {
+            onPlay: function (item) {
+                loadResource({
+                    id: item.id,
+                    title: item.title,
+                    type: 'video',
+                    is_pdf: false,
+                    is_image: false,
+                    is_external: false,
+                    url: null,
+                    description: null
+                });
+            }
+        });
     }
 </script>
 @endpush

@@ -14,6 +14,7 @@
     <div id="embedPlayerRoot"></div>
     <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
     <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/student-hls-shelf.js') }}"></script>
     <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
     <script>
         (function () {
@@ -21,6 +22,7 @@
             var opts = {
                 container: document.getElementById('embedPlayerRoot'),
                 resourceId: @json($resource->getRouteKey()),
+                title: @json($resource->title),
                 kind: payload.kind,
                 youtubeId: payload.youtube_id || null,
                 embedUrl: payload.embed_url || null,
