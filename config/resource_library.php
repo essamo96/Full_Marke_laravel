@@ -117,6 +117,7 @@ return [
         'hls_playlist_type' => 'vod',
         'key_rotation_interval' => 0,
         'accel' => env('VIDEO_ACCEL', 'none'),
+        'accel_uri_prefix' => env('VIDEO_ACCEL_PREFIX', '/internal-protected-videos'),
         'segment_cache_seconds' => 3600,
         'heartbeat_interval_seconds' => 120,
         'session_absolute_max_hours' => 8,

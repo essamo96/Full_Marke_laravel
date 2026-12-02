@@ -2,18 +2,22 @@
 
 namespace App\Http\Controllers\Student;
 
-use App\Http\Controllers\Student\Concerns\AuthorizesStudentResourceAccess;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Student\Concerns\AuthorizesStudentResourceAccess;
 use App\Models\DocumentAccessLog;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
 use App\Services\StudentAccessDenialService;
+use App\Services\Video\HlsArtifactStore;
+use App\Services\Video\HlsPlaylistRewriter;
 use App\Support\StudentAccessError;
 use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
 use Symfony\Component\HttpFoundation\Response;
 
 class VideoStreamController extends Controller
@@ -45,7 +49,7 @@ class VideoStreamController extends Controller
      * Token lives for the lesson length + grace (25%, min 30 minutes),
      * capped at 8 hours. Unknown duration → 4 hours.
      */
-    private function tokenExpiresAt(SubjectResource $resource): \Illuminate\Support\Carbon
+    private function tokenExpiresAt(SubjectResource $resource): Carbon
     {
         $duration = $this->resolveDurationSeconds($resource);
 
@@ -77,7 +81,7 @@ class VideoStreamController extends Controller
 
         try {
             $seconds = (int) round(
-                \ProtoneMedia\LaravelFFMpeg\Support\FFMpeg::fromDisk('protected_videos')
+                FFMpeg::fromDisk('protected_videos')
                     ->open($resource->url)
                     ->getDurationInSeconds()
             );
@@ -169,13 +173,26 @@ class VideoStreamController extends Controller
             'expires_at' => $expiresAt,
         ]);
 
-        return response()->json([
+        $token = $log->session_token;
+        $store = app(HlsArtifactStore::class);
+        $useHls = $resource->hasHls() && $store->masterExists($store->paths()->uuidFromResource($resource));
+
+        $payload = [
             'success' => true,
-            'session_token' => $log->session_token,
+            'kind' => $useHls ? 'hls' : 'mp4',
+            'session_token' => $token,
             'expires_at' => $expiresAt->toIso8601String(),
             'expires_in' => max(0, $expiresAt->getTimestamp() - now()->getTimestamp()),
-            'stream_url' => route('student.video.stream', ['resource' => $resource]).'?st='.$log->session_token,
-        ]);
+            'stream_url' => route('student.video.stream', ['resource' => $resource]).'?st='.$token,
+            'heartbeat_url' => route('student.video.heartbeat', ['resource' => $resource]).'?st='.$token,
+            'heartbeat_interval' => (int) config('resource_library.video.heartbeat_interval_seconds', 120),
+        ];
+
+        if ($useHls) {
+            $payload['master_url'] = route('student.video.hls.master', ['resource' => $resource]).'?st='.$token;
+        }
+
+        return response()->json($payload);
     }
 
     /**
@@ -184,55 +201,7 @@ class VideoStreamController extends Controller
      */
     public function stream(Request $request, SubjectResource $resource)
     {
-        $this->authorizeAccess($resource);
-
-        abort_unless($resource->isVideo() && $resource->url, 404);
-
-        $this->assertSameOriginReferer($request, $resource);
-
-        $student = Auth::guard('student')->user();
-        $token = (string) $request->query('st');
-        $deviceId = StudentDeviceLock::read($request);
-        $denials = app(StudentAccessDenialService::class);
-
-        $log = VideoAccessLog::where('student_id', $student->id)
-            ->where('session_token', $token)
-            ->whereNull('ended_at')
-            ->first();
-
-        if (! $log) {
-            $denials->deny(
-                StudentAccessError::SES_CLOSED,
-                'انتهت هذه الجلسة — على الأرجح تم تشغيل الفيديو من جهاز آخر أو انتهت صلاحية الرابط.',
-                $student,
-                $resource
-            );
-        }
-
-        if ($log->isExpired()) {
-            $log->update(['ended_at' => now()]);
-            $denials->deny(
-                StudentAccessError::SES_EXPIRED,
-                'انتهت صلاحية رابط التشغيل حسب مدة الفيديو — أعد فتح الدرس.',
-                $student,
-                $resource
-            );
-        }
-
-        // Copied stream URL on a different allowed (or foreign) device fails.
-        if ($log->device_id && $log->device_id !== $deviceId) {
-            $denials->deny(
-                StudentAccessError::DEV_SESSION_MISMATCH,
-                'رابط التشغيل مربوط بجهاز آخر ولا يمكن استخدامه هنا.',
-                $student,
-                $resource
-            );
-        }
-
-        if (! $log->last_seen_at || $log->last_seen_at->diffInSeconds(now()) >= 10) {
-            $log->update(['last_seen_at' => now()]);
-        }
-
+        $this->assertPlayableSession($request, $resource);
         $this->ensureResourceFileExists($resource);
 
         $path = Storage::disk('protected_videos')->path($resource->url);
@@ -242,6 +211,114 @@ class VideoStreamController extends Controller
             'Cache-Control' => 'no-store, private',
             'Accept-Ranges' => 'bytes',
         ]);
+    }
+
+    /**
+     * Tiny keep-alive so a long watch on a weak connection does not lose the
+     * session. Extends expires_at but never past created_at + absolute max.
+     */
+    public function heartbeat(Request $request, SubjectResource $resource)
+    {
+        $log = $this->assertPlayableSession($request, $resource);
+
+        $hours = (int) config('resource_library.video.session_absolute_max_hours', 8);
+        $absoluteCap = $log->created_at->copy()->addHours(max(1, $hours));
+        $desired = $this->tokenExpiresAt($resource);
+        $newExpiry = $desired->lt($absoluteCap) ? $desired : $absoluteCap;
+
+        if ($log->expires_at === null || $newExpiry->gt($log->expires_at)) {
+            $log->update(['expires_at' => $newExpiry]);
+        } else {
+            $newExpiry = $log->expires_at;
+        }
+
+        return response()->json([
+            'ok' => true,
+            'expires_in' => max(0, $newExpiry->getTimestamp() - now()->getTimestamp()),
+        ], 200, ['Cache-Control' => 'no-store']);
+    }
+
+    public function hlsMaster(Request $request, SubjectResource $resource, HlsPlaylistRewriter $rewriter)
+    {
+        $this->assertPlayableSession($request, $resource);
+        $this->assertHlsReady($resource);
+
+        $store = app(HlsArtifactStore::class);
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $store->paths()->masterPath($uuid);
+        abort_unless($store->disk()->exists($relative), 404);
+
+        $token = (string) $request->query('st');
+        $body = $rewriter->rewriteMaster(
+            $store->disk()->get($relative),
+            fn (string $rendition) => route('student.video.hls.variant', [
+                'resource' => $resource,
+                'rendition' => $rendition,
+            ]).'?st='.$token,
+        );
+
+        return response($body, 200, [
+            'Content-Type' => 'application/vnd.apple.mpegurl',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function hlsVariant(Request $request, SubjectResource $resource, string $rendition, HlsPlaylistRewriter $rewriter)
+    {
+        $this->assertPlayableSession($request, $resource);
+        $this->assertHlsReady($resource);
+        $rendition = $this->assertRendition($rendition);
+
+        $store = app(HlsArtifactStore::class);
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $store->paths()->variantIndex($uuid, $rendition);
+        abort_unless($store->disk()->exists($relative), 404);
+
+        $token = (string) $request->query('st');
+        $keyUrl = route('student.video.hls.key', ['resource' => $resource]).'?st='.$token;
+        $body = $rewriter->rewriteVariant(
+            $store->disk()->get($relative),
+            fn (string $segment) => route('student.video.hls.segment', [
+                'resource' => $resource,
+                'rendition' => $rendition,
+                'segment' => $segment,
+            ]).'?st='.$token,
+            $keyUrl,
+        );
+
+        return response($body, 200, [
+            'Content-Type' => 'application/vnd.apple.mpegurl',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function hlsSegment(Request $request, SubjectResource $resource, string $rendition, string $segment)
+    {
+        $this->assertPlayableSession($request, $resource, touchLastSeen: false);
+        $this->assertHlsReady($resource);
+        $rendition = $this->assertRendition($rendition);
+        abort_unless(preg_match('/^seg_\d{4}\.ts$/', $segment) === 1, 404);
+
+        $store = app(HlsArtifactStore::class);
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $store->paths()->hlsDir($uuid).'/'.$rendition.'/'.$segment;
+
+        $cache = (int) config('resource_library.video.segment_cache_seconds', 3600);
+
+        return $this->serveProtectedFile($relative, 'video/mp2t', 'private, max-age='.$cache);
+    }
+
+    public function hlsKey(Request $request, SubjectResource $resource)
+    {
+        $this->assertPlayableSession($request, $resource);
+        $this->assertHlsReady($resource);
+
+        $store = app(HlsArtifactStore::class);
+        $uuid = $store->paths()->uuidFromResource($resource);
+
+        return $this->serveProtectedFile($store->paths()->keyPath($uuid), 'application/octet-stream', 'no-store, private');
     }
 
     /**
@@ -356,6 +433,111 @@ class VideoStreamController extends Controller
             $resource->url,
             $resource->original_filename ?: basename($resource->url)
         );
+    }
+
+    /**
+     * Shared by MP4 stream, every HLS request, and heartbeat: gate, referer,
+     * live session, expiry, and device binding. last_seen is throttled to 10s
+     * and skipped for media segments (those hit every 4s on a weak link).
+     */
+    private function assertPlayableSession(Request $request, SubjectResource $resource, bool $touchLastSeen = true): VideoAccessLog
+    {
+        $this->authorizeAccess($resource);
+
+        abort_unless($resource->isVideo() && $resource->url, 404);
+
+        $this->assertSameOriginReferer($request, $resource);
+
+        $student = Auth::guard('student')->user();
+        $token = (string) $request->query('st');
+        $deviceId = StudentDeviceLock::read($request);
+        $denials = app(StudentAccessDenialService::class);
+
+        $log = VideoAccessLog::where('student_id', $student->id)
+            ->where('session_token', $token)
+            ->whereNull('ended_at')
+            ->first();
+
+        if (! $log) {
+            $denials->deny(
+                StudentAccessError::SES_CLOSED,
+                'انتهت هذه الجلسة — على الأرجح تم تشغيل الفيديو من جهاز آخر أو انتهت صلاحية الرابط.',
+                $student,
+                $resource
+            );
+        }
+
+        if ($log->isExpired()) {
+            $log->update(['ended_at' => now()]);
+            $denials->deny(
+                StudentAccessError::SES_EXPIRED,
+                'انتهت صلاحية رابط التشغيل حسب مدة الفيديو — أعد فتح الدرس.',
+                $student,
+                $resource
+            );
+        }
+
+        if ($log->device_id && $log->device_id !== $deviceId) {
+            $denials->deny(
+                StudentAccessError::DEV_SESSION_MISMATCH,
+                'رابط التشغيل مربوط بجهاز آخر ولا يمكن استخدامه هنا.',
+                $student,
+                $resource
+            );
+        }
+
+        if ($touchLastSeen && (! $log->last_seen_at || $log->last_seen_at->diffInSeconds(now()) >= 10)) {
+            $log->update(['last_seen_at' => now()]);
+        }
+
+        return $log;
+    }
+
+    private function assertHlsReady(SubjectResource $resource): void
+    {
+        abort_unless($resource->hasHls(), 409, 'الفيديو غير جاهز للعرض بعد.');
+    }
+
+    private function assertRendition(string $rendition): string
+    {
+        $allowed = app(HlsArtifactStore::class)->paths()->allowedRenditions();
+        abort_unless(in_array($rendition, $allowed, true), 404);
+
+        return $rendition;
+    }
+
+    private function serveProtectedFile(string $relative, string $contentType, string $cacheControl): Response
+    {
+        $disk = Storage::disk('protected_videos');
+        abort_unless($disk->exists($relative), 404);
+
+        $headers = [
+            'Content-Type' => $contentType,
+            'Cache-Control' => $cacheControl,
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        $accel = (string) config('resource_library.video.accel', 'none');
+        $absolute = $disk->path($relative);
+
+        if ($accel === 'nginx') {
+            $prefix = '/'.trim((string) config('resource_library.video.accel_uri_prefix', '/internal-protected-videos'), '/');
+
+            return response('', 200, $headers + [
+                'X-Accel-Redirect' => $prefix.'/'.$relative,
+            ]);
+        }
+
+        if ($accel === 'apache') {
+            return response('', 200, $headers + [
+                'X-Sendfile' => $absolute,
+            ]);
+        }
+
+        $response = response()->file($absolute, $headers);
+        $response->headers->set('Cache-Control', $cacheControl);
+
+        return $response;
     }
 
     /**
