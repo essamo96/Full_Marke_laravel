@@ -10,6 +10,14 @@
   var RESUME_PREFIX = 'smpResume:';
   var ytApiLoading = null;
 
+  function isMobilePlayer() {
+    try {
+      return window.matchMedia('(max-width: 1024px), (pointer: coarse)').matches;
+    } catch (e) {
+      return ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
+    }
+  }
+
   // Our own refusals carry an Arabic `message` (e.g. "file unavailable"); framework defaults are English.
   function failure(res, fallback) {
     return res.json()
@@ -110,9 +118,11 @@
       '.smp-loading{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;background:rgba(10,10,14,.88);color:#fff;}' +
       '.smp-loading.hidden{display:none;}' +
       '.smp-spinner{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#e6231e;animation:smpSpin .9s linear infinite;}' +
-      '.smp-load-time{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums;}' +
-      '.smp-load-bar{width:60%;max-width:260px;height:6px;border-radius:999px;background:rgba(255,255,255,.18);overflow:hidden;}' +
+      '.smp-load-time{font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums;}' +
+      '.smp-load-bar{width:70%;max-width:280px;height:8px;border-radius:999px;background:rgba(255,255,255,.18);overflow:hidden;}' +
       '.smp-load-fill{height:100%;width:0;background:#e6231e;border-radius:999px;transition:width .2s linear;}' +
+      '.smp-loading.smp-loading-tap{cursor:pointer;}' +
+      '.smp-loading.smp-loading-tap .smp-load-text{text-decoration:underline;}' +
       '.smp-external{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;padding:24px;text-align:center;}' +
       '.smp-external button{appearance:none;border:0;background:linear-gradient(135deg,#c5a880,#a8895f);color:#111;font-weight:700;padding:10px 22px;border-radius:999px;cursor:pointer;}' +
       '.smp-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,10,14,.92);color:#fff;padding:8px 14px;border-radius:999px;font:12px/1.3 system-ui,sans-serif;display:none;white-space:nowrap;}' +
@@ -123,7 +133,23 @@
       '.smp-prep-note.show{display:block;}' +
       '@keyframes smpSpin{to{transform:rotate(360deg);}}' +
       '.smp-root:fullscreen,.smp-root:-webkit-full-screen{width:100vw;height:100vh;border-radius:0;}' +
-      '.modal.video-is-fullscreen .modal-header{display:none!important;}';
+      '.modal.video-is-fullscreen .modal-header{display:none!important;}' +
+      '@media (max-width:768px){' +
+        '.smp-root{min-height:180px;}' +
+        '.smp-controls{padding:8px 8px 14px;gap:6px;}' +
+        '.smp-controls button{width:42px;height:42px;}' +
+        '.smp-controls button.smp-wide,.smp-controls button.smp-save{width:auto;height:42px;padding:0 9px;font-size:11px;}' +
+        '.smp-time{min-width:0;font-size:11px;}' +
+        '.smp-progress-wrap{flex:1 1 100%;order:8;min-width:0;height:16px;}' +
+        '.smp-progress,.smp-buffer{height:8px;}' +
+        '.smp-quality-wrap .smp-wide{min-width:0;}' +
+        '.smp-resume{bottom:72px;inset-inline:12px;inset-inline-end:auto;}' +
+        '.smp-big-play span{width:64px;height:64px;font-size:24px;}' +
+      '}' +
+      '@media (min-width:769px) and (max-width:1024px){' +
+        '.smp-controls button{width:40px;height:40px;}' +
+        '.smp-progress-wrap{min-width:120px;}' +
+      '}';
     document.head.appendChild(style);
   }
 
@@ -154,35 +180,75 @@
     el.innerHTML =
       '<div class="smp-spinner"></div>' +
       '<div class="smp-load-text">جاري تجهيز المشغّل الآمن...</div>' +
-      '<div class="smp-load-time">0.0 ثانية متبقية تقريبًا</div>' +
+      '<div class="smp-load-time">مرّت 0.0 ثانية</div>' +
       '<div class="smp-load-bar"><div class="smp-load-fill"></div></div>';
     container.appendChild(el);
     var startedAt = Date.now();
-    var estimatedMs = getEstimatedLoadMs();
+    var bufferRatio = 0;
+    var done = false;
     var timeEl = el.querySelector('.smp-load-time');
     var fillEl = el.querySelector('.smp-load-fill');
     var textEl = el.querySelector('.smp-load-text');
-    var interval = setInterval(function () {
+
+    function paint() {
+      if (done) return;
       var elapsed = Date.now() - startedAt;
-      timeEl.textContent = Math.max(0, (estimatedMs - elapsed) / 1000).toFixed(1) + ' ثانية متبقية تقريبًا';
-      textEl.textContent = elapsed > estimatedMs
-        ? 'يستغرق وقتًا أطول من المعتاد...'
-        : 'جاري تجهيز المشغّل الآمن...';
-      fillEl.style.width = Math.min(92, (elapsed / estimatedMs) * 100) + '%';
-    }, 100);
-    return {
+      var seconds = elapsed / 1000;
+      timeEl.textContent = 'مرّت ' + seconds.toFixed(1) + ' ثانية';
+      var video = container.querySelector('video');
+      var live = 0;
+      try {
+        if (video && video.buffered && video.buffered.length && video.duration > 0) {
+          live = video.buffered.end(video.buffered.length - 1) / video.duration;
+        }
+      } catch (e) {}
+      var ratio = Math.max(bufferRatio, live);
+      if (ratio > 0.02) {
+        textEl.textContent = 'جاري التحميل ' + Math.round(ratio * 100) + '%';
+        fillEl.style.width = Math.min(100, Math.round(ratio * 100)) + '%';
+      } else if (elapsed > 8000) {
+        textEl.textContent = 'اضغط هنا للتشغيل';
+        el.classList.add('smp-loading-tap');
+        fillEl.style.width = Math.min(90, 18 + (seconds * 4)) + '%';
+      } else {
+        textEl.textContent = elapsed > 4000
+          ? 'جاري الاتصال بالبث…'
+          : 'جاري تجهيز المشغّل الآمن...';
+        fillEl.style.width = Math.min(88, 8 + (seconds / 12) * 80) + '%';
+      }
+    }
+
+    var interval = setInterval(paint, 200);
+    paint();
+
+    el.addEventListener('click', function () {
+      if ((Date.now() - startedAt) < 3500 && !el.classList.contains('smp-loading-tap')) return;
+      var video = container.querySelector('video');
+      if (video) video.play().catch(function () {});
+      api.finish();
+    });
+
+    var api = {
       finish: function () {
+        if (done) return;
+        done = true;
         clearInterval(interval);
         recordLoadMs(Date.now() - startedAt);
         fillEl.style.width = '100%';
         el.classList.add('hidden');
-        setTimeout(function () { el.remove(); }, 250);
+        setTimeout(function () { if (el.parentNode) el.remove(); }, 250);
+      },
+      setProgress: function (ratio) {
+        if (typeof ratio === 'number' && ratio > bufferRatio) bufferRatio = Math.max(0, Math.min(1, ratio));
+        paint();
       },
       destroy: function () {
+        done = true;
         clearInterval(interval);
-        el.remove();
+        if (el.parentNode) el.remove();
       },
     };
+    return api;
   }
 
   function mountControls(root, handlers) {
@@ -524,6 +590,8 @@
     var video = document.createElement('video');
     video.playsInline = true;
     video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', 'true');
+    video.setAttribute('preload', 'auto');
     video.setAttribute('controlsList', 'nodownload noremoteplayback');
     video.setAttribute('disablePictureInPicture', 'true');
     video.disablePictureInPicture = true;
@@ -536,7 +604,11 @@
     var poll = setInterval(function () {
       var duration = video.duration || 0;
       ui.controls.setTime(video.currentTime || 0, duration);
-      if (duration > 0) ui.controls.setBufferRatio(bufferedEnd(video) / duration);
+      if (duration > 0) {
+        var ratio = bufferedEnd(video) / duration;
+        ui.controls.setBufferRatio(ratio);
+        if (ui.loader && ui.loader.setProgress) ui.loader.setProgress(ratio);
+      }
     }, 400);
     video.addEventListener('play', function () { ui.controls.setPlaying(true); });
     video.addEventListener('pause', function () { ui.controls.setPlaying(false); });
@@ -584,10 +656,12 @@
 
     video.src = data.stream_url;
     video.load();
-    video.addEventListener('canplay', function onReady() {
-      video.removeEventListener('canplay', onReady);
+    function readyMp4() {
       ui.loader.finish();
-    });
+    }
+    video.addEventListener('canplay', readyMp4, { once: true });
+    video.addEventListener('loadeddata', readyMp4, { once: true });
+    video.addEventListener('playing', readyMp4, { once: true });
     video.addEventListener('error', function () {
       if (!destroyed && opts.onError) opts.onError('تعذّر تشغيل الفيديو');
     });
@@ -628,15 +702,17 @@
   }
 
   function hlsPlayerConfig() {
+    var mobile = isMobilePlayer();
     return {
-      enableWorker: true,
+      enableWorker: !mobile,
       startLevel: 0,
-      abrEwmaDefaultEstimate: 500000,
-      capLevelToPlayerSize: false,
-      maxBufferLength: 60,
-      maxMaxBufferLength: 600,
+      abrEwmaDefaultEstimate: mobile ? 300000 : 500000,
+      capLevelToPlayerSize: mobile,
+      testBandwidth: !mobile,
+      maxBufferLength: mobile ? 18 : 60,
+      maxMaxBufferLength: mobile ? 36 : 600,
       fragLoadingMaxRetry: 6,
-      fragLoadingRetryDelay: 1000,
+      fragLoadingRetryDelay: 800,
       manifestLoadingMaxRetry: 4,
       levelLoadingMaxRetry: 4,
       xhrSetup: function (xhr) {
@@ -825,17 +901,24 @@
     });
     updateQualityUi();
 
-    video.addEventListener('canplay', function onReady() {
-      video.removeEventListener('canplay', onReady);
+    function markReady() {
       ui.loader.finish();
-    });
+    }
+    video.addEventListener('canplay', markReady);
+    video.addEventListener('loadeddata', markReady);
+    video.addEventListener('playing', markReady);
+    var readyWatchdog = setTimeout(function () {
+      if (destroyed) return;
+      markReady();
+      video.play().catch(function () {});
+    }, 10000);
 
     heartbeat.start(data.heartbeat_interval || 120);
 
     var Hls = global.Hls;
     if (Hls && Hls.isSupported()) {
       var hlsCfg = hlsPlayerConfig();
-      if (global.StudentHlsShelf && Hls.DefaultConfig && Hls.DefaultConfig.loader) {
+      if (global.StudentHlsShelf && Hls.DefaultConfig && Hls.DefaultConfig.loader && global.StudentHlsShelf.has(opts.resourceId)) {
         hlsCfg.loader = global.StudentHlsShelf.loader(Hls, opts.resourceId);
       }
       hls = new Hls(hlsCfg);
@@ -846,7 +929,8 @@
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         applyHlsQuality(hls, currentMode());
         updateQualityUi();
-        ui.loader.finish();
+        video.play().catch(function () {});
+        markReady();
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, function () { updateQualityUi(); });
       hls.on(Hls.Events.ERROR, function (_ev, error) {
@@ -870,7 +954,11 @@
         }
         if (opts.onError) opts.onError('تعذّر تشغيل الفيديو');
       });
-      hls.on(Hls.Events.FRAG_LOADED, function () { ui.controls.hideToast(); });
+      hls.on(Hls.Events.FRAG_LOADED, function (_ev, data) {
+        ui.controls.hideToast();
+        if (data && data.frag && data.frag.duration) ui.loader.setProgress(0.15);
+        markReady();
+      });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       nativeMode = true;
       fetch(session.master_url, { credentials: 'same-origin' }).then(function (res) {
@@ -913,6 +1001,7 @@
       },
       destroy: function () {
         destroyed = true;
+        clearTimeout(readyWatchdog);
         heartbeat.stop();
         if (global.StudentHlsShelf) global.StudentHlsShelf.abort(opts.resourceId);
         unbind();
@@ -1142,6 +1231,8 @@
     cleanup.push(function () { document.body.classList.remove('fma-player-open'); });
 
     var loader = mountLoading(root);
+    var bootWatch = setTimeout(function () { loader.finish(); }, 12000);
+    cleanup.push(function () { clearTimeout(bootWatch); });
     var fullscreen = bindStageFullscreen(root);
     var controls = mountControls(root, {
       togglePlay: function () { if (engineApi) engineApi.togglePlay(); },

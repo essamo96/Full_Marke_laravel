@@ -231,24 +231,38 @@
         lessonMediaDestroy();
         lessonMediaDestroy = null;
       }
-      lessonMediaModal.show();
-
-      lessonMediaDestroy = mountSecureMediaPlayer({
-        container: document.getElementById('lessonMediaContainer'),
-        resourceId: resourceId,
-        title: title,
-        resolveUrl: '{{ url('student/resources') }}/' + encodeURIComponent(resourceId) + '/resolve',
-        startUrl: '{{ url('student/videos') }}/' + encodeURIComponent(resourceId) + '/start',
-        studentName: studentMediaOpts.studentName,
-        studentPhotoUrl: studentMediaOpts.studentPhotoUrl,
-        csrfToken: studentMediaOpts.csrfToken,
-        onError: function (message) {
-          var errorEl = document.getElementById('lessonMediaError');
-          errorEl.textContent = message;
-          errorEl.classList.remove('d-none');
-        },
-      });
-    }
+      var cancelled = false;
+      function startPlayer() {
+        if (cancelled) return;
+        lessonMediaDestroy = mountSecureMediaPlayer({
+          container: document.getElementById('lessonMediaContainer'),
+          resourceId: resourceId,
+          title: title,
+          resolveUrl: '{{ url('student/resources') }}/' + encodeURIComponent(resourceId) + '/resolve',
+          startUrl: '{{ url('student/videos') }}/' + encodeURIComponent(resourceId) + '/start',
+          studentName: studentMediaOpts.studentName,
+          studentPhotoUrl: studentMediaOpts.studentPhotoUrl,
+          csrfToken: studentMediaOpts.csrfToken,
+          onError: function (message) {
+            var errorEl = document.getElementById('lessonMediaError');
+            errorEl.textContent = message;
+            errorEl.classList.remove('d-none');
+          },
+        });
+      }
+      if (lessonMediaModalEl.classList.contains('show')) {
+        startPlayer();
+      } else {
+        lessonMediaModalEl.addEventListener('shown.bs.modal', function onShown() {
+          lessonMediaModalEl.removeEventListener('shown.bs.modal', onShown);
+          startPlayer();
+        });
+        lessonMediaModalEl.addEventListener('hide.bs.modal', function onHide() {
+          cancelled = true;
+          lessonMediaModalEl.removeEventListener('hide.bs.modal', onHide);
+        }, { once: true });
+        lessonMediaModal.show();
+      }
 
     function openLessonVideo(resourceId, title) { openProtectedMedia(resourceId, title); }
     function openLessonLink(resourceId, title) { openProtectedMedia(resourceId, title); }

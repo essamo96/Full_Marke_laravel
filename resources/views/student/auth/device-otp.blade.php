@@ -24,9 +24,9 @@
 
           <form method="POST" action="{{ route('student.device-otp.submit') }}" id="verifyOtpForm">
             @csrf
-            <div class="d-flex justify-content-center gap-2 mb-5" dir="ltr">
+            <div class="otp-cells" dir="ltr">
               @for ($i = 0; $i < 6; $i++)
-                <input type="text" inputmode="numeric" maxlength="1" autocomplete="{{ $i === 0 ? 'one-time-code' : 'off' }}" pattern="[0-9]*" class="lux-input text-center otp-cell" style="width:48px; height:56px; font-size:1.4rem;" aria-label="رقم {{ $i + 1 }}">
+                <input type="text" inputmode="numeric" maxlength="1" autocomplete="{{ $i === 0 ? 'one-time-code' : 'off' }}" pattern="[0-9]*" class="otp-cell" aria-label="رقم {{ $i + 1 }}">
               @endfor
             </div>
             <input type="hidden" name="code" id="otpCodeInput">

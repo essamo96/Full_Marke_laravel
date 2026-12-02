@@ -193,7 +193,44 @@
 
     /* Loading button state */
     .btn-luxury.loading { opacity: 0.75; pointer-events: none; }
-    @media (max-width: 576px) { .login-card-inner { padding: 2rem 1.5rem; } }
+
+    /* OTP cells — must not rely on .input-group-luxe (Tailwind preflight
+       strips native input chrome, so unscoped .lux-input is invisible). */
+    .otp-cells {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: clamp(0.35rem, 1.8vw, 0.65rem);
+      direction: ltr;
+      margin-bottom: 1.75rem;
+    }
+    .otp-cell,
+    .otp-input {
+      width: clamp(2.45rem, 12vw, 3.15rem);
+      height: clamp(2.9rem, 14vw, 3.6rem);
+      padding: 0 !important;
+      margin: 0;
+      text-align: center;
+      font-size: clamp(1.15rem, 4.2vw, 1.45rem);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      color: var(--text-primary, #1b1b1b) !important;
+      background: var(--bg-primary, #ffffff) !important;
+      border: 2px solid var(--accent-color, #c5a880) !important;
+      border-radius: 12px;
+      caret-color: var(--accent-color, #c5a880);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.35);
+      appearance: none;
+      -webkit-appearance: none;
+      outline: none;
+    }
+    .otp-cell:focus,
+    .otp-input:focus {
+      border-color: var(--accent-color, #c5a880) !important;
+      box-shadow: 0 0 0 3px rgba(197, 168, 128, 0.28);
+    }
+    @media (max-width: 576px) { .login-card-inner { padding: 2rem 1.25rem; } }
   </style>
   @stack('styles')
 </head>

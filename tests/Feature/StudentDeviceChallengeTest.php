@@ -135,7 +135,10 @@ class StudentDeviceChallengeTest extends TestCase
         Mail::fake();
         $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['old-device'])]);
         $this->startChallenge($student);
-        $this->get(route('student.device-otp'))->assertOk();
+        $this->get(route('student.device-otp'))
+            ->assertOk()
+            ->assertSee('otp-cells', false)
+            ->assertSee('class="otp-cell"', false);
         $before = session()->getId();
         $this->post(route('student.device-otp.submit'), ['code' => $this->lastOtpCode()])
             ->assertRedirect(route('student.dashboard'));
@@ -279,6 +282,9 @@ class StudentDeviceChallengeTest extends TestCase
 
         $player = (string) file_get_contents(public_path('assets/js/student-secure-media-player.js'));
         $this->assertStringContainsString('fma-player-open', $player);
+        $this->assertStringContainsString('isMobilePlayer', $player);
+        $this->assertStringContainsString('مرّت', $player);
+        $this->assertStringContainsString('enableWorker: !mobile', $player);
 
         $passkeys = (string) file_get_contents(public_path('assets/js/student-passkeys.js'));
         $this->assertStringContainsString('isSecureContext', $passkeys);
