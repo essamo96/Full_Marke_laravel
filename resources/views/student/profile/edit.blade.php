@@ -61,4 +61,59 @@
       <button type="submit" class="btn btn-luxury mt-3" data-en="Update Password" data-ar="تحديث كلمة المرور">Update Password</button>
     </form>
   </div>
+
+  <div class="glass-panel rounded-4 p-4 mt-4">
+    <h5 class="fw-bold mb-2" style="color: var(--text-primary);" data-en="Passkeys" data-ar="مفاتيح المرور">مفاتيح المرور</h5>
+    <p class="text-muted mb-3" style="font-size:0.9rem;" data-en="Register this device’s fingerprint or screen lock to sign in without a password. Requires HTTPS on the live site." data-ar="سجّل بصمة هذا الجهاز أو قفل الشاشة للدخول بدون كلمة مرور. على الموقع الفعلي يلزم HTTPS.">سجّل بصمة هذا الجهاز أو قفل الشاشة للدخول بدون كلمة مرور. على الموقع الفعلي يلزم HTTPS.</p>
+    <div id="passkeyStatus" class="alert d-none" style="font-size:0.9rem;"></div>
+    @forelse ($student->passkeys as $passkey)
+      <div class="d-flex justify-content-between align-items-center border-bottom py-2">
+        <div>
+          <strong>{{ $passkey->name }}</strong>
+          @if ($passkey->authenticator)
+            <span class="text-muted small"> — {{ $passkey->authenticator }}</span>
+          @endif
+        </div>
+        <form method="POST" action="{{ route('passkey.destroy', $passkey) }}" onsubmit="return confirm('حذف هذا المفتاح؟');">
+          @csrf
+          @method('DELETE')
+          <button type="submit" class="btn btn-sm btn-outline-danger">حذف</button>
+        </form>
+      </div>
+    @empty
+      <p class="text-muted mb-3" data-en="No passkeys yet." data-ar="لا توجد مفاتيح بعد.">لا توجد مفاتيح بعد.</p>
+    @endforelse
+    <button type="button" id="addPasskeyBtn" class="btn btn-luxury mt-3 d-none" data-en="Add passkey for this device" data-ar="إضافة مفتاح لهذا الجهاز">إضافة مفتاح لهذا الجهاز</button>
+  </div>
 @endsection
+
+@push('scripts')
+<script>
+  window.studentPasskeyRoutes = {
+    registerOptions: @json(route('passkey.registration-options')),
+    register: @json(route('passkey.store'))
+  };
+</script>
+<script src="{{ asset_ver('assets/js/student-passkeys.js') }}"></script>
+<script>
+  (function () {
+    var btn = document.getElementById('addPasskeyBtn');
+    var status = document.getElementById('passkeyStatus');
+    if (!btn || !window.StudentPasskeys || !StudentPasskeys.supported()) return;
+    btn.classList.remove('d-none');
+    btn.addEventListener('click', function () {
+      var name = window.prompt('اسم هذا الجهاز (مثلاً: هاتفي)', 'هذا الجهاز');
+      if (!name) return;
+      status.classList.add('d-none');
+      btn.disabled = true;
+      StudentPasskeys.register(name)
+        .then(function () { window.location.reload(); })
+        .catch(function (e) {
+          status.textContent = e.message || 'تعذّر إنشاء المفتاح.';
+          status.className = 'alert alert-danger';
+          btn.disabled = false;
+        });
+    });
+  })();
+</script>
+@endpush

@@ -7,10 +7,13 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Passkeys\Contracts\PasskeyUser;
+use Laravel\Passkeys\PasskeyAuthenticatable;
+use Laravel\Passkeys\Passkeys;
 
-class Student extends Authenticatable
+class Student extends Authenticatable implements PasskeyUser
 {
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, PasskeyAuthenticatable;
 
     protected $fillable = [
         'full_name_ar', 'full_name_en', 'national_id', 'is_child', 'guardian_id',
@@ -140,5 +143,20 @@ class Student extends Authenticatable
     public function hasVerifiedEmail(): bool
     {
         return $this->isEmailVerified();
+    }
+
+    public function passkeys(): HasMany
+    {
+        return $this->hasMany(Passkeys::passkeyModel(), 'user_id');
+    }
+
+    public function getPasskeyDisplayName(): string
+    {
+        return $this->full_name_ar ?: $this->full_name_en ?: (string) $this->email;
+    }
+
+    public function getPasskeyUsername(): string
+    {
+        return (string) $this->email;
     }
 }

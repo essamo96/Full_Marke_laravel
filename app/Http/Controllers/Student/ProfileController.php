@@ -11,7 +11,10 @@ class ProfileController extends Controller
 {
     public function edit()
     {
-        return view('student.profile.edit', ['student' => Auth::guard('student')->user()]);
+        $student = Auth::guard('student')->user();
+        $student->load('passkeys');
+
+        return view('student.profile.edit', ['student' => $student]);
     }
 
     public function update(Request $request)

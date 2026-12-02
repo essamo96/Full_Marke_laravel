@@ -20,7 +20,7 @@
                 <label for="studentId" data-en="Email or Student ID" data-ar="البريد الإلكتروني أو رقم الطالب">Email or Student ID</label>
                 <div class="position-relative">
                   <i class="bi bi-person-fill input-icon"></i>
-                  <input type="email" id="studentId" name="email" value="{{ old('email') }}" class="lux-input" placeholder="student@fullmark.jo" autocomplete="username" autofocus required>
+                  <input type="email" id="studentId" name="email" value="{{ old('email') }}" class="lux-input" placeholder="student@fullmark.jo" autocomplete="username webauthn" autofocus required>
                 </div>
               </div>
 
@@ -51,6 +51,12 @@
                 <span data-en="Access My Platform" data-ar="دخول المنصة">Access My Platform</span>
               </button>
 
+              <button type="button" id="studentPasskeyLoginBtn" class="btn btn-outline-light w-100 py-3 rounded-lg d-none align-items-center justify-content-center gap-2" style="font-size:0.95rem; font-weight:600; border-color: rgba(197,168,128,0.45); color: var(--text-primary);">
+                <i class="bi bi-fingerprint"></i>
+                <span data-en="Sign in with passkey" data-ar="الدخول بمفتاح المرور">الدخول بمفتاح المرور</span>
+              </button>
+              <p id="studentPasskeyLoginError" class="text-danger text-center d-none mb-0" style="font-size:0.85rem;"></p>
+
               <!-- Divider -->
               <div class="or-divider">
                 <span data-en="or" data-ar="أو">or</span>
@@ -78,11 +84,40 @@
 
 @push('scripts')
 <script>
+  window.studentPasskeyRoutes = {
+    loginOptions: @json(route('passkey.login-options')),
+    login: @json(route('passkey.login'))
+  };
+</script>
+<script src="{{ asset_ver('assets/js/student-passkeys.js') }}"></script>
+<script>
   document.getElementById('pwToggleStudent').addEventListener('click', function() {
     const inp = document.getElementById('studentPassword');
     const icon = document.getElementById('pwToggleIconStudent');
     if (inp.type === 'password') { inp.type = 'text'; icon.className = 'bi bi-eye-slash'; }
     else { inp.type = 'password'; icon.className = 'bi bi-eye'; }
   });
+
+  (function () {
+    var btn = document.getElementById('studentPasskeyLoginBtn');
+    var err = document.getElementById('studentPasskeyLoginError');
+    if (!btn || !window.StudentPasskeys || !StudentPasskeys.supported()) return;
+    btn.classList.remove('d-none');
+    btn.classList.add('d-flex');
+    btn.addEventListener('click', function () {
+      err.classList.add('d-none');
+      btn.disabled = true;
+      var remember = document.getElementById('rememberMe');
+      StudentPasskeys.login(remember && remember.checked)
+        .then(function (data) {
+          window.location.href = data.redirect || @json(route('student.dashboard'));
+        })
+        .catch(function (e) {
+          err.textContent = e.message || 'تعذّر الدخول بمفتاح المرور.';
+          err.classList.remove('d-none');
+          btn.disabled = false;
+        });
+    });
+  })();
 </script>
 @endpush
