@@ -2013,3 +2013,39 @@ a.ph-row:hover { background: var(--portal-hover); color: inherit; }
   .portal-bell:has(> .badge:not(.d-none)) .portal-bell-glyph { animation: none; }
   .dashboard-sidebar .sidebar-nav-item:hover .sidebar-nav-item-icon { transform: none; }
 }
+
+/* ── Header: Font Awesome glyphs ─────────────────────────────────────────── */
+.dashboard-header .icon-btn > .fa-solid { font-size: 0.98rem; line-height: 1; }
+.dashboard-header .sidebar-toggle-btn > .fa-solid { font-size: 1.1rem; }
+.header-profile-btn .fa-chevron-down { font-size: 0.62rem; color: var(--text-muted); }
+.dashboard-header .dropdown-item > .fa-solid { width: 1.15em; text-align: center; }
+.dashboard-header .dropdown-item:not([style*="danger"]) > .fa-solid { color: var(--accent-color); }
+[dir="rtl"] .portal-logout-glyph { transform: scaleX(-1); }
+@media (max-width: 767.98px) {
+  .header-profile-btn .fa-chevron-down { display: none; }
+}
+
+/* ── Sidebar identity row (replaces the brand logo at the top) ───────────── */
+.sidebar-brand.sidebar-brand--profile,
+[dir="rtl"] .sidebar-brand.sidebar-brand--profile {
+  gap: 6px;
+  padding: 0 10px;
+}
+.sidebar-brand--profile .sidebar-profile-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 11px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: transparent;
+  border-color: transparent;
+}
+.sidebar-brand--profile a.sidebar-profile-card:hover {
+  background: var(--portal-hover);
+  border-color: var(--portal-border);
+}
+.sidebar-brand--profile .sidebar-profile-avatar { width: 44px; height: 44px; }
+.sidebar-brand--profile .sidebar-profile-avatar img { border-color: var(--bg-secondary); }
+.sidebar-brand--profile .sidebar-profile-name { font-size: 0.95rem; }
+.sidebar-brand--profile .sidebar-profile-role { color: var(--accent-color); }
+.dashboard-sidebar .sidebar-brand--profile + .sidebar-nav { padding-top: 12px; }

@@ -21,23 +21,9 @@
         $openComm = false;
       @endphp
 
-      <!-- Brand -->
-      <div class="sidebar-brand">
-        <a href="{{ route('student.dashboard') }}" class="sidebar-brand-link">
-          <img id="portal-sidebar-logo" src="{{ asset('site/images/logo_v2_gold.png') }}" alt="" class="sidebar-brand-logo">
-          <span class="sidebar-brand-text">
-            <span class="sidebar-brand-name">FULL MARK</span>
-            <span class="sidebar-brand-sub" data-en="Student Portal" data-ar="بوابة الطالب">Student Portal</span>
-          </span>
-        </a>
-        <button type="button" class="sidebar-close" data-sidebar-close aria-label="Close menu" title="إغلاق القائمة">
-          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-        </button>
-      </div>
-
-      <!-- Profile -->
-      <div class="sidebar-profile">
-        <a href="{{ route('student.profile') }}" class="sidebar-profile-card">
+      <!-- Identity row: the signed-in student heads the sidebar -->
+      <div class="sidebar-brand sidebar-brand--profile">
+        <a href="{{ route('student.profile') }}" class="sidebar-profile-card" title="الملف الشخصي">
           <span class="sidebar-profile-avatar">
             <img src="{{ $sidebarStudent?->photo_url ?? asset('assets/admin/media/avatars/blank.png') }}" alt="">
           </span>
@@ -54,6 +40,9 @@
             </span>
           </span>
         </a>
+        <button type="button" class="sidebar-close" data-sidebar-close aria-label="Close menu" title="إغلاق القائمة">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
       </div>
 
       <nav class="sidebar-nav" aria-label="Main">

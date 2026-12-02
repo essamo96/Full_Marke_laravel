@@ -187,6 +187,12 @@
       const pusher = new Pusher(appKey, pusherOptions);
       const channel = pusher.subscribe('student-notifications.{{ auth("student")->id() }}');
 
+      // Back/forward cache: the browser force-closes open sockets when the page
+      // is frozen ("Page entered Back-Forward Cache"). Close it ourselves on
+      // pagehide and reconnect when the page is restored from the cache.
+      window.addEventListener('pagehide', function () { pusher.disconnect(); });
+      window.addEventListener('pageshow', function (e) { if (e.persisted) pusher.connect(); });
+
       // Icon + hue per event, matching layouts/partials/portal-notif-item
       const NOTIF_KINDS = {
         StudentFeeDuesEvent: ['fa-file-invoice-dollar', 'hue-amber'],

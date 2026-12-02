@@ -70,10 +70,20 @@
     'theme-gold':  'bi-award-fill'
   };
 
+  // Same mapping for buttons that opt into Font Awesome (data-icon-set="fa", portals).
+  const THEME_ICON_FA = {
+    'theme-dark':  'fa-moon',
+    'theme-light': 'fa-sun',
+    'theme-gold':  'fa-crown'
+  };
+
   function updateThemeUI(activeTheme) {
     const iconClass = THEME_ICON[activeTheme] || 'bi-award-fill';
+    const faClass = THEME_ICON_FA[activeTheme] || 'fa-crown';
     document.querySelectorAll('#themeCycleBtn, #themeCycleBtnMobile').forEach(btn => {
-      btn.innerHTML = `<i class="bi ${iconClass}"></i>`;
+      btn.innerHTML = btn.dataset.iconSet === 'fa'
+        ? `<i class="fa-solid ${faClass}" aria-hidden="true"></i>`
+        : `<i class="bi ${iconClass}"></i>`;
       btn.setAttribute('data-current-theme', activeTheme);
     });
   }
