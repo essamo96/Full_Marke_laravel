@@ -22,7 +22,7 @@
       @if($group->image)
         <img src="{{ asset('storage/'.$group->image) }}" class="w-100 h-100 object-fit-cover position-absolute top-0 start-0" alt="{{ $group->name }}">
       @else
-        <div class="w-100 h-100 position-absolute top-0 start-0 d-flex align-items-center justify-content-center" style="background: linear-gradient(135deg, rgba(197,168,128,0.2), rgba(197,168,128,0.05));">
+        <div class="w-100 h-100 position-absolute top-0 start-0 d-flex align-items-center justify-content-center" style="background: linear-gradient(135deg, color-mix(in srgb, var(--accent-color) 20%, transparent), color-mix(in srgb, var(--accent-color) 5%, transparent));">
           <i class="bi bi-people-fill text-gold opacity-50" style="font-size: 4rem;"></i>
         </div>
       @endif
@@ -42,17 +42,17 @@
       
       <div class="d-flex flex-wrap gap-4 text-muted">
         <div class="d-flex align-items-center gap-2">
-          <div class="p-2 rounded-circle" style="background: rgba(197, 168, 128, 0.1);"><i class="bi bi-calendar3 text-gold"></i></div>
+          <div class="p-2 rounded-circle" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent);"><i class="bi bi-calendar3 text-gold"></i></div>
           <span>{{ $group->days ? implode(', ', (array) $group->days) : '-' }}</span>
         </div>
         @if($group->start_time)
         <div class="d-flex align-items-center gap-2">
-          <div class="p-2 rounded-circle" style="background: rgba(197, 168, 128, 0.1);"><i class="bi bi-clock text-gold"></i></div>
+          <div class="p-2 rounded-circle" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent);"><i class="bi bi-clock text-gold"></i></div>
           <span dir="ltr">{{ \Carbon\Carbon::parse($group->start_time)->format('h:i A') }} - {{ \Carbon\Carbon::parse($group->end_time)->format('h:i A') }}</span>
         </div>
         @endif
         <div class="d-flex align-items-center gap-2">
-          <div class="p-2 rounded-circle" style="background: rgba(197, 168, 128, 0.1);"><i class="bi bi-people text-gold"></i></div>
+          <div class="p-2 rounded-circle" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent);"><i class="bi bi-people text-gold"></i></div>
           <span>{{ $roster->count() }} / {{ $group->max_capacity }} طالب</span>
         </div>
       </div>
@@ -87,7 +87,7 @@
                 <div class="accordion-body p-4 pt-2">
                   @foreach($stage->units as $unit)
                     <div class="mb-4">
-                      <h6 class="fw-bold fs-7 text-uppercase mb-3 px-3 py-2 rounded" style="background: rgba(197, 168, 128, 0.1); color: var(--text-primary); border-right: 3px solid var(--accent-color);">{{ $unit->name_ar ?? $unit->name_en }}</h6>
+                      <h6 class="fw-bold fs-7 text-uppercase mb-3 px-3 py-2 rounded" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--text-primary); border-right: 3px solid var(--accent-color);">{{ $unit->name_ar ?? $unit->name_en }}</h6>
                       <div class="row g-3 ps-3">
                       @foreach($unit->lessons as $lesson)
                         <div class="col-md-6">
@@ -109,7 +109,7 @@
                                 <span class="d-flex align-items-center gap-2 fs-7 text-muted opacity-75">
                                   <i class="bi bi-hourglass-split text-gold"></i>
                                   <span class="text-truncate">{{ $resource->title }}</span>
-                                  <span class="badge ms-auto" style="background: rgba(197,168,128,0.15); color: var(--accent-color);" data-en="Processing" data-ar="قيد المعالجة">قيد المعالجة</span>
+                                  <span class="badge ms-auto" style="background: color-mix(in srgb, var(--accent-color) 15%, transparent); color: var(--accent-color);" data-en="Processing" data-ar="قيد المعالجة">قيد المعالجة</span>
                                 </span>
                               @else
                                 <a href="{{ $resource->isExternalLink() ? $resource->url : route('teacher.library.resources.file', ['key' => $resource->getRouteKey()]) }}"
@@ -236,7 +236,7 @@
 
         <div class="d-flex flex-column gap-3" style="max-height: 300px; overflow-y: auto;">
           @forelse($notes as $note)
-            <div class="p-3 rounded-3 position-relative" style="background: rgba(197, 168, 128, 0.05); border-right: 3px solid var(--accent-color);">
+            <div class="p-3 rounded-3 position-relative" style="background: color-mix(in srgb, var(--accent-color) 5%, transparent); border-right: 3px solid var(--accent-color);">
               <div class="fw-bold fs-7 mb-1 text-primary">{{ $note->title }}</div>
               @if($note->content !== 'ملاحظة سريعة')
                 <div class="text-muted fs-8 mb-2">{{ $note->content }}</div>

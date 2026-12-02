@@ -15,7 +15,7 @@
     <h2 class="text-white fw-bold mb-2">{{ $grade->exam_name }}</h2>
     <p class="text-white opacity-75 mb-4">{{ $grade->group->name ?? '' }}</p>
 
-    <div class="d-inline-flex align-items-baseline gap-2 px-5 py-3 rounded-4" style="background: rgba(197,168,128,0.1);">
+    <div class="d-inline-flex align-items-baseline gap-2 px-5 py-3 rounded-4" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent);">
       <span class="fs-1 fw-bold {{ ($grade->score / max($grade->max_score, 1)) >= 0.5 ? 'text-success' : 'text-danger' }}">{{ $grade->score }}</span>
       <span class="text-white opacity-50 fs-4">/ {{ $grade->max_score }}</span>
     </div>

@@ -16,7 +16,7 @@
 
     <div class="glass-panel rounded-4 p-4 mb-4">
       <div class="d-flex align-items-center gap-3 mb-4 pb-3 border-bottom" style="border-color: var(--separator-color) !important;">
-        <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 56px; height: 56px; background: rgba(197,168,128,0.1); color: var(--accent-color);">
+        <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 56px; height: 56px; background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
           <i class="bi bi-mortarboard-fill fs-4"></i>
         </div>
         <div class="flex-grow-1">
@@ -60,7 +60,7 @@
 
 @push('styles')
 <style>
-.hover-glow:hover { box-shadow: 0 10px 25px rgba(197,168,128,0.12); border-color: var(--accent-color) !important; transform: translateY(-2px); }
+.hover-glow:hover { box-shadow: 0 10px 25px color-mix(in srgb, var(--accent-color) 12%, transparent); border-color: var(--accent-color) !important; transform: translateY(-2px); }
 .hover-glow { transition: all 0.25s ease; }
 </style>
 @endpush

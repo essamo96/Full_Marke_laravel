@@ -13,7 +13,7 @@
     <div class="p-4 pb-0">
       <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-4">
         <div class="d-flex align-items-center gap-3">
-          <div class="p-3 rounded-circle shadow-sm" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+          <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
             <i class="bi bi-wallet2 fs-4"></i>
           </div>
           <div>

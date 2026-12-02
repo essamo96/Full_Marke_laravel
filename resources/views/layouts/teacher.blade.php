@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="{{ asset_ver('site/css/hero-animation.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('teacher/css/dashboard.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('site/css/rtl.css') }}">
+  <link rel="stylesheet" href="{{ asset_ver('assets/css/portal.css') }}">
 
   <!-- Theme loading script -->
   <script src="{{ asset_ver('site/js/theme-manager.js') }}"></script>
@@ -52,7 +53,7 @@
 @include('layouts.partials.teacher-header')
 
     <!-- ════ MAIN CONTENT ════ -->
-    <main class="dashboard-main">
+    <main class="dashboard-main" id="main-content" tabindex="-1">
       <div class="container-fluid px-0">
 
 @yield('content')
@@ -73,11 +74,6 @@
       cycleBtn.addEventListener('click', () => {
         window.dispatchEvent(new Event('themeCycleRequest'));
       });
-    }
-
-    function toggleSidebar() {
-      document.getElementById('dashboardSidebar').classList.toggle('mobile-open');
-      document.getElementById('sidebarOverlay').classList.toggle('active');
     }
 
     document.addEventListener('languageChanged', (e) => {
@@ -127,11 +123,11 @@
             document.querySelectorAll('.teacher-notification-item').forEach(el => el.remove());
             const list = document.getElementById('teacherNotificationsList');
             if (list && !document.getElementById('teacherNoNotificationsMsg')) {
-              const p = document.createElement('p');
-              p.className = 'text-muted text-center py-6 mb-0';
-              p.id = 'teacherNoNotificationsMsg';
-              p.textContent = 'لا توجد إشعارات جديدة';
-              list.appendChild(p);
+              const empty = document.createElement('div');
+              empty.className = 'portal-notif-empty';
+              empty.id = 'teacherNoNotificationsMsg';
+              empty.innerHTML = '<i class="bi bi-bell-slash" aria-hidden="true"></i><p class="mb-0">لا توجد إشعارات جديدة</p>';
+              list.appendChild(empty);
             }
             const badge = document.getElementById('teacherNotificationsBadge');
             if (badge) {
@@ -144,6 +140,6 @@
     })();
   </script>
   @endauth
+  @stack('scripts')
 </body>
 </html>
-@stack('scripts')

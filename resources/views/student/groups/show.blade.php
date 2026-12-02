@@ -37,7 +37,7 @@
     text-decoration: none;
 }
 .resource-item:hover, .resource-item.active {
-    background: rgba(212, 175, 55, 0.1);
+    background: color-mix(in srgb, var(--accent-color) 10%, transparent);
     color: var(--accent-color);
 }
 .video-player-container {
@@ -82,7 +82,7 @@
     transition: border-color .25s ease;
 }
 .unit-card:has(.unit-toggle[aria-expanded="true"]) {
-    border-color: rgba(197, 168, 128, .45);
+    border-color: color-mix(in srgb, var(--accent-color) 45%, transparent);
 }
 .unit-toggle {
     display: flex;
@@ -96,7 +96,7 @@
     color: var(--text-primary);
     cursor: pointer;
 }
-.unit-toggle:hover { background: rgba(197, 168, 128, .06); }
+.unit-toggle:hover { background: color-mix(in srgb, var(--accent-color) 6%, transparent); }
 .unit-num {
     width: 34px; height: 34px;
     flex-shrink: 0;
@@ -104,7 +104,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    background: rgba(197, 168, 128, .14);
+    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
     color: var(--accent-color);
     font-weight: 800;
     font-size: .9rem;
@@ -139,7 +139,7 @@
     font-size: .68rem;
     padding: .15rem .55rem;
     border-radius: 50rem;
-    background: rgba(197, 168, 128, .12);
+    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
     color: var(--accent-color);
     flex-shrink: 0;
 }
@@ -358,7 +358,7 @@
     <div class="col-lg-8 col-xl-9 order-1 order-lg-2 mb-4 mb-lg-0">
         <div class="glass-panel rounded-4 h-100 p-4 p-md-5 d-flex flex-column align-items-center justify-content-center text-center glow-card" id="playerContainer">
             <div id="emptyState">
-                <div class="rounded-circle d-flex align-items-center justify-content-center mx-auto mb-4" style="width: 80px; height: 80px; background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+                <div class="rounded-circle d-flex align-items-center justify-content-center mx-auto mb-4" style="width: 80px; height: 80px; background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                     <i class="bi bi-play-btn-fill fs-1"></i>
                 </div>
                 <h3 class="fw-bold mb-2" style="color: var(--text-primary);" data-en="Select a lesson to start" data-ar="اختر درساً للبدء">اختر درساً للبدء</h3>
@@ -442,7 +442,7 @@
                     </div>
                 </div>
 
-                <div id="otherFileWrapper" class="d-none mb-4 text-center py-5 rounded-4" style="background: rgba(255,255,255,0.02); border: 1px dashed rgba(197,168,128,0.3);">
+                <div id="otherFileWrapper" class="d-none mb-4 text-center py-5 rounded-4" style="background: rgba(255,255,255,0.02); border: 1px dashed color-mix(in srgb, var(--accent-color) 30%, transparent);">
                     <i class="bi bi-file-earmark-text-fill fs-1 d-block mb-3 text-info"></i>
                     <h4 class="fw-bold mb-3 text-white" data-en="Document Ready" data-ar="الملف جاهز للعرض">الملف جاهز للعرض</h4>
                     <a id="otherFileLink" href="#" target="_blank" rel="noopener" class="btn btn-info px-5 py-3 text-white rounded-pill">
@@ -450,7 +450,7 @@
                     </a>
                 </div>
 
-                <div id="zoomWrapper" class="d-none mb-4 text-center py-5 rounded-4" style="background: rgba(255,255,255,0.02); border: 1px dashed rgba(197,168,128,0.3);">
+                <div id="zoomWrapper" class="d-none mb-4 text-center py-5 rounded-4" style="background: rgba(255,255,255,0.02); border: 1px dashed color-mix(in srgb, var(--accent-color) 30%, transparent);">
                     <i class="bi bi-camera-video-fill fs-1 d-block mb-3 text-primary"></i>
                     <h4 class="fw-bold mb-3 text-white" data-en="Live Session" data-ar="جلسة مباشرة">جلسة مباشرة</h4>
                     <a id="zoomLink" href="#" target="_blank" class="btn btn-primary px-5 py-3 rounded-pill">
@@ -532,7 +532,7 @@
                                 @if($isUpcoming)
                                     <span class="badge rounded-pill" style="background: rgba(16,185,129,.15); color: #10b981;" data-en="Upcoming" data-ar="قادم">قادم</span>
                                 @else
-                                    <span class="badge rounded-pill" style="background: rgba(197,168,128,.15); color: var(--accent-color);" data-en="Finished" data-ar="منتهي">منتهي</span>
+                                    <span class="badge rounded-pill" style="background: color-mix(in srgb, var(--accent-color) 15%, transparent); color: var(--accent-color);" data-en="Finished" data-ar="منتهي">منتهي</span>
                                 @endif
                             </div>
                             <div class="fs-7 mt-1" style="color: var(--text-secondary);">
@@ -561,7 +561,7 @@
                 <div class="text-xs fw-bold text-uppercase opacity-50 mb-2" style="color: var(--text-primary);" data-en="Your personal assessments" data-ar="تقييمات المدرس لك">تقييمات المدرس لك</div>
                 <div class="d-flex flex-column gap-2 mb-3">
                     @foreach($studentNotes as $note)
-                        <div class="rounded-3 p-3" style="background: rgba(197,168,128,.08); border-inline-start: 3px solid var(--accent-color);">
+                        <div class="rounded-3 p-3" style="background: color-mix(in srgb, var(--accent-color) 8%, transparent); border-inline-start: 3px solid var(--accent-color);">
                             <div class="fw-bold fs-7 mb-1" style="color: var(--accent-color);"><i class="bi bi-star-fill me-1"></i>{{ $note->title }}</div>
                             <div class="text-sm" style="color: var(--text-primary);">{{ $note->content }}</div>
                             <div class="fs-7 opacity-50 mt-1" style="color: var(--text-secondary);">{{ $note->created_at->diffForHumans() }}</div>

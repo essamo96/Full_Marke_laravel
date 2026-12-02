@@ -98,7 +98,7 @@
         font-weight: 700;
         font-size: 0.95rem;
         padding: 0.55rem 1.4rem;
-        box-shadow: 0 4px 14px rgba(212, 175, 55, 0.45);
+        box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-color) 45%, transparent);
         transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
     }
     .exam-start-btn:hover,
@@ -106,10 +106,10 @@
         color: #000 !important;
         filter: brightness(1.08);
         transform: translateY(-1px);
-        box-shadow: 0 6px 18px rgba(212, 175, 55, 0.6);
+        box-shadow: 0 6px 18px color-mix(in srgb, var(--accent-color) 60%, transparent);
     }
     .exam-start-btn:focus-visible {
-        outline: 3px solid rgba(212, 175, 55, 0.5);
+        outline: 3px solid color-mix(in srgb, var(--accent-color) 50%, transparent);
         outline-offset: 2px;
     }
     .exam-start-btn.is-locked {

@@ -42,4 +42,5 @@ oxford
 # /public/site/images/slider2.mp4
 # /public/site/images/aboutUs.mp4
 /public/site/images/aboutUs_mobile.mp4
-
+/.claude
+/.claude/*

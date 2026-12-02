@@ -24,7 +24,7 @@
 
 @push('styles')
 <style>
-.teacher-group-card-link:hover .teacher-group-card { border-color: var(--accent-color) !important; transform: translateY(-4px); box-shadow: 0 12px 30px rgba(197,168,128,0.12); }
+.teacher-group-card-link:hover .teacher-group-card { border-color: var(--accent-color) !important; transform: translateY(-4px); box-shadow: 0 12px 30px color-mix(in srgb, var(--accent-color) 12%, transparent); }
 .teacher-group-card { transition: all 0.3s ease; }
 </style>
 @endpush

@@ -11,7 +11,7 @@
         <img src="{{ asset('storage/'.$group->image) }}" class="w-100 h-100" style="object-fit: cover;" alt="{{ $group->name }}">
         <div class="position-absolute top-0 start-0 w-100 h-100" style="background: linear-gradient(to top, var(--bg-primary) 0%, transparent 60%);"></div>
       @else
-        <div class="w-100 h-100 d-flex align-items-center justify-content-center" style="background: linear-gradient(135deg, rgba(197,168,128,0.15), rgba(197,168,128,0.03));">
+        <div class="w-100 h-100 d-flex align-items-center justify-content-center" style="background: linear-gradient(135deg, color-mix(in srgb, var(--accent-color) 15%, transparent), color-mix(in srgb, var(--accent-color) 3%, transparent));">
           <i class="bi bi-people-fill" style="font-size: 2.5rem; color: var(--accent-color); opacity: 0.6;"></i>
         </div>
       @endif

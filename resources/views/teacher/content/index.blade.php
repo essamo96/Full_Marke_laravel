@@ -13,7 +13,7 @@
       <div class="col-md-6 col-xl-4">
         <a href="{{ route('teacher.content.manage', $subject) }}" class="text-decoration-none">
           <div class="glass-panel rounded-4 p-4 h-100 transition-all hover-glow" style="border: 1px solid var(--separator-color);">
-            <div class="p-3 rounded-circle shadow-sm mb-3 d-inline-flex" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+            <div class="p-3 rounded-circle shadow-sm mb-3 d-inline-flex" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
               <i class="bi bi-collection-play-fill fs-4"></i>
             </div>
             <h5 class="fw-bold mb-1" style="color: var(--text-primary);">{{ $subject->name }}</h5>

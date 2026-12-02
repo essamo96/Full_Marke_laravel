@@ -5,8 +5,8 @@
 @section('content')
 
         <!-- Teacher Profile Card -->
-        <section class="fade-in-up glass-panel rounded-4 p-4 p-md-5 mb-5 position-relative overflow-hidden d-flex flex-column flex-md-row align-items-center gap-5 border-1 border-white/10" style="background: linear-gradient(135deg, var(--bg-tertiary) 0%, rgba(197, 168, 128, 0.15) 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
-          <div class="position-absolute top-0 end-0 w-50 h-100 blur-[80px] floating-orb" style="background: rgba(197, 168, 128, 0.2);"></div>
+        <section class="fade-in-up glass-panel rounded-4 p-4 p-md-5 mb-5 position-relative overflow-hidden d-flex flex-column flex-md-row align-items-center gap-5 border-1 border-white/10" style="background: linear-gradient(135deg, var(--bg-tertiary) 0%, color-mix(in srgb, var(--accent-color) 15%, transparent) 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
+          <div class="position-absolute top-0 end-0 w-50 h-100 blur-[80px] floating-orb" style="background: color-mix(in srgb, var(--accent-color) 20%, transparent);"></div>
 
           <!-- Profile Image -->
           <div class="position-relative z-1 flex-shrink-0">
@@ -46,10 +46,10 @@
         <!-- Stats Grid -->
         <section class="row g-4 g-lg-5 mb-5 fade-in-up delay-1">
           <!-- Stat 1 -->
-          <div class="col-md-6 col-xl-3">
+          <div class="col-6 col-xl-3">
             <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
               <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+                <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                   <i class="bi bi-people fs-4"></i>
                 </div>
               </div>
@@ -58,10 +58,10 @@
             </div>
           </div>
           <!-- Stat 2 -->
-          <div class="col-md-6 col-xl-3">
+          <div class="col-6 col-xl-3">
             <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
               <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+                <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                   <i class="bi bi-camera-video fs-4"></i>
                 </div>
               </div>
@@ -70,7 +70,7 @@
             </div>
           </div>
           <!-- Stat 3 -->
-          <div class="col-md-6 col-xl-3">
+          <div class="col-6 col-xl-3">
             <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
               <div class="d-flex justify-content-between align-items-center mb-4">
                 <div class="p-3 rounded-circle shadow-sm" style="background: rgba(255, 71, 87, 0.1); color: #ff4757;">
@@ -82,13 +82,13 @@
             </div>
           </div>
           <!-- Stat 4 -->
-          <div class="col-md-6 col-xl-3">
+          <div class="col-6 col-xl-3">
             <div class="glass-panel rounded-4 p-4 p-xl-5 h-100 tilt-card glow-card transition-all hover-glow" style="border: 1px solid var(--separator-color);">
               <div class="d-flex justify-content-between align-items-center mb-4">
-                <div class="p-3 rounded-circle shadow-sm" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+                <div class="p-3 rounded-circle shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                   <i class="bi bi-star-fill fs-4"></i>
                 </div>
-                <span class="text-sm fw-bold px-3 py-2 rounded-pill" style="background: rgba(197,168,128,0.1); color: var(--accent-color);">/ 5.0</span>
+                <span class="text-sm fw-bold px-3 py-2 rounded-pill" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">/ 5.0</span>
               </div>
               <p class="mb-2 text-sm opacity-75 fw-medium" data-en="Average Rating" data-ar="متوسط التقييم">Average Rating</p>
               <h3 class="fw-bold mb-0 display-6" style="color: var(--text-primary);">{{ number_format($averageRating, 1) }}</h3>
@@ -113,9 +113,9 @@
             <div class="d-flex flex-column gap-4">
               @forelse($todaysSessions as $sessionGroup)
               <!-- Session Item -->
-              <div class="glass-panel rounded-4 p-4 p-md-5 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-4 transition-all hover-glow border-start border-4" style="border-left-color: var(--accent-color) !important;">
+              <div class="glass-panel rounded-4 p-4 p-md-5 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-4 transition-all hover-glow border-start border-4">
                 <div class="d-flex align-items-center gap-4">
-                  <div class="rounded-circle p-3 d-flex align-items-center justify-content-center shadow-sm" style="background: rgba(197, 168, 128, 0.1); width: 64px; height: 64px;">
+                  <div class="rounded-circle p-3 d-flex align-items-center justify-content-center shadow-sm" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); width: 64px; height: 64px;">
                     <i class="bi bi-camera-video fs-3" style="color: var(--accent-color);"></i>
                   </div>
                   <div>
@@ -143,7 +143,7 @@
 
             <div class="d-flex flex-column gap-4">
               <a href="{{ route('teacher.content.hub') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color); width: 56px; height: 56px;">
+                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
                   <i class="bi bi-journal-richtext fs-4"></i>
                 </div>
                 <div>
@@ -153,7 +153,7 @@
               </a>
 
               <a href="{{ route('teacher.exams.create') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color); width: 56px; height: 56px;">
+                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
                   <i class="bi bi-journal-plus fs-4"></i>
                 </div>
                 <div>
@@ -163,7 +163,7 @@
               </a>
 
               <a href="{{ route('teacher.grading.index') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color); width: 56px; height: 56px;">
+                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
                   <i class="bi bi-file-earmark-check fs-4"></i>
                 </div>
                 <div>
@@ -173,7 +173,7 @@
               </a>
 
               <a href="{{ route('teacher.exams.index') }}" class="btn glass-panel text-start p-4 w-100 d-flex align-items-center gap-4 glow-hover tilt-card rounded-4 border-1 text-decoration-none" style="border-color: var(--separator-color);">
-                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color); width: 56px; height: 56px;">
+                <div class="rounded-circle p-3 shadow-sm d-flex justify-content-center align-items-center" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color); width: 56px; height: 56px;">
                   <i class="bi bi-card-checklist fs-4"></i>
                 </div>
                 <div>
@@ -191,12 +191,12 @@
 <style>
 /* Enhanced Hover states for Pro Max Aesthetic */
 .hover-glow:hover {
-    box-shadow: 0 15px 35px rgba(197, 168, 128, 0.15) !important;
+    box-shadow: 0 15px 35px color-mix(in srgb, var(--accent-color) 15%, transparent) !important;
     border-color: var(--accent-color) !important;
     transform: translateY(-5px);
 }
 .btn.glass-panel:hover {
-    box-shadow: 0 10px 30px rgba(197, 168, 128, 0.1) !important;
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--accent-color) 10%, transparent) !important;
     border-color: var(--accent-color) !important;
 }
 </style>

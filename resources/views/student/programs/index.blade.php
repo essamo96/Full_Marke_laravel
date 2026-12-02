@@ -15,7 +15,7 @@
         <div class="col-lg-6">
           <div class="glass-panel rounded-4 p-4 h-100 d-flex flex-column">
             <div class="d-flex align-items-center gap-3 mb-3">
-              <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 48px; height: 48px; background: rgba(197,168,128,0.1); color: var(--accent-color);">
+              <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 48px; height: 48px; background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                 <i class="bi bi-mortarboard-fill fs-5"></i>
               </div>
               <div>

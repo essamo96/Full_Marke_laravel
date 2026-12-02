@@ -77,7 +77,7 @@
                     <div class="position-absolute top-0 start-0 w-100 h-100" style="background: linear-gradient(to bottom, rgba(14, 18, 22, 0.1) 0%, transparent 50%, var(--bg-primary) 100%); pointer-events: none;"></div>
                   </div>
                 @else
-                  <div class="position-absolute w-100 top-0 start-0 d-flex align-items-center justify-content-center" style="height: 180px; background: rgba(197, 168, 128, 0.05);">
+                  <div class="position-absolute w-100 top-0 start-0 d-flex align-items-center justify-content-center" style="height: 180px; background: color-mix(in srgb, var(--accent-color) 5%, transparent);">
                     <i class="bi bi-book fs-1" style="color: var(--accent-color); opacity: 0.3;"></i>
                     <div class="position-absolute bottom-0 start-0 w-100" style="height: 120px; background: linear-gradient(to top, var(--bg-primary) 10%, transparent 100%); backdrop-filter: blur(3px); -webkit-mask-image: linear-gradient(to top, black 30%, transparent 100%);"></div>
                     <div class="position-absolute top-0 start-0 w-100 h-100" style="background: linear-gradient(to bottom, transparent 0%, transparent 50%, var(--bg-primary) 100%); pointer-events: none;"></div>
@@ -223,7 +223,7 @@
 .group-card-link:hover .group-card {
     border-color: var(--accent-color) !important;
     transform: translateY(-8px);
-    box-shadow: 0 15px 35px rgba(197, 168, 128, 0.15) !important;
+    box-shadow: 0 15px 35px color-mix(in srgb, var(--accent-color) 15%, transparent) !important;
 }
 .group-card {
     transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);

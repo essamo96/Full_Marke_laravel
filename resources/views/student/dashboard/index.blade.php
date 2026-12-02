@@ -11,24 +11,23 @@
     border-radius: 50rem;
     padding: 0.75rem 1.5rem;
     font-weight: 600;
-    margin-right: 0.5rem;
+    margin-inline-end: 0.5rem;
     background: transparent;
     border: 1px solid transparent;
     transition: all 0.3s ease;
   }
   .custom-pills .nav-link:hover {
-    background: rgba(255,255,255,0.05);
+    background: var(--portal-hover);
   }
   .custom-pills .nav-link.active {
     background: var(--accent-gradient);
-    color: var(--bg-primary);
+    color: var(--accent-contrast);
     border-color: transparent;
-    box-shadow: 0 4px 15px rgba(212, 175, 55, 0.3);
+    box-shadow: 0 4px 15px color-mix(in srgb, var(--accent-color) 30%, transparent);
   }
-  #groupJoinCodeInput::placeholder {
-    color: var(--text-primary);
-    opacity: 0.45;
-  }
+  #groupJoinCodeInput { letter-spacing: 0.04em; font-weight: 600; }
+  #groupJoinCodeInput::placeholder { letter-spacing: 0; font-weight: 400; }
+  .custom-pills .nav-link { white-space: nowrap; }
 </style>
 @endpush
 
@@ -70,7 +69,7 @@
                 <section class="glass-panel bg-pattern-gold bg-pattern-animated rounded-4 p-5 mb-5 position-relative overflow-hidden d-flex flex-column flex-md-row align-items-center justify-content-between gap-5 border-1 border-white/10" style="box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
                   <div class="position-absolute top-0 end-0 w-50 h-100 bg-gold/10 blur-[80px] floating-orb"></div>
                   <div class="position-relative z-1 d-flex flex-column flex-md-row align-items-center gap-4 text-center text-md-start">
-                    <div class="flex-shrink-0 rounded-circle p-1" style="border: 2px solid var(--accent-color); box-shadow: 0 0 20px rgba(197,168,128,.25);">
+                    <div class="flex-shrink-0 rounded-circle p-1" style="border: 2px solid var(--accent-color); box-shadow: 0 0 20px color-mix(in srgb, var(--accent-color) 25%, transparent);">
                       <img src="{{ $student->photo_url ?? asset('assets/admin/media/avatars/blank.png') }}" alt="{{ $student->name }}"
                            class="rounded-circle" style="width: 84px; height: 84px; object-fit: cover;">
                     </div>
@@ -109,10 +108,10 @@
                 <!-- Stats Grid -->
                 <section class="row g-4 mb-4 fade-in-up delay-3">
                   <!-- Stat 1: Enrolled Subjects -->
-                  <div class="col-md-6">
+                  <div class="col-6">
                     <div class="glass-panel rounded-4 p-4 h-100 tilt-card glow-card">
                       <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div class="p-2 rounded" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+                        <div class="p-2 rounded" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                           <i class="bi bi-journal-check fs-4"></i>
                         </div>
                         @if($pendingCount > 0)
@@ -124,10 +123,10 @@
                     </div>
                   </div>
                   <!-- Stat 2: Programs -->
-                  <div class="col-md-6">
+                  <div class="col-6">
                     <div class="glass-panel rounded-4 p-4 h-100 tilt-card glow-card">
                       <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div class="p-2 rounded" style="background: rgba(197, 168, 128, 0.1); color: var(--accent-color);">
+                        <div class="p-2 rounded" style="background: color-mix(in srgb, var(--accent-color) 10%, transparent); color: var(--accent-color);">
                           <i class="bi bi-mortarboard-fill fs-4"></i>
                         </div>
                       </div>
@@ -146,8 +145,8 @@
                     </div>
                     <div class="col-md-6">
                       <form id="joinGroupForm" class="d-flex gap-2">
-                        <input type="text" id="groupJoinCodeInput" class="form-control form-control-solid border" placeholder="أدخل الكود هنا (مثال: G-12345)" required
-                               style="color: var(--text-primary); background: rgba(255,255,255,0.85); border-color: rgba(0,0,0,0.12) !important; caret-color: var(--text-primary);">
+                        <input type="text" id="groupJoinCodeInput" class="form-control" placeholder="أدخل الكود هنا (مثال: G-12345)" required
+                               autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Group code">
                         <button type="submit" class="btn btn-luxury px-4 flex-shrink-0" id="joinGroupBtn">
                           <span class="indicator-label" data-en="Join" data-ar="انضمام">انضمام</span>
                           <span class="indicator-progress d-none"><i class="fas fa-circle-notch fa-spin"></i></span>

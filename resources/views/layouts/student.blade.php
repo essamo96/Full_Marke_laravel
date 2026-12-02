@@ -41,6 +41,7 @@
   <link rel="stylesheet" href="{{ asset_ver('student/css/dashboard.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('assets/css/student-saved.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('site/css/rtl.css') }}">
+  <link rel="stylesheet" href="{{ asset_ver('assets/css/portal.css') }}">
 
   <!-- Theme loading script -->
   <script src="{{ asset_ver('site/js/theme-manager.js') }}"></script>
@@ -54,7 +55,7 @@
 @include('layouts.partials.student-header')
 
     <!-- ════ MAIN CONTENT ════ -->
-    <main class="dashboard-main">
+    <main class="dashboard-main" id="main-content" tabindex="-1">
       <div class="container-fluid px-0">
 
 @yield('content')
@@ -70,8 +71,8 @@
   @endauth
 
   <!-- Chat Widget (Floating) -->
-  <button class="btn btn-luxury rounded-circle position-fixed bottom-0 end-0 m-4 d-flex align-items-center justify-content-center shadow-lg" style="width: 60px; height: 60px; z-index: 1000;">
-    <i class="bi bi-chat-dots-fill fs-4"></i>
+  <button type="button" class="btn btn-luxury portal-fab" aria-label="Chat" title="تواصل معنا">
+    <i class="bi bi-chat-dots-fill" aria-hidden="true"></i>
   </button>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
@@ -90,12 +91,6 @@
       cycleBtn.addEventListener('click', () => {
         window.dispatchEvent(new Event('themeCycleRequest'));
       });
-    }
-
-    // Sidebar Mobile Toggle
-    function toggleSidebar() {
-      document.getElementById('dashboardSidebar').classList.toggle('mobile-open');
-      document.getElementById('sidebarOverlay').classList.toggle('active');
     }
 
     // Border RTL fix script
@@ -147,11 +142,11 @@
             document.querySelectorAll('.student-notification-item').forEach(el => el.remove());
             const list = document.getElementById('studentNotificationsList');
             if (list && !document.getElementById('studentNoNotificationsMsg')) {
-              const p = document.createElement('p');
-              p.className = 'text-muted text-center py-6 mb-0';
-              p.id = 'studentNoNotificationsMsg';
-              p.textContent = 'لا توجد إشعارات جديدة';
-              list.appendChild(p);
+              const empty = document.createElement('div');
+              empty.className = 'portal-notif-empty';
+              empty.id = 'studentNoNotificationsMsg';
+              empty.innerHTML = '<i class="bi bi-bell-slash" aria-hidden="true"></i><p class="mb-0">لا توجد إشعارات جديدة</p>';
+              list.appendChild(empty);
             }
             const badge = document.getElementById('studentNotificationsBadge');
             if (badge) {
@@ -209,24 +204,16 @@
         if (list) {
           const item = document.createElement('a');
           item.href = url;
-          item.className = 'd-block text-decoration-none p-3 rounded-3 mb-2 student-notification-item';
-          item.dataset.id = data.id || ''; // Wait, data.id might not be available, but just in case
-          item.style.color = 'var(--text-primary)';
+          item.className = 'portal-notif-item student-notification-item';
+          item.dataset.id = data.id || '';
           item.innerHTML = `
-            <div class="d-flex gap-3 align-items-start">
-              <div class="flex-shrink-0 mt-1">
-                <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; background: rgba(197, 168, 128, 0.15);">
-                  <i class="bi bi-info-circle-fill" style="color: var(--accent-color); font-size: 1.1rem;"></i>
-                </div>
-              </div>
-              <div>
-                <div class="fs-7 fw-medium mb-1" style="line-height: 1.4;">${message}</div>
-                <div class="d-flex align-items-center gap-1 opacity-75" style="font-size: 0.75rem;">
-                  <i class="bi bi-clock"></i> الآن
-                </div>
-              </div>
-            </div>
+            <span class="portal-notif-icon"><i class="bi bi-info-circle-fill" aria-hidden="true"></i></span>
+            <span class="portal-notif-body">
+              <span class="portal-notif-text"></span>
+              <span class="portal-notif-time"><i class="bi bi-clock" aria-hidden="true"></i> الآن</span>
+            </span>
           `;
+          item.querySelector('.portal-notif-text').textContent = message;
           list.insertAdjacentElement('afterbegin', item);
         }
 
