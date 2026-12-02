@@ -126,14 +126,16 @@
               const empty = document.createElement('div');
               empty.className = 'portal-notif-empty';
               empty.id = 'teacherNoNotificationsMsg';
-              empty.innerHTML = '<i class="bi bi-bell-slash" aria-hidden="true"></i><p class="mb-0">لا توجد إشعارات جديدة</p>';
+              empty.innerHTML = '<i class="fa-solid fa-bell-slash" aria-hidden="true"></i><strong>لا توجد إشعارات جديدة</strong><p class="mb-0">ستظهر التنبيهات الجديدة هنا</p>';
               list.appendChild(empty);
             }
-            const badge = document.getElementById('teacherNotificationsBadge');
-            if (badge) {
-              badge.classList.add('d-none');
-              badge.textContent = '0';
-            }
+            ['teacherNotificationsBadge', 'teacherNotifCount'].forEach(function (id) {
+              const el = document.getElementById(id);
+              if (el) {
+                el.classList.add('d-none');
+                el.textContent = '0';
+              }
+            });
           });
         });
       }

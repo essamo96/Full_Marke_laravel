@@ -31,7 +31,7 @@
           </span>
         </a>
         <button type="button" class="sidebar-close" data-sidebar-close aria-label="Close menu" title="إغلاق القائمة">
-          <i class="bi bi-x-lg" aria-hidden="true"></i>
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
 
@@ -45,11 +45,11 @@
             <span class="sidebar-profile-name">
               <span>{{ $sidebarStudent?->name ?? '' }}</span>
               @if($sidebarStudent?->status)
-                <i class="bi bi-patch-check-fill" title="حساب مفعل" aria-label="حساب مفعل"></i>
+                <i class="fa-solid fa-circle-check" title="حساب مفعل" aria-label="حساب مفعل"></i>
               @endif
             </span>
             <span class="sidebar-profile-role">
-              <i class="bi bi-mortarboard" aria-hidden="true"></i>
+              <i class="fa-solid fa-user-graduate" aria-hidden="true"></i>
               <span data-en="Student" data-ar="طالب">Student</span>
             </span>
           </span>
@@ -58,13 +58,13 @@
 
       <nav class="sidebar-nav" aria-label="Main">
         <!-- Dashboard -->
-        <a href="{{ route('student.dashboard') }}" class="sidebar-nav-item {{ request()->routeIs('student.dashboard') ? 'active' : '' }}" @if(request()->routeIs('student.dashboard')) aria-current="page" @endif>
-          <i class="bi bi-grid-1x2 sidebar-nav-item-icon" aria-hidden="true"></i>
+        <a href="{{ route('student.dashboard') }}" class="sidebar-nav-item hue-blue {{ request()->routeIs('student.dashboard') ? 'active' : '' }}" @if(request()->routeIs('student.dashboard')) aria-current="page" @endif>
+          <i class="fa-solid fa-house-chimney sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Overview" data-ar="الرئيسية">Overview</span>
         </a>
 
-        <button type="button" class="sidebar-nav-item" data-open-saved-lectures>
-          <i class="bi bi-collection-play sidebar-nav-item-icon" aria-hidden="true"></i>
+        <button type="button" class="sidebar-nav-item hue-amber" data-open-saved-lectures>
+          <i class="fa-solid fa-bookmark sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Saved lectures" data-ar="محاضراتي المحفوظة">Saved lectures</span>
           <span class="saved-lectures-count" data-saved-count>0</span>
         </button>
@@ -72,12 +72,12 @@
         <span class="sidebar-section-label" data-en="Learning" data-ar="التعلّم">Learning</span>
 
         <!-- Academy -->
-        <button type="button" class="sidebar-nav-item accordion-trigger" aria-expanded="{{ $openAcademy ? 'true' : 'false' }}" aria-controls="menuAcademy">
-          <i class="bi bi-mortarboard sidebar-nav-item-icon" aria-hidden="true"></i>
+        <button type="button" class="sidebar-nav-item accordion-trigger hue-violet" aria-expanded="{{ $openAcademy ? 'true' : 'false' }}" aria-controls="menuAcademy">
+          <i class="fa-solid fa-graduation-cap sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Academy" data-ar="الأكاديمية">Academy</span>
-          <i class="bi bi-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
+          <i class="fa-solid fa-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
         </button>
-        <div class="sidebar-submenu-wrapper {{ $openAcademy ? 'expanded' : '' }}" id="menuAcademy">
+        <div class="sidebar-submenu-wrapper hue-violet {{ $openAcademy ? 'expanded' : '' }}" id="menuAcademy">
         <ul class="sidebar-submenu">
           <li><a href="{{ route('student.programs') }}" class="sidebar-submenu-item {{ request()->routeIs('student.programs') ? 'active' : '' }}" data-en="Programs" data-ar="البرامج الدراسية">Programs</a></li>
           <li><a href="{{ route('student.groups') }}" class="sidebar-submenu-item {{ request()->routeIs('student.groups') || request()->routeIs('student.groups.*') ? 'active' : '' }}" data-en="Study Groups & Sessions" data-ar="المجموعات والجلسات الدراسية">Study Groups &amp; Sessions</a></li>
@@ -87,12 +87,12 @@
         </div>
 
         <!-- Exams -->
-        <button type="button" class="sidebar-nav-item accordion-trigger" aria-expanded="{{ $openExams ? 'true' : 'false' }}" aria-controls="menuExams">
-          <i class="bi bi-journal-check sidebar-nav-item-icon" aria-hidden="true"></i>
+        <button type="button" class="sidebar-nav-item accordion-trigger hue-orange" aria-expanded="{{ $openExams ? 'true' : 'false' }}" aria-controls="menuExams">
+          <i class="fa-solid fa-file-pen sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Exams & Assessments" data-ar="الامتحانات والتقييمات">Exams &amp; Assessments</span>
-          <i class="bi bi-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
+          <i class="fa-solid fa-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
         </button>
-        <div class="sidebar-submenu-wrapper {{ $openExams ? 'expanded' : '' }}" id="menuExams">
+        <div class="sidebar-submenu-wrapper hue-orange {{ $openExams ? 'expanded' : '' }}" id="menuExams">
         <ul class="sidebar-submenu">
           <li><a href="{{ route('student.exams.index') }}" class="sidebar-submenu-item {{ request()->routeIs('student.exams.*') ? 'active' : '' }}" data-en="Exams" data-ar="الامتحانات">Exams</a></li>
           <li><a href="{{ route('student.results.index') }}" class="sidebar-submenu-item {{ request()->routeIs('student.results.*') ? 'active' : '' }}" data-en="Results" data-ar="النتائج">Results</a></li>
@@ -102,20 +102,20 @@
         </div>
 
         <!-- Attendance (single destination → direct link, no one-item accordion) -->
-        <a href="{{ route('student.attendance.index') }}" class="sidebar-nav-item {{ request()->routeIs('student.attendance.*') ? 'active' : '' }}" @if(request()->routeIs('student.attendance.*')) aria-current="page" @endif>
-          <i class="bi bi-calendar-check sidebar-nav-item-icon" aria-hidden="true"></i>
+        <a href="{{ route('student.attendance.index') }}" class="sidebar-nav-item hue-emerald {{ request()->routeIs('student.attendance.*') ? 'active' : '' }}" @if(request()->routeIs('student.attendance.*')) aria-current="page" @endif>
+          <i class="fa-solid fa-calendar-check sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Attendance" data-ar="الحضور والغياب">Attendance</span>
         </a>
 
         <span class="sidebar-section-label" data-en="Account & Payments" data-ar="الحساب والمدفوعات">Account &amp; Payments</span>
 
         <!-- Financials -->
-        <button type="button" class="sidebar-nav-item accordion-trigger" aria-expanded="{{ $openFinance ? 'true' : 'false' }}" aria-controls="menuFinance">
-          <i class="bi bi-wallet2 sidebar-nav-item-icon" aria-hidden="true"></i>
+        <button type="button" class="sidebar-nav-item accordion-trigger hue-teal" aria-expanded="{{ $openFinance ? 'true' : 'false' }}" aria-controls="menuFinance">
+          <i class="fa-solid fa-wallet sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Financials" data-ar="المالية">Financials</span>
-          <i class="bi bi-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
+          <i class="fa-solid fa-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
         </button>
-        <div class="sidebar-submenu-wrapper {{ $openFinance ? 'expanded' : '' }}" id="menuFinance">
+        <div class="sidebar-submenu-wrapper hue-teal {{ $openFinance ? 'expanded' : '' }}" id="menuFinance">
         <ul class="sidebar-submenu">
           <li><a href="{{ route('student.registrations') }}" class="sidebar-submenu-item {{ request()->routeIs('student.registrations') || request()->routeIs('student.registrations.*') ? 'active' : '' }}" data-en="My Registrations" data-ar="طلباتي">My Registrations</a></li>
           <li><a href="{{ route('student.checkout') }}" class="sidebar-submenu-item {{ request()->routeIs('student.checkout') ? 'active' : '' }}" data-en="Checkout" data-ar="الدفع">Checkout</a></li>
@@ -123,18 +123,18 @@
         </div>
 
         <!-- Cart -->
-        <a href="{{ route('student.cart') }}" class="sidebar-nav-item {{ request()->routeIs('student.cart') ? 'active' : '' }}" @if(request()->routeIs('student.cart')) aria-current="page" @endif>
-          <i class="bi bi-cart3 sidebar-nav-item-icon" aria-hidden="true"></i>
+        <a href="{{ route('student.cart') }}" class="sidebar-nav-item hue-pink {{ request()->routeIs('student.cart') ? 'active' : '' }}" @if(request()->routeIs('student.cart')) aria-current="page" @endif>
+          <i class="fa-solid fa-cart-shopping sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="My Cart" data-ar="سلة التسجيل">My Cart</span>
         </a>
 
         <!-- Communication -->
-        <button type="button" class="sidebar-nav-item accordion-trigger" aria-expanded="{{ $openComm ? 'true' : 'false' }}" aria-controls="menuComm">
-          <i class="bi bi-chat-left-dots sidebar-nav-item-icon" aria-hidden="true"></i>
+        <button type="button" class="sidebar-nav-item accordion-trigger hue-indigo" aria-expanded="{{ $openComm ? 'true' : 'false' }}" aria-controls="menuComm">
+          <i class="fa-solid fa-comments sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Communication" data-ar="التواصل">Communication</span>
-          <i class="bi bi-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
+          <i class="fa-solid fa-chevron-down sidebar-nav-item-chevron" aria-hidden="true"></i>
         </button>
-        <div class="sidebar-submenu-wrapper {{ $openComm ? 'expanded' : '' }}" id="menuComm">
+        <div class="sidebar-submenu-wrapper hue-indigo {{ $openComm ? 'expanded' : '' }}" id="menuComm">
         <ul class="sidebar-submenu">
           <li><span class="sidebar-submenu-item sidebar-item-disabled" data-en="Messages" data-ar="الرسائل">Messages</span> <span class="sidebar-soon-badge" data-en="Soon" data-ar="قريباً">Soon</span></li>
           <li><span class="sidebar-submenu-item sidebar-item-disabled" data-en="Announcements" data-ar="الإعلانات">Announcements</span> <span class="sidebar-soon-badge" data-en="Soon" data-ar="قريباً">Soon</span></li>
@@ -143,8 +143,8 @@
         </div>
 
         <!-- Profile -->
-        <a href="{{ route('student.profile') }}" class="sidebar-nav-item {{ request()->routeIs('student.profile', 'student.profile.*') ? 'active' : '' }}" @if(request()->routeIs('student.profile', 'student.profile.*')) aria-current="page" @endif>
-          <i class="bi bi-person-gear sidebar-nav-item-icon" aria-hidden="true"></i>
+        <a href="{{ route('student.profile') }}" class="sidebar-nav-item hue-cyan {{ request()->routeIs('student.profile', 'student.profile.*') ? 'active' : '' }}" @if(request()->routeIs('student.profile', 'student.profile.*')) aria-current="page" @endif>
+          <i class="fa-solid fa-user-shield sidebar-nav-item-icon" aria-hidden="true"></i>
           <span class="sidebar-nav-item-text" data-en="Profile & Security" data-ar="الملف الشخصي والأمان">Profile &amp; Security</span>
         </a>
       </nav>
@@ -153,18 +153,18 @@
         <!-- Phones: language & theme live here because the header hides them -->
         <div class="sidebar-prefs">
           <button type="button" class="sidebar-pref-btn" onclick="toggleLanguage()">
-            <i class="bi bi-globe2" aria-hidden="true"></i>
+            <i class="fa-solid fa-globe" aria-hidden="true"></i>
             <span data-en="العربية" data-ar="English">العربية</span>
           </button>
           <button type="button" class="sidebar-pref-btn" data-theme-cycle>
-            <i class="bi bi-palette2" aria-hidden="true"></i>
+            <i class="fa-solid fa-palette" aria-hidden="true"></i>
             <span data-en="Theme" data-ar="المظهر">Theme</span>
           </button>
         </div>
         <form action="{{ route('student.logout') }}" method="POST">
           @csrf
-          <button type="submit" class="sidebar-nav-item sidebar-logout">
-            <i class="bi bi-box-arrow-left sidebar-nav-item-icon" aria-hidden="true"></i>
+          <button type="submit" class="sidebar-nav-item sidebar-logout hue-red">
+            <i class="fa-solid fa-right-from-bracket sidebar-nav-item-icon" aria-hidden="true"></i>
             <span class="sidebar-nav-item-text" data-en="Logout" data-ar="تسجيل الخروج">Logout</span>
           </button>
         </form>

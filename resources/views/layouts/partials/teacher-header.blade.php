@@ -52,28 +52,30 @@
 
         <!-- Notifications -->
         <div class="dropdown">
-          <button class="btn btn-glass icon-btn position-relative" type="button" id="teacherNotificationsBell" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="الإشعارات" aria-label="الإشعارات">
-            <i class="bi bi-bell" aria-hidden="true"></i>
+          <button class="btn btn-glass icon-btn position-relative portal-bell" type="button" id="teacherNotificationsBell" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="الإشعارات" aria-label="الإشعارات">
+            <i class="fa-solid fa-bell portal-bell-glyph" aria-hidden="true"></i>
             <span id="teacherNotificationsBadge" class="position-absolute badge rounded-pill bg-danger {{ $headerUnreadCount > 0 ? '' : 'd-none' }}" style="top: -2px; inset-inline-end: -2px; font-size: 0.65rem;">{{ $headerUnreadCount }}</span>
           </button>
           <div class="dropdown-menu dropdown-menu-end p-0 notification-dropdown" aria-labelledby="teacherNotificationsBell">
             <div class="portal-notif-head">
-              <span class="portal-notif-title"><i class="bi bi-bell-fill" aria-hidden="true"></i> الإشعارات</span>
-              <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="teacherMarkAllReadBtn">تعليم الكل كمقروء</button>
+              <span class="portal-notif-title">
+                <i class="fa-solid fa-bell" aria-hidden="true"></i>
+                <span data-en="Notifications" data-ar="الإشعارات">الإشعارات</span>
+                <span class="portal-notif-count {{ $headerUnreadCount > 0 ? '' : 'd-none' }}" id="teacherNotifCount">{{ $headerUnreadCount }}</span>
+              </span>
+              <button type="button" class="portal-notif-markall" id="teacherMarkAllReadBtn">
+                <i class="fa-solid fa-check-double" aria-hidden="true"></i>
+                <span data-en="Mark all read" data-ar="تعليم الكل كمقروء">تعليم الكل كمقروء</span>
+              </button>
             </div>
             <div id="teacherNotificationsList" class="portal-notif-list">
               @forelse($headerUnreadNotifications as $notification)
-                <a href="{{ $notification->data['url'] ?? '#' }}" class="portal-notif-item teacher-notification-item" data-id="{{ $notification->id }}">
-                  <span class="portal-notif-icon"><i class="bi bi-info-circle-fill" aria-hidden="true"></i></span>
-                  <span class="portal-notif-body">
-                    <span class="portal-notif-text">{{ $notification->data['message'] ?? '' }}</span>
-                    <span class="portal-notif-time"><i class="bi bi-clock" aria-hidden="true"></i> {{ $notification->created_at->diffForHumans() }}</span>
-                  </span>
-                </a>
+                @include('layouts.partials.portal-notif-item', ['href' => $notification->data['url'] ?? '#', 'itemClass' => 'teacher-notification-item'])
               @empty
                 <div class="portal-notif-empty" id="teacherNoNotificationsMsg">
-                  <i class="bi bi-bell-slash" aria-hidden="true"></i>
-                  <p class="mb-0">لا توجد إشعارات جديدة</p>
+                  <i class="fa-solid fa-bell-slash" aria-hidden="true"></i>
+                  <strong data-en="You're all caught up" data-ar="لا توجد إشعارات جديدة">لا توجد إشعارات جديدة</strong>
+                  <p class="mb-0" data-en="New alerts will appear here" data-ar="ستظهر التنبيهات الجديدة هنا">ستظهر التنبيهات الجديدة هنا</p>
                 </div>
               @endforelse
             </div>

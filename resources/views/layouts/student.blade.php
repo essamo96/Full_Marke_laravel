@@ -145,14 +145,16 @@
               const empty = document.createElement('div');
               empty.className = 'portal-notif-empty';
               empty.id = 'studentNoNotificationsMsg';
-              empty.innerHTML = '<i class="bi bi-bell-slash" aria-hidden="true"></i><p class="mb-0">لا توجد إشعارات جديدة</p>';
+              empty.innerHTML = '<i class="fa-solid fa-bell-slash" aria-hidden="true"></i><strong>لا توجد إشعارات جديدة</strong><p class="mb-0">ستظهر التنبيهات الجديدة هنا</p>';
               list.appendChild(empty);
             }
-            const badge = document.getElementById('studentNotificationsBadge');
-            if (badge) {
-              badge.classList.add('d-none');
-              badge.textContent = '0';
-            }
+            ['studentNotificationsBadge', 'studentNotifCount'].forEach(function (id) {
+              const el = document.getElementById(id);
+              if (el) {
+                el.classList.add('d-none');
+                el.textContent = '0';
+              }
+            });
           });
         });
       }
@@ -185,17 +187,29 @@
       const pusher = new Pusher(appKey, pusherOptions);
       const channel = pusher.subscribe('student-notifications.{{ auth("student")->id() }}');
 
-      function handleIncoming(data) {
+      // Icon + hue per event, matching layouts/partials/portal-notif-item
+      const NOTIF_KINDS = {
+        StudentFeeDuesEvent: ['fa-file-invoice-dollar', 'hue-amber'],
+        StudentPaymentConfirmedEvent: ['fa-circle-check', 'hue-emerald'],
+        NewExamPublishedEvent: ['fa-file-pen', 'hue-orange'],
+        NewGroupNoteEvent: ['fa-note-sticky', 'hue-violet'],
+        ExamStartingNowEvent: ['fa-stopwatch', 'hue-red']
+      };
+
+      function handleIncoming(data, eventName) {
         const message = typeof data.message === 'object' ? data.message.message : data.message;
         const url = data.url || '#';
+        const kind = NOTIF_KINDS[eventName] || ['fa-bell', 'hue-blue'];
 
-        // Badge
-        const badge = document.getElementById('studentNotificationsBadge');
-        if (badge) {
-          const current = parseInt(badge.textContent || '0', 10) || 0;
-          badge.textContent = current + 1;
-          badge.classList.remove('d-none');
-        }
+        // Bell badge + panel counter
+        ['studentNotificationsBadge', 'studentNotifCount'].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (el) {
+            const current = parseInt(el.textContent || '0', 10) || 0;
+            el.textContent = current + 1;
+            el.classList.remove('d-none');
+          }
+        });
 
         // Dropdown list
         const list = document.getElementById('studentNotificationsList');
@@ -204,20 +218,21 @@
         if (list) {
           const item = document.createElement('a');
           item.href = url;
-          item.className = 'portal-notif-item student-notification-item';
+          item.className = 'portal-notif-item student-notification-item ' + kind[1];
           item.dataset.id = data.id || '';
           item.innerHTML = `
-            <span class="portal-notif-icon"><i class="bi bi-info-circle-fill" aria-hidden="true"></i></span>
+            <span class="portal-notif-icon"><i class="fa-solid ${kind[0]}" aria-hidden="true"></i></span>
             <span class="portal-notif-body">
               <span class="portal-notif-text"></span>
-              <span class="portal-notif-time"><i class="bi bi-clock" aria-hidden="true"></i> الآن</span>
+              <span class="portal-notif-time"><i class="fa-regular fa-clock" aria-hidden="true"></i> الآن</span>
             </span>
           `;
           item.querySelector('.portal-notif-text').textContent = message;
+          item.querySelector('.portal-notif-text').title = message;
           list.insertAdjacentElement('afterbegin', item);
         }
 
-        showStudentToast(message);
+        showStudentToast(message, kind);
 
         // Play Notification Sound
         var audio = new Audio('{{ asset("assets/sounds/notification.mp3") }}');
@@ -229,9 +244,9 @@
         }
       }
 
-      function handleNewExam(data) {
+      function handleNewExam(data, eventName) {
           // First, do the regular processing (add to dropdown list, badge, sound)
-          handleIncoming(data);
+          handleIncoming(data, eventName);
           
           const message = typeof data.message === 'object' ? data.message.message : data.message;
           const url = data.url || '#';
@@ -255,11 +270,11 @@
           }
       }
 
-      channel.bind('StudentFeeDuesEvent', handleIncoming);
-      channel.bind('StudentPaymentConfirmedEvent', handleIncoming);
-      channel.bind('NewExamPublishedEvent', handleNewExam);
-      channel.bind('NewGroupNoteEvent', handleIncoming);
-      channel.bind('ExamStartingNowEvent', handleNewExam);
+      channel.bind('StudentFeeDuesEvent', function (d) { handleIncoming(d, 'StudentFeeDuesEvent'); });
+      channel.bind('StudentPaymentConfirmedEvent', function (d) { handleIncoming(d, 'StudentPaymentConfirmedEvent'); });
+      channel.bind('NewExamPublishedEvent', function (d) { handleNewExam(d, 'NewExamPublishedEvent'); });
+      channel.bind('NewGroupNoteEvent', function (d) { handleIncoming(d, 'NewGroupNoteEvent'); });
+      channel.bind('ExamStartingNowEvent', function (d) { handleNewExam(d, 'ExamStartingNowEvent'); });
 
       // Admin cleared this student's locked device — sign this open tab out
       // immediately instead of waiting for its next request. logout is a
@@ -293,24 +308,21 @@
       });
     })();
 
-    function showStudentToast(message) {
+    function showStudentToast(message, kind) {
+      kind = kind || ['fa-bell', 'hue-blue'];
       const toast = document.createElement('div');
-      toast.className = 'position-fixed shadow-lg';
-      toast.style.cssText = 'top: 20px; inset-inline-end: 20px; z-index: 2000; max-width: 320px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--separator-color); border-radius: 12px; padding: 14px 16px; opacity: 0; transform: translateY(-10px); transition: all .3s ease;';
+      toast.className = 'portal-toast ' + kind[1];
+      toast.setAttribute('role', 'status');
       toast.innerHTML = `
-        <div class="d-flex align-items-start gap-2">
-          <i class="bi bi-bell-fill" style="color: var(--gold, #c5a880);"></i>
-          <div class="fs-7">${message}</div>
-        </div>
+        <span class="portal-notif-icon"><i class="fa-solid ${kind[0]}" aria-hidden="true"></i></span>
+        <div class="portal-toast__text"></div>
       `;
+      // textContent: the message carries user-entered data (exam titles, notes)
+      toast.querySelector('.portal-toast__text').textContent = message;
       document.body.appendChild(toast);
-      requestAnimationFrame(() => {
-        toast.style.opacity = '1';
-        toast.style.transform = 'translateY(0)';
-      });
+      requestAnimationFrame(() => toast.classList.add('is-in'));
       setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(-10px)';
+        toast.classList.remove('is-in');
         setTimeout(() => toast.remove(), 300);
       }, 6000);
     }
