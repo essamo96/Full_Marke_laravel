@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\VerificationCodeMail;
 use App\Models\EmailVerification;
+use App\Support\OtpDigits;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -38,6 +39,8 @@ class OtpService
 
     public function verify(string $email, string $userType, string $code): bool
     {
+        $code = OtpDigits::normalize($code);
+
         $verification = EmailVerification::where('email', $email)
             ->where('user_type', $userType)
             ->where('code', $code)

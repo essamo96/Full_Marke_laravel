@@ -26,7 +26,7 @@ class SendVerificationCodeAction
 
         // 3. Dispatch the email job (queued)
         try {
-            Mail::to($student->email)->send(new StudentVerificationMail($code));
+            Mail::to($student->email)->send(new StudentVerificationMail($code, $minutes));
         } catch (\Throwable $e) {
             Log::error('Student Verification OTP mail send failed', [
                 'student_id' => $student->id, 

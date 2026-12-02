@@ -182,12 +182,12 @@
             <input type="hidden" id="verifyEmailInput" name="email">
             
             <div class="d-flex justify-content-center gap-2 mb-4" dir="ltr">
-              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" style="width: 45px; height: 50px;" required>
-              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" style="width: 45px; height: 50px;" required>
-              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" style="width: 45px; height: 50px;" required>
-              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" style="width: 45px; height: 50px;" required>
-              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" style="width: 45px; height: 50px;" required>
-              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" style="width: 45px; height: 50px;" required>
+              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" style="width: 45px; height: 50px;" required aria-label="رقم 1">
+              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" inputmode="numeric" autocomplete="off" pattern="[0-9]*" style="width: 45px; height: 50px;" required aria-label="رقم 2">
+              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" inputmode="numeric" autocomplete="off" pattern="[0-9]*" style="width: 45px; height: 50px;" required aria-label="رقم 3">
+              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" inputmode="numeric" autocomplete="off" pattern="[0-9]*" style="width: 45px; height: 50px;" required aria-label="رقم 4">
+              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" inputmode="numeric" autocomplete="off" pattern="[0-9]*" style="width: 45px; height: 50px;" required aria-label="رقم 5">
+              <input type="text" class="form-control otp-input text-center fs-4 fw-bold p-0 rounded" maxlength="1" inputmode="numeric" autocomplete="off" pattern="[0-9]*" style="width: 45px; height: 50px;" required aria-label="رقم 6">
             </div>
 
             <button type="submit" class="btn btn-luxury w-100 py-3 rounded-lg fw-bold mb-3" id="verifyBtn">
@@ -209,6 +209,7 @@
 
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="{{ asset_ver('assets/js/student-otp.js') }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const regForm = document.getElementById('registrationForm');
@@ -267,34 +268,7 @@ document.addEventListener('DOMContentLoaded', function() {
         console.error('Could not initialize the OTP modal:', err);
     }
 
-    // Auto-focus OTP inputs logic
-    otpInputs.forEach((input, index) => {
-        input.addEventListener('keyup', function(e) {
-            if (e.key >= 0 && e.key <= 9) {
-                this.value = e.key;
-                if (index < otpInputs.length - 1) otpInputs[index + 1].focus();
-            } else if (e.key === 'Backspace') {
-                this.value = '';
-                if (index > 0) otpInputs[index - 1].focus();
-            } else {
-                this.value = ''; // ignore non-numeric
-            }
-        });
-        
-        // Handle paste event
-        input.addEventListener('paste', function(e) {
-            e.preventDefault();
-            const pastedData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-            if(pastedData.length > 0) {
-                pastedData.split('').forEach((char, i) => {
-                    if (otpInputs[i]) {
-                        otpInputs[i].value = char;
-                        if (i < 5) otpInputs[i+1].focus();
-                    }
-                });
-            }
-        });
-    });
+    if (window.StudentOtp) StudentOtp.bind(otpInputs);
 
     // Handle Registration Form via AJAX
     if (regForm) {
@@ -372,8 +346,15 @@ document.addEventListener('DOMContentLoaded', function() {
         verifyForm.addEventListener('submit', function(e) {
             e.preventDefault();
             
-            let code = Array.from(otpInputs).map(i => i.value).join('');
-            if (code.length !== 6) return;
+            let code = window.StudentOtp
+                ? StudentOtp.extract(Array.from(otpInputs).map(i => i.value).join(''))
+                : Array.from(otpInputs).map(i => i.value).join('');
+            if (code.length !== 6) {
+                showOtpError(document.documentElement.lang === 'ar'
+                    ? 'الصق رمز التحقق المكوّن من ستة أرقام أو أدخله كاملاً.'
+                    : 'Paste or enter the full 6-digit code.');
+                return;
+            }
 
             const verifyBtn = document.getElementById('verifyBtn');
             const originalText = verifyBtn.innerHTML;

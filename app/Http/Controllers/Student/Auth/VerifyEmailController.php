@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Student;
 use App\Models\EmailVerificationCode;
 use App\Actions\SendVerificationCodeAction;
+use App\Support\OtpDigits;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
@@ -14,9 +15,16 @@ class VerifyEmailController extends Controller
 {
     public function verify(Request $request)
     {
+        $request->merge([
+            'code' => OtpDigits::normalize((string) $request->input('code')),
+        ]);
+
         $request->validate([
             'email' => 'required|email|exists:students,email',
-            'code' => 'required|string|size:6',
+            'code' => 'required|digits:6',
+        ], [
+            'code.required' => 'أدخل رمز التحقق.',
+            'code.digits' => 'رمز التحقق يجب أن يكون 6 أرقام.',
         ]);
 
         $student = Student::where('email', $request->email)->firstOrFail();

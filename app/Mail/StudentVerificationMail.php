@@ -14,39 +14,34 @@ class StudentVerificationMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    public $code;
-
-    /**
-     * Create a new message instance.
-     */
-    public function __construct($code)
-    {
-        $this->code = $code;
+    public function __construct(
+        public string $code,
+        public int $minutes = 10
+    ) {
     }
 
-    /**
-     * Get the message envelope.
-     */
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Student Verification Code',
+            subject: 'رمز التحقق — '.config('app.name'),
         );
     }
 
-    /**
-     * Get the message content definition.
-     */
     public function content(): Content
     {
+        $minutesLabel = $this->minutes === 5 ? 'خمس دقائق' : 'عشر دقائق';
+
         return new Content(
-            markdown: 'emails.student.verification',
+            html: 'emails.student.verification',
+            text: 'emails.student.verification-text',
+            with: [
+                'code' => $this->code,
+                'minutesLabel' => $minutesLabel,
+            ],
         );
     }
 
     /**
-     * Get the attachments for the message.
-     *
      * @return array<int, Attachment>
      */
     public function attachments(): array

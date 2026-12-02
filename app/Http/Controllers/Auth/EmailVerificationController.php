@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Guardian;
 use App\Models\Student;
 use App\Services\OtpService;
+use App\Support\OtpDigits;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -35,7 +36,17 @@ class EmailVerificationController extends Controller
             return redirect()->route("{$userType}.register");
         }
 
-        $request->validate(['code' => 'required|digits:6']);
+        $request->merge([
+            'code' => OtpDigits::normalize((string) $request->input('code')),
+        ]);
+
+        $request->validate(
+            ['code' => 'required|digits:6'],
+            [
+                'code.required' => 'أدخل رمز التحقق.',
+                'code.digits' => 'رمز التحقق يجب أن يكون 6 أرقام.',
+            ]
+        );
 
         if (! $otp->verify($email, $userType, $request->code)) {
             return back()->withErrors(['code' => __('app.invalid_or_expired_code')]);
