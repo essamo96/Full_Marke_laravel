@@ -227,6 +227,7 @@
           '<div class="rl-tags">' +
             '<span class="rl-chip rl-chip--' + esc(r.state_tone) + '">' + esc(r.state_label) + '</span>' +
             (offHere ? '<span class="rl-chip rl-chip--warning">مخفي في هذا المكان</span>' : '') +
+            RL.hlsChip(r) +
             RL.missingFileChip(r) +
             audienceTags(r) +
             (places > 1 ? '<span class="rl-chip rl-chip--place" title="' + esc(r.placements.map(function (p) { return p.label; }).join(' | ')) + '"><i class="bi bi-diagram-3"></i> ' + places + ' أماكن</span>' : '') +
@@ -419,6 +420,9 @@
         case 'scope': RL.Panels.scope(t.kind, t.key, t.kind === 'resource' ? t.data.title : t.data.name); break;
         case 'students': RL.Panels.students(t.kind, t.key, t.kind === 'resource' ? t.data.title : t.data.name); break;
         case 'preview': RL.Panels.media(t.data); break;
+        case 'hls-retry':
+          if (t.data) RL.act(RL.post('resources/' + t.data.key + '/hls/retry'));
+          break;
         case 'copy-link':
           if (navigator.clipboard) navigator.clipboard.writeText(t.data.url).then(function () { RL.toast({ message: 'تم نسخ الرابط.', type: 'info' }); });
           break;

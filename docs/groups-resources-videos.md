@@ -3,7 +3,7 @@
 > **لمن هذا الملف؟** لمن يدير المنصة أو يطوّرها ويريد أن يفهم — بلغة واضحة ومع الإشارة إلى الكود — كيف تعمل
 > **المجموعات**، وكيف تصل **الموارد الإلكترونية** إلى الطالب، وبالتفصيل **كيف يُرفع الفيديو ويُشغَّل ويُحمى**.
 >
-> يصف الملف الكود كما هو في **1 ديسمبر 2026** (بما فيه تعديلات الجدولة وأوقات المعلمين غير المرفوعة إلى git بعد).
+> يصف الملف الكود كما هو في **2 ديسمبر 2026** (بما فيه بث HLS بنسختين، ومفاتيح المرور، وسجلات رفض الوصول).
 > تفاصيل مكتبة المرفقات الكاملة (الـ API، الترحيلات، فحص الجودة، التراجع) موجودة في [resource-library.md](resource-library.md)
 > وهذا الملف يلخّصها ويحيل إليها بدل تكرارها.
 
@@ -264,21 +264,22 @@
  حفظ نموذج المورد
    ├──── POST resources ─────────►  ingest: نقل إلى resources/<uuid>.mp4
                                       حساب الحجم/النوع/البصمة
-                                      processing_status = ready (فوراً، بلا تحويل)
+                                      processing_status = ready (فوراً — الطالب يشاهد MP4 أثناء التحويل)
+                                      hls_status = queued ⟵ Job ProcessLessonVideo (طابور videos)
                                       أماكن + جمهور + سجل نشاط
                                                                          فتح الدرس ⟵ نقر الفيديو
                                     ◄──── GET resources/{id}/resolve ─────────── mountSecureMediaPlayer
-                                      بوابة الظهور ⟵ {kind: "mp4"}
+                                      بوابة الظهور ⟵ {kind: "mp4"}  (resolve لا يفرّق HLS)
                                     ◄──── POST videos/{id}/start ──────────────
                                       بوابة الظهور + الملف موجود + جاهز
                                       فحص الجهاز + حد الأجهزة المتزامنة
                                       إنشاء video_access_logs (session_token, expires_at)
-                                      ──── {stream_url: .../stream?st=TOKEN} ───►
-                                                                         <video src=stream_url>
-                                    ◄──── GET videos/{id}/stream?st=… (Range) ── (طلبات متكررة أثناء المشاهدة)
-                                      بوابة الظهور + Referer + الجلسة مفتوحة
-                                      + غير منتهية + نفس الجهاز
-                                      ──── 206 Partial Content (MP4 bytes) ────►  تشغيل + علامة مائية
+                                      إن hls_status=ready ⟵ {kind:"hls", master_url, heartbeat_url}
+                                      وإلا                ⟵ {kind:"mp4", stream_url, heartbeat_url}
+                                                                         hls.js أو <video src=stream_url>
+                                    ◄──── GET …/hls/master.m3u8?st=  أو  …/stream?st= (Range)
+                                      نفس فحوصات البوابة + Referer + الجلسة + الجهاز
+                                      ──── قائمة مُعادة الكتابة / مقاطع TS / أو بايتات MP4 ────►  تشغيل + علامة مائية
 ```
 
 ### 4.2 الرفع (المدرس أو الأدمن)
@@ -293,17 +294,28 @@
 * **الإلغاء:** إغلاق النموذج دون حفظ يحذف الفيديو المرفوع. ما يبقى في `incoming/` يُحذف بعد 7 أيام بالأمر المجدول `library:cleanup-incoming` (03:30 يومياً).
 * **الحفظ:** [ResourceFileStore::ingest](../app/Services/ResourceLibrary/ResourceFileStore.php#L33) ينقل الملف إلى `resources/<uuid>.<ext>`،
   ويحسب الحجم والنوع والبصمة، ثم [ContentManager](../app/Services/ResourceLibrary/ContentManager.php) يُنشئ المورد بحالة **`ready` مباشرة**
-  ويضعه في أماكنه ويعطيه جمهوره.
+  ويضعه في أماكنه ويعطيه جمهوره، ثم يُرسل [ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php) إلى طابور `videos`
+  (`hls_status = queued`). `processing_status` لا يتغيّر: الطالب يشاهد الـ MP4 إلى أن يصبح التحويل جاهزاً.
 
-### 4.3 لا يوجد تحويل (Transcoding) حالياً
+### 4.3 التحويل إلى HLS (نسختان)
 
-**الفيديو يُعرض كما رُفع تماماً — ملف MP4 واحد بجودة واحدة.**
+بعد الحفظ يعمل Job واحد ([ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php)) يبني أمر FFmpeg من `config/resource_library.php` → `video.renditions`
+(عملية `split` + `var_stream_map` واحدة، ليس ثلاث جودات قديمة):
 
-يوجد في الكود Job اسمه [ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php) يحوّل الفيديو إلى HLS مشفّر بثلاث جودات (360p/480p/720p)
-مع مفتاح تشفير يتغير كل 6 مقاطع، لكنه **غير مستدعى من أي مكان** — لا يوجد `dispatch` له. كذلك الأعمدة `hls_path` و`encryption_key_path`
-والحدث `VideoProcessingProgress` والثابت `ALLOWED_EXTENSIONS` في المتحكم بقايا من ذلك التصميم. انظر §5.
+| النسخة | الغرض | الإعداد الافتراضي |
+|---|---|---|
+| **low** | توفير البيانات (~1 ميغابت) | 480p، 600k، صوت أحادي 64k |
+| **high** | جودة عالية (4–8 ميغابت) | سقف 1080p بلا تكبير، CRF 21، سقف معدل 3500k |
 
-مدة الفيديو (`duration_seconds`) لا تُحسب عند الرفع؛ تُحسب **عند أول تشغيل** بـ FFmpeg وتُخزَّن (تُستعمل لحساب صلاحية رابط التشغيل).
+الناتج مشفّر AES-128 بمفتاح واحد لكل فيديو (`keys/{uuid}.key` خارج مجلد المقاطع). الأصل يبقى (`keep_original = true`).
+المجلد المؤقت `tmp/{uuid}/` يُحذف بعد النجاح وبعد الفشل.
+
+الحالات في العمود `hls_status`: `none` → `queued` → `processing` → `ready` أو `failed`. الفشل **لا** يضع `processing_status = failed` حتى لا يُحجب الـ MP4.
+الأدمن/المدرس يريان شارة الحالة وزر «إعادة المحاولة» عند الفشل. الفيديوهات القديمة: `php artisan library:transcode-hls --all`.
+
+قفل واحد لكل الخادم (`WithoutOverlapping` عبر flock) + عامل Supervisor واحد (`numprocs=1`) لطابور `videos`. اتصال الطابور `database_videos` يجعل `retry_after` أطول من مهلة التحويل (4 ساعات).
+
+مدة الفيديو (`duration_seconds`) تُحسب عند أول تشغيل بـ ffprobe إن لم تكن معروفة، وتُستعمل لحساب صلاحية رابط التشغيل.
 
 ### 4.4 التشغيل عند الطالب خطوة بخطوة
 
@@ -333,9 +345,24 @@
 2. **حد البث المتزامن:** عدد الجلسات المفتوحة على الأجهزة الأخرى لا يتجاوز `max_devices − 1`؛ الزائد يُغلق **الأقدم أولاً**.
    (طالب بجهاز واحد: فتح الفيديو في تبويب جديد يُنهي التبويب القديم.)
 3. يُنشأ صف في `video_access_logs`: رمز عشوائي 48 حرفاً، الجهاز، IP، المتصفح، وقت الانتهاء.
-4. يُرجَع `stream_url = /student/videos/{id}/stream?st=<الرمز>`.
+4. إن كان `hls_status = ready`: `{ kind: "hls", master_url, heartbeat_url, session_token, expires_at }`.
+   وإلا: `{ kind: "mp4", stream_url, heartbeat_url, … }` كما كان.
 
-**الخطوة 3 — البث:** المتصفح يضع الرابط في `<video>` ويطلب أجزاء الملف بطلبات `Range` متكررة. كل طلب
+**الخطوة 3 — البث:** نفس فحوصات `stream` (بوابة، Referer فارغ/نفس النطاق، جلسة، انتهاء، جهاز) على **كل** طلب MP4 أو HLS.
+المسار يُستخرج في `assertPlayableSession`. قوائم `.m3u8` على القرص لا تُرسل كما هي: كل URI يُعاد كتابته إلى المسارات التالية مع نفس `st`.
+
+| الطلب | ماذا يُرجع |
+|---|---|
+| `GET …/stream?st=` | MP4 Range (`video/mp4`, `Cache-Control: no-store, private`) |
+| `GET …/hls/master.m3u8?st=` | القائمة الرئيسية بعد إعادة الكتابة (`no-store`) |
+| `GET …/hls/{low\|high}/index.m3u8?st=` | قائمة النسخة |
+| `GET …/hls/{low\|high}/seg_NNNN.ts?st=` | مقطع `video/mp2t` (`private, max-age=3600`) — `rendition` و`segment` بقائمة بيضاء فقط |
+| `GET …/hls/key?st=` | مفتاح AES-128 (`no-store`) |
+| `POST …/heartbeat?st=` | تمديد `expires_at` (كل 120 ثانية من المشغّل، جسم خفيف). السقف المطلق 8 ساعات من أول `start` يبقى |
+
+Nginx/Apache: إن ضُبط `VIDEO_ACCEL=x-accel` أو `x-sendfile` تُسلَّم الملفات عبر `X-Accel-Redirect` / `X-Sendfile` بعد الفحوصات؛ وإلا `response()->file()`.
+
+**الخطوة 3ب — MP4 (قبل جاهزية HLS):** المتصفح يضع `stream_url` في `<video>` ويطلب أجزاء الملف بطلبات `Range` متكررة. كل طلب
 ([VideoStreamController::stream](../app/Http/Controllers/Student/VideoStreamController.php#L179)) يفحص من جديد:
 
 | الفحص | رسالة الرفض (403) |
@@ -360,7 +387,8 @@
 | الحد الأقصى في كل الأحوال | 8 ساعات |
 
 مثال: فيديو ساعة ⟵ 60 + 30 = 90 دقيقة. فيديو ساعتين ⟵ 120 + 30 = 150 دقيقة.
-بعد انتهائها يكفي أن يعيد الطالب فتح الدرس لتُنشأ جلسة جديدة.
+المشغّل المفتوح يرسل `heartbeat` كل دقيقتين لتمديد `expires_at` بنفس المعادلة، دون تجاوز السقف المطلق (8 ساعات من أول `start`).
+إن رجع 403 لانتهاء الجلسة يطلب المشغّل `start` جديداً بصمت ويكمل من نفس الموضع. بعد السقف يكفي أن يعيد الطالب فتح الدرس.
 
 ### 4.6 قفل الأجهزة
 
@@ -373,16 +401,18 @@
 
 ### 4.7 المشغّل في المتصفح
 
-الملف: [student-secure-media-player.js](../public/assets/js/student-secure-media-player.js). أربعة «محركات»:
+الملف: [student-secure-media-player.js](../public/assets/js/student-secure-media-player.js) مع [hls.js 1.5.20](../public/assets/vendor/hls/hls.min.js) محلياً (لا CDN). خمسة «محركات»:
 
 | المحرك | متى | كيف |
 |---|---|---|
-| **mp4** ([engineMp4](../public/assets/js/student-secure-media-player.js#L247)) | فيديو مرفوع | `start` ثم `<video src=stream_url>` |
-| **youtube** ([engineYoutube](../public/assets/js/student-secure-media-player.js#L325)) | رابط يوتيوب | IFrame API من `youtube-nocookie.com` بدون أزرار يوتيوب (`controls:0`)، الإطار لا يستقبل النقرات، ودروع شفافة فوق الشعار وروابط «شاهد على يوتيوب» |
-| **drive** ([engineDrive](../public/assets/js/student-secure-media-player.js#L434)) | Google Drive/Docs | إطار المعاينة داخل `sandbox` مع دروع فوق زر «فتح في نافذة جديدة»؛ زر ملء الشاشة فقط (درايف لا يسمح بالتحكم) |
-| **external** ([engineExternal](../public/assets/js/student-secure-media-player.js#L470)) | Zoom وروابط أخرى | زر «فتح الرابط الآمن» بعد التحقق؛ الرابط لا يوجد في HTML الصفحة أصلاً |
+| **hls** (`engineHls`) | فيديو مرفوع و`start` رجع `kind: "hls"` | hls.js يبدأ بـ «توفير البيانات» (`startLevel: 0`). Safari بدون MSE يستخدم HLS الأصلي في `<video>` |
+| **mp4** (`engineMp4`) | فيديو مرفوع وHLS غير جاهز | `start` ثم `<video src=stream_url>` |
+| **youtube** (`engineYoutube`) | رابط يوتيوب | IFrame API من `youtube-nocookie.com` بدون أزرار يوتيوب (`controls:0`)، الإطار لا يستقبل النقرات، ودروع شفافة فوق الشعار وروابط «شاهد على يوتيوب» |
+| **drive** (`engineDrive`) | Google Drive/Docs | إطار المعاينة داخل `sandbox` مع دروع فوق زر «فتح في نافذة جديدة»؛ زر ملء الشاشة فقط (درايف لا يسمح بالتحكم) |
+| **external** (`engineExternal`) | Zoom وروابط أخرى | زر «فتح الرابط الآمن» بعد التحقق؛ الرابط لا يوجد في HTML الصفحة أصلاً |
 
 **أزرار التحكم (موحّدة):** تشغيل/إيقاف، تأخير وتقديم 10 ثوانٍ، شريط تقدّم، الوقت، السرعة (1، 1.25، 1.5، 2، 0.5، 0.75)، كتم، ملء الشاشة داخل المنصة.
+لـ HLS يُضاف: **الجودة** (تلقائي / توفير البيانات / جودة عالية — تُحفظ في `localStorage`)، **تحضير المحاضرة** (يرفع المخزن المؤقت ويعرض الوقت الجاهز)، **متابعة من …** (موضع المشاهدة كل 5 ثوانٍ). عند انقطاع الشبكة تظهر «جاري إعادة الاتصال…» دون خطأ نهائي إلا بعد فشل المحاولات.
 
 **وسائل الحماية في المتصفح:**
 
@@ -404,8 +434,8 @@
 
 ### 4.9 معاينة الأدمن والمدرس
 
-داخل المكتبة: `GET {admin|teacher}/library/resources/{key}/file` ([LibraryApiController::file](../app/Http/Controllers/Library/LibraryApiController.php#L290))
-— يدعم Range للفيديو، مع `X-Frame-Options: SAMEORIGIN` و`no-store`. لا يمر على قفل الأجهزة ولا على جلسات التشغيل (هذه للطلاب فقط).
+داخل المكتبة: `GET {admin|teacher}/library/resources/{key}/file` ([LibraryApiController::file](../app/Http/Controllers/Library/LibraryApiController.php))
+— يدعم Range للفيديو **الأصلي (MP4)** حتى بعد جاهزية HLS، مع `X-Frame-Options: SAMEORIGIN` و`no-store`. لا يمر على قفل الأجهزة ولا على جلسات التشغيل (هذه للطلاب فقط). شارة HLS وزر إعادة المحاولة يظهران بجانب الفيديو؛ المعاينة لا تتحوّل إلى HLS.
 
 ### 4.10 دليل سريع: الطالب يقول «الفيديو لا يعمل»
 
@@ -420,14 +450,14 @@
 | «رابط التشغيل مربوط بجهاز آخر» | نُسخ رابط البث إلى جهاز آخر | — (مقصود) |
 | Invalid Referer / `E-REF-01` | رابط البث فُتح من موقع آخر. **Referer الفارغ مقبول** | التشغيل من داخل المنصة؛ شاشة «حالات رفض الوصول» في الإدارة |
 | تسجيل خروج مفاجئ | الإدارة حذفت أجهزته، أو دخل من جهاز آخر | تسجيل الدخول مجدداً |
-| بطء شديد قبل بدء الفيديو | الملف ضخم وبجودة رفعه الأصلية، أو بيانات `moov` في آخر الملف | انظر §5 (ضغط الفيديو / faststart) |
+| بطء شديد قبل بدء الفيديو | HLS غير جاهز بعد (`hls_status` ليس `ready`) والـ MP4 بجودة الرفع، أو بيانات `moov` في آخر الملف | انتظر التحويل أو `library:faststart`؛ على HLS اختر «توفير البيانات» |
 
 ### 4.11 حدود الحماية — بصراحة
 
 ما سبق **يصعّب** السرقة ويجعلها **قابلة للتتبع**، لكنه لا يمنعها تماماً:
 
 * الطالب المسجَّل يستطيع تسجيل الشاشة؛ الرادع هو العلامة المائية باسمه وصورته.
-* ملف MP4 غير مشفّر؛ من يملك جلسة صالحة ويعرف أدوات المطوّر يمكنه — بصعوبة — حفظ البايتات أثناء صلاحية الجلسة ومن نفس الجهاز.
+* ملف MP4 غير مشفّر؛ من يملك جلسة صالحة ويعرف أدوات المطوّر يمكنه — بصعوبة — حفظ البايتات أثناء صلاحية الجلسة ومن نفس الجهاز. حزمة HLS مشفّرة AES-128 ومفتاحها لا يُخزَّن؛ المقاطع وحدها تُخزَّن ساعة في المتصفح (`private`).
 * فحص `Referer` رادع بسيط يمكن تزويره بأدوات مثل curl.
 * روابط يوتيوب/درايف: الحماية واجهة فقط؛ من يقرأ تبويب الشبكة يستطيع استخراج المعرّف.
 
@@ -440,7 +470,7 @@
 | # | الملاحظة | الأثر | الاقتراح |
 |---|---|---|---|
 | 1 | **الطالب الموقوف (`group_status = suspended`) يستطيع تشغيل الفيديوهات.** صفحة المجموعة تمنعه، لكن `StudentContentGate::groupIds()` و`isEnrolled()` لا تفحصان `group_status`، فصفحة «الموارد» وروابط `start/stream/file` تعمل له | الإيقاف لعدم الدفع لا يحجب المحتوى فعلياً (موثّق كقرار عمل قديم في resource-library.md §2 بند 15) | إن كان المقصود الحجب: استبعاد التسجيلات الموقوفة في الدالتين المذكورتين في [StudentContentGate](../app/Services/StudentContentGate.php) |
-| 2 | **لا يوجد تحويل للفيديو؛ خط HLS معطّل.** [ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php) لا يُستدعى. الفيديو يُرسل بجودته الأصلية كملف واحد، ويخدمه PHP نفسه | استهلاك عالٍ لباقة الطالب وبطء على الشبكات الضعيفة؛ كل مشاهد يشغل عملية PHP أثناء التحميل؛ لا جودات متعددة | قرار: إما تفعيل الـ Job (يحتاج FFmpeg على الخادم وطابور `queue:work` ومسار بث لملفات `.m3u8/.ts/.key` ومشغّل hls.js)، أو حذف الكود الميت. كحد أدنى: ضغط الفيديو قبل رفعه وتصديره بخيار **faststart** (بيانات `moov` في أول الملف) كي يبدأ التشغيل قبل اكتمال التحميل |
+| 2 | **لا يوجد تحويل للفيديو؛ خط HLS معطّل.** [ProcessLessonVideo](../app/Jobs/ProcessLessonVideo.php) لا يُستدعى. الفيديو يُرسل بجودته الأصلية كملف واحد، ويخدمه PHP نفسه | استهلاك عالٍ لباقة الطالب وبطء على الشبكات الضعيفة؛ كل مشاهد يشغل عملية PHP أثناء التحميل؛ لا جودات متعددة | **عُولج (كانون الأول 2026):** تحويل بنسختين (low 480p / high CRF 21) بعد الرفع دون حجب الـ MP4، مسارات HLS محمية بنفس فحوصات الجلسة، مشغّل hls.js محلي، `library:transcode-hls` للفيديوهات القديمة، و`library:faststart` لـ `moov` |
 | 3 | **سجلات المشاهدة لا تُعرض في أي مكان.** `video_access_logs` و`document_access_logs` تُكتب في كل تشغيل/فتح، لكن لا توجد شاشة تقرؤها | ميزة «تتبع التسريب» ناقصة: لا يمكن للإدارة معرفة من شاهد ماذا ومتى ومن أي IP دون استعلام يدوي | **عُولج جزئياً (كانون الأول 2026):** شاشة أدمن «مشاهدات الفيديو» + «حالات رفض الوصول» (`student_access_denials`) مع أكواد `E-GATE-*` / `E-DEV-*` / `E-SES-*` / `E-REF-01`. `document_access_logs` ما زالت بلا شاشة |
 | 4 | **عدّاد `current_count` ينحرف.** «إزالة من المجموعة» ([postRemoveFromGroup](../app/Http/Controllers/Admin/GroupsController.php#L296)) لا ينقصه، بينما النقل يعدّله. والسعة الفعلية في [hasAvailableCapacity](../app/Models/Group.php#L98) تُحسب من عدد التسجيلات لا من هذا العدّاد | أي شاشة تعرض `current_count` قد تُظهر رقماً أكبر من الحقيقي | الاعتماد على `registrations` count في العرض، أو إنقاص العدّاد عند الإزالة |
 | 5 | **عدّاد استخدام كود الانضمام ليس ذرياً.** الفحص `isValid()` ثم الزيادة بعد النقل؛ طالبان في نفس اللحظة قد يتجاوزان `max_uses` بواحد. وكذلك فحص السعة | نادر وأثره صغير | قفل الصف (`lockForUpdate`) داخل معاملة عند الاستعمال |
@@ -472,18 +502,23 @@
 | سجل جلسات التشغيل | [app/Models/VideoAccessLog.php](../app/Models/VideoAccessLog.php) |
 | سجلات رفض الوصول | [app/Models/StudentAccessDenial.php](../app/Models/StudentAccessDenial.php) · [StudentAccessDenialService.php](../app/Services/StudentAccessDenialService.php) · [StudentAccessError.php](../app/Support/StudentAccessError.php) |
 | شاشات الأدمن للسجلات | [StudentAccessLogsController.php](../app/Http/Controllers/Admin/StudentAccessLogsController.php) |
-| المشغّل / العلامة المائية / عارض PDF | [student-secure-media-player.js](../public/assets/js/student-secure-media-player.js) · [secure-watermark.js](../public/assets/js/secure-watermark.js) · [student-document-viewer.js](../public/assets/js/student-document-viewer.js) |
-| إعدادات المكتبة | [config/resource_library.php](../config/resource_library.php) |
-| خط HLS غير المفعّل | [app/Jobs/ProcessLessonVideo.php](../app/Jobs/ProcessLessonVideo.php) |
+| المشغّل / العلامة المائية / عارض PDF | [student-secure-media-player.js](../public/assets/js/student-secure-media-player.js) · [hls.min.js](../public/assets/vendor/hls/hls.min.js) · [secure-watermark.js](../public/assets/js/secure-watermark.js) · [student-document-viewer.js](../public/assets/js/student-document-viewer.js) |
+| إعدادات المكتبة والفيديو | [config/resource_library.php](../config/resource_library.php) (`video.renditions` + طابور `videos`) |
+| تحويل HLS | [app/Jobs/ProcessLessonVideo.php](../app/Jobs/ProcessLessonVideo.php) · [app/Services/Video/](../app/Services/Video/) |
 
 ### مسارات الطالب الخاصة بالموارد ([routes/student.php](../routes/student.php))
 
 | الطريقة | المسار | الوظيفة |
 |---|---|---|
 | GET | `/student/resources` | كل ما يحق للطالب فتحه مقسماً حسب المادة |
-| GET | `/student/resources/{id}/resolve` | نوع الوسائط (mp4 / youtube / drive / external) |
-| POST | `/student/videos/{id}/start` | فتح جلسة تشغيل ⟵ `stream_url` |
-| GET | `/student/videos/{id}/stream?st=` | بث الفيديو (Range) |
+| GET | `/student/resources/{id}/resolve` | نوع الوسائط (mp4 / youtube / drive / external) — لا يفرّق HLS |
+| POST | `/student/videos/{id}/start` | فتح جلسة تشغيل ⟵ `kind: hls` أو `mp4` |
+| GET | `/student/videos/{id}/stream?st=` | بث MP4 (Range) قبل جاهزية HLS |
+| GET | `/student/videos/{id}/hls/master.m3u8?st=` | القائمة الرئيسية (بعد إعادة الكتابة) |
+| GET | `/student/videos/{id}/hls/{low\|high}/index.m3u8?st=` | قائمة النسخة |
+| GET | `/student/videos/{id}/hls/{low\|high}/seg_NNNN.ts?st=` | مقطع مشفّر |
+| GET | `/student/videos/{id}/hls/key?st=` | مفتاح AES-128 |
+| POST | `/student/videos/{id}/heartbeat?st=` | تمديد صلاحية الجلسة أثناء المشغّل المفتوح |
 | GET | `/student/resources/{id}/file` | بايتات PDF/صورة/مستند للعارض |
 | GET | `/student/resources/{id}/link` | الرابط الخارجي بعد التحقق |
 | GET | `/student/resources/{id}/download` | التحميل (إن سُمح) |
@@ -499,7 +534,7 @@
 | `registrations` | تسجيل الطالب في المادة + `group_id` + `group_status` |
 | `group_join_codes` | أكواد الانضمام (`code`, `max_uses`, `used_count`, `expires_at`) |
 | `teacher_availabilities` · `branch_teacher` | أوقات المعلمين المتاحة · ربط المعلمين بالفروع |
-| `subject_resources` | الموارد (الملف أو الرابط + الحالة + الحجم + البصمة) |
+| `subject_resources` | الموارد (الملف أو الرابط + الحالة + الحجم + البصمة + `hls_status` / `hls_path`) |
 | `resource_placements` | أين يظهر المورد |
 | `group_subject_resource` | روابط المورد بالمجموعات (فعّال / موقوف) |
 | `student_content_exclusions` · `student_content_grants` | الاستثناءات · المنح الشخصية |
@@ -510,8 +545,12 @@
 ### أوامر مفيدة
 
 ```bash
-php artisan library:audit [--subject=ID]     # فحص جودة المكتبة (ملفات مفقودة، موارد بلا مكان، مكررات…)
-php artisan library:doctor                   # فحص الخادم: حدود PHP، المساحة، الجدولة
+php artisan library:audit [--subject=ID]     # فحص جودة المكتبة (ملفات مفقودة، موارد بلا مكان، HLS…)
+php artisan library:doctor                   # فحص الخادم: PHP، المساحة، FFmpeg، عامل طابور videos
+php artisan library:transcode-hls --dry-run --all   # تحويل الفيديوهات الموجودة إلى HLS
+php artisan library:faststart --dry-run --all       # نقل moov لأول الملف (نسخ بلا إعادة ترميز)
+php artisan library:prune-originals --dry-run --all # حذف الأصل بعد التحقق من حزمة HLS (يدوي)
 php artisan library:cleanup-incoming --dry-run -v   # الملفات المرفوعة غير المربوطة
+php artisan queue:work database_videos --queue=videos --timeout=14500 --tries=2
 php artisan schedule:run                     # يجب أن يعمل كل دقيقة (cron / Task Scheduler)
 ```

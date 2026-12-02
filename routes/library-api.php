@@ -60,6 +60,7 @@ return function (string $controller): void {
     Route::post('uploads/orphans/relink', [$controller, 'relinkOrphanUpload'])->name('uploads.orphans.relink');
     Route::delete('uploads/orphans', [$controller, 'discardOrphanUpload'])->name('uploads.orphans.discard');
     Route::get('resources/{key}/file', [$controller, 'file'])->name('resources.file');
+    Route::post('resources/{key}/hls/retry', [$controller, 'retryHls'])->name('resources.hls.retry');
     Route::put('{type}/{key}', [$controller, 'update'])->where('type', $types)->name('update');
 
     // ---- resources only

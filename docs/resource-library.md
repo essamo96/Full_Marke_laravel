@@ -220,6 +220,9 @@ php artisan library:audit --subject=9 --fix=place_general
 |---|---|---|---|
 | `unplaced` | موارد بلا مكان (لا يراها أحد) | خطأ | `place_general` — وضعها في المرفقات العامة |
 | `processing_failed` | فيديوهات فشلت معالجتها | خطأ | — (أعد الرفع) |
+| `hls_none` | فيديوهات مرفوعة بلا حزمة HLS | معلومة | — `library:transcode-hls` |
+| `hls_failed` | فشل تحويل البث المتدرج (الطلاب ما زالوا يشاهدون MP4) | تحذير | — زر «إعادة المحاولة» أو `library:transcode-hls --force` |
+| `hls_missing` | الحالة `ready` لكن مجلد HLS أو المفتاح مفقود | خطأ | — أعد التحويل بعد فحص القرص |
 | `missing_file` | الملف غير موجود على القرص | خطأ | `deactivate_missing` — إيقافها عن الطلاب (للمدرس: عن مجموعاته فقط) |
 | `draft` | مسودات: موضوعة لكن بلا جمهور | تحذير | `share_with_my_groups` |
 | `blocked` | مخفية بسبب وحدة/درس موقوف | تحذير | `activate_containers` |
@@ -346,10 +349,13 @@ php artisan library:audit
 
 | الأمر | الوظيفة |
 |---|---|
-| `library:audit [--subject=ID] [--fix=CODE]` | تقرير الأخطاء / إصلاح نوع واحد (قابل للتراجع) |
+| `library:audit [--subject=ID] [--fix=CODE]` | تقرير الأخطاء / إصلاح نوع واحد (قابل للتراجع) — يشمل فيديوهات بلا HLS وHLS فاشل ومجلد مفقود |
 | `library:backfill-metadata [--dry-run]` | تعبئة `size_bytes/mime_type/content_hash` للموارد القديمة |
 | `library:cleanup-incoming [--hours=168] [--dry-run] [-v]` | حذف ملفات `incoming/` غير المربوطة الأقدم من فترة السماح (+ ملفاتها الجانبية). مجدول يومياً 03:30 |
-| `library:doctor` | فحص السيرفر: حدود PHP مقابل حجم القطعة، أزمنة التنفيذ، صلاحيات المجلدات، المساحة الحرة، الملفات المركونة، وهل تعمل الجدولة |
+| `library:doctor` | فحص السيرفر: حدود PHP، المجلدات، المساحة، FFmpeg/ffprobe، طابور `videos`، الجدولة |
+| `library:transcode-hls [--id=] [--subject=] [--all] [--limit=] [--dry-run] [--force]` | طابور تحويل HLS للفيديوهات الموجودة (الأحدث والأكثر مشاهدة أولاً) |
+| `library:faststart [--id=] [--all] [--dry-run]` | نقل `moov` لأول ملف MP4 (نسخ بلا إعادة ترميز) |
+| `library:prune-originals [--id=] [--all] [--dry-run]` | حذف الأصل بعد التحقق من حزمة HLS — لا يعمل تلقائياً |
 
 ### متطلبات السيرفر
 
@@ -363,6 +369,7 @@ php artisan library:audit
   عند إعادة محاولة قطعة؛ أي طلب API يرجع 419 يجدّد الرمز ويُعاد مرة واحدة تلقائياً. القطع المرفوضة نهائياً (400/403/404/413/415/422/500/501)
   لا تُعاد، وتظهر رسالة السيرفر بالعربية.
 * **الدمج**: آخر قطعة تدمج الملف كاملاً؛ `max_execution_time` ≥ 300 لفيديوهات بعدة غيغابايت، ومساحة حرة ≥ ضعف أكبر ملف.
+* **FFmpeg + ffprobe** في PATH (أو مسارات `laravel-ffmpeg`). تحويل HLS: عامل واحد `php artisan queue:work database_videos --queue=videos --timeout=14500 --tries=2`. المساحة الحرة قبل كل Job ≥ 2.5 × حجم الأصل (الأصل والنسختان يبقيان معاً). Nginx اختياري: `internal` location لـ `X-Accel-Redirect` (`VIDEO_ACCEL` / `VIDEO_ACCEL_PREFIX`).
 
 ---
 

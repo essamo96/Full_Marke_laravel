@@ -4,10 +4,13 @@ namespace App\Console\Commands;
 
 use App\Services\ResourceLibrary\IncomingUploads;
 use App\Services\ResourceLibrary\ResourceFileStore;
+use App\Services\Video\MediaBinaries;
 use App\Support\Library\UploadLimits;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Checks that this server can take what the resource library asks of it: chunk size vs the PHP
@@ -23,18 +26,19 @@ class LibraryDoctor extends Command
 {
     protected $signature = 'library:doctor';
 
-    protected $description = 'Check the server settings the resource library depends on (uploads, storage, scheduler)';
+    protected $description = 'Check the server settings the resource library depends on (uploads, storage, FFmpeg, videos worker, scheduler)';
 
     private int $errors = 0;
 
     private int $warnings = 0;
 
-    public function handle(ResourceFileStore $files, IncomingUploads $uploads): int
+    public function handle(ResourceFileStore $files, IncomingUploads $uploads, MediaBinaries $binaries): int
     {
         $this->info('Resource library — server check ('.php_ini_loaded_file().')');
 
         $this->uploads();
         $this->storage($files, $uploads);
+        $this->video($files, $binaries);
         $this->scheduler();
 
         $this->newLine();
@@ -123,6 +127,74 @@ class LibraryDoctor extends Command
         $bytes = $orphans->sum(fn ($path) => (int) $disk->size($path));
         $this->row('parked uploads (incoming/)', $orphans->count().' file(s), '.UploadLimits::human((int) $bytes)
             .' — kept '.config('resource_library.upload.orphan_grace_hours').'h, then deleted');
+    }
+
+    private function video(ResourceFileStore $files, MediaBinaries $binaries): void
+    {
+        $this->section('Video / HLS');
+
+        $enabled = (bool) config('resource_library.video.enabled', true);
+        $this->row('transcode', $enabled ? 'enabled' : 'disabled (VIDEO_TRANSCODE_ENABLED)');
+
+        foreach (['ffmpeg' => $binaries->ffmpeg(), 'ffprobe' => $binaries->ffprobe()] as $name => $binary) {
+            $version = $binaries->versionLine($binary);
+            if ($version) {
+                $this->row($name, $version);
+
+                continue;
+            }
+
+            $message = "{$name} not found ({$binary})";
+            if ($enabled) {
+                $this->error('  ✗ '.$message);
+                $this->errors++;
+            } else {
+                $this->warn('  ! '.$message);
+                $this->warnings++;
+            }
+        }
+
+        $disk = $files->disk();
+        foreach ([
+            (string) config('resource_library.video.hls.keys_directory', 'keys'),
+            (string) config('resource_library.video.hls.tmp_directory', 'tmp'),
+        ] as $directory) {
+            $path = $disk->path($directory);
+            if (! is_dir($path)) {
+                @mkdir($path, 0775, true);
+            }
+            if (is_dir($path) && is_writable($path)) {
+                $this->row($directory.'/', 'writable  '.$path);
+            } else {
+                $this->error("  ✗ {$directory}/ is not writable: {$path}");
+                $this->errors++;
+            }
+        }
+
+        $queue = (string) config('resource_library.video.queue', 'videos');
+        $connection = (string) (config('resource_library.video.connection') ?: config('queue.default'));
+        $timeout = (int) config('resource_library.video.timeout', 14400);
+        $this->row('queue', $connection.' / '.$queue);
+        $this->row('job timeout', $timeout.'s (worker --timeout should be ≥ this)');
+
+        try {
+            $pending = DB::table('jobs')->where('queue', $queue)->whereNull('reserved_at')->count();
+            $working = DB::table('jobs')->where('queue', $queue)->whereNotNull('reserved_at')->count();
+            $this->row('videos jobs', $working.' running, '.$pending.' waiting');
+            if ($enabled && $pending > 0 && $working === 0) {
+                $this->warn('  ! videos queue has waiting jobs and none reserved. Start one worker:');
+                $this->line("    php artisan queue:work {$connection} --queue={$queue} --timeout=".($timeout + 100).' --tries=2');
+                $this->warnings++;
+            }
+        } catch (Throwable $e) {
+            $this->warn('  ! could not read the jobs table: '.$e->getMessage());
+            $this->warnings++;
+        }
+
+        $free = @disk_free_space($disk->path(''));
+        if ($free !== false) {
+            $this->row('HLS disk free', UploadLimits::human((int) $free));
+        }
     }
 
     private function scheduler(): void

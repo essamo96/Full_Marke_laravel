@@ -1,0 +1,156 @@
+<?php
+
+namespace Tests\Feature\ResourceLibrary;
+
+use App\Enums\HlsStatus;
+use App\Jobs\ProcessLessonVideo;
+use App\Services\ResourceLibrary\LibraryHealth;
+use App\Services\ResourceLibrary\ResourceCatalog;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Permission;
+use Tests\Concerns\BuildsLibraryScenario;
+use Tests\TestCase;
+
+class HlsLibraryUiTest extends TestCase
+{
+    use BuildsLibraryScenario;
+    use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('protected_videos');
+        config(['resource_library.video.enabled' => true]);
+        Bus::fake();
+    }
+
+    public function test_catalog_exposes_hls_fields_on_a_video_row(): void
+    {
+        $s = $this->scenario();
+        $video = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/clip.mp4',
+            'hls_status' => HlsStatus::Failed,
+            'hls_progress' => 40,
+            'hls_error' => 'ffmpeg exited 1',
+        ]);
+
+        $state = app(ResourceCatalog::class)->resourceState(
+            $s['actorAdmin'],
+            $video->fresh(['groupLinks', 'placements']),
+            app(ResourceCatalog::class)->context($s['actorAdmin'], $s['subject']),
+        );
+
+        $this->assertSame('failed', $state['hls_status']);
+        $this->assertSame(40, $state['hls_progress']);
+        $this->assertSame('ffmpeg exited 1', $state['hls_error']);
+    }
+
+    public function test_health_reports_missing_failed_and_orphaned_hls_packages(): void
+    {
+        $s = $this->scenario();
+        Storage::disk('protected_videos')->put('resources/plain.mp4', 'bytes');
+        Storage::disk('protected_videos')->put('resources/broken.mp4', 'bytes');
+        Storage::disk('protected_videos')->put('resources/ghost.mp4', 'bytes');
+
+        $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/plain.mp4',
+            'title' => 'بدون HLS',
+            'hls_status' => HlsStatus::None,
+        ]);
+        $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/broken.mp4',
+            'title' => 'فشل التحويل',
+            'hls_status' => HlsStatus::Failed,
+            'hls_error' => 'disk full',
+        ]);
+        $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/ghost.mp4',
+            'title' => 'مجلد مفقود',
+            'hls_status' => HlsStatus::Ready,
+            'hls_path' => 'resources/ghost/hls/master.m3u8',
+            'encryption_key_path' => 'keys/ghost.key',
+        ]);
+
+        $issues = collect(app(LibraryHealth::class)->scan($s['actorAdmin'], $s['subject'])['issues']);
+
+        $this->assertSame('بدون HLS', $issues->firstWhere('code', 'hls_none')['items'][0]['label']);
+        $this->assertSame('فشل التحويل', $issues->firstWhere('code', 'hls_failed')['items'][0]['label']);
+        $this->assertSame('disk full', $issues->firstWhere('code', 'hls_failed')['items'][0]['detail']);
+        $this->assertSame('مجلد مفقود', $issues->firstWhere('code', 'hls_missing')['items'][0]['label']);
+    }
+
+    public function test_admin_and_teacher_can_retry_failed_hls(): void
+    {
+        $s = $this->scenario();
+        Storage::disk('protected_videos')->put('resources/clip.mp4', 'bytes');
+        $video = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/clip.mp4',
+            'hls_status' => HlsStatus::Failed,
+            'hls_error' => 'old',
+        ]);
+
+        $this->actingAs($s['teacher'], 'teacher')
+            ->postJson(route('teacher.library.resources.hls.retry', ['key' => $video->getRouteKey()]))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertSame(HlsStatus::Queued, $video->fresh()->hls_status);
+        $this->assertNull($video->fresh()->hls_error);
+        Bus::assertDispatched(ProcessLessonVideo::class, fn (ProcessLessonVideo $job) => $job->resourceId === $video->id);
+    }
+
+    public function test_a_teacher_cannot_retry_a_colleagues_video(): void
+    {
+        $s = $this->scenario();
+        $theirs = $this->makeResource($s, $s['lesson1'], [$s['groupC']], [
+            'type' => 'video',
+            'url' => 'resources/theirs.mp4',
+            'hls_status' => HlsStatus::Failed,
+        ]);
+
+        $this->actingAs($s['teacher'], 'teacher')
+            ->postJson(route('teacher.library.resources.hls.retry', ['key' => $theirs->getRouteKey()]))
+            ->assertNotFound();
+
+        Bus::assertNothingDispatched();
+    }
+
+    public function test_preview_file_endpoint_still_serves_the_original_mp4(): void
+    {
+        $s = $this->scenario();
+        Storage::disk('protected_videos')->put('resources/clip.mp4', 'mp4-bytes');
+        $video = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/clip.mp4',
+            'hls_status' => HlsStatus::Ready,
+            'hls_path' => 'resources/clip/hls/master.m3u8',
+            'original_filename' => 'clip.mp4',
+        ]);
+
+        foreach (['admin.resource-library.view', 'admin.subject_content.edit'] as $name) {
+            $s['admin']->givePermissionTo(Permission::firstOrCreate(['name' => $name, 'guard_name' => 'admin']));
+        }
+
+        $this->actingAs($s['admin'], 'admin')
+            ->get(route('library.resources.file', ['key' => $video->getRouteKey()]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'video/mp4');
+    }
+
+    public function test_doctor_reports_the_video_section(): void
+    {
+        config(['resource_library.video.enabled' => false]);
+
+        $this->artisan('library:doctor')
+            ->assertSuccessful()
+            ->expectsOutputToContain('Video / HLS')
+            ->expectsOutputToContain('disabled');
+    }
+}

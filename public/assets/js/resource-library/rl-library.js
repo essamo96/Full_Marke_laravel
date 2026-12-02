@@ -104,7 +104,7 @@
       return '<div class="rl-flex" style="flex-wrap:nowrap"><span class="rl-icon t-' + esc(r.type) + '"><i class="bi ' + esc(r.icon) + '"></i></span>' +
         '<div style="min-width:0"><div class="rl-title rl-title--clamp" title="' + esc(r.title) + '">' + esc(r.title) + '</div>' +
         '<div class="rl-sub">' + esc(r.type_label) + (r.size_label ? ' · ' + r.size_label : '') + (r.created_at ? ' · ' + r.created_at : '') + '</div>' +
-        (r.file_missing && !S.trashed ? '<div class="rl-tags">' + RL.missingFileChip(r) + '</div>' : '') + '</div></div>';
+        ((r.file_missing || (r.type === 'video' && r.hls_status && r.hls_status !== 'none')) && !S.trashed ? '<div class="rl-tags">' + RL.hlsChip(r) + RL.missingFileChip(r) + '</div>' : '') + '</div></div>';
     }
 
     function audienceCell(r) {
@@ -274,6 +274,7 @@
 
       switch (act) {
         case 'preview': RL.Panels.media(r); break;
+        case 'hls-retry': RL.act(RL.post('resources/' + r.key + '/hls/retry')); break;
         case 'edit': RL.Forms.resource({ resource: r }); break;
         case 'students': RL.Panels.students('resource', r.key, r.title); break;
         case 'scope': RL.Panels.scope('resource', r.key, r.title); break;

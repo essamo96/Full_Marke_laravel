@@ -2,6 +2,7 @@
 
 namespace App\Services\ResourceLibrary;
 
+use App\Enums\HlsStatus;
 use App\Models\EducationalLesson;
 use App\Models\EducationalUnit;
 use App\Models\Registration;
@@ -10,6 +11,7 @@ use App\Models\ResourcePlacement;
 use App\Models\StudentContentExclusion;
 use App\Models\Subject;
 use App\Models\SubjectResource;
+use App\Services\Video\HlsArtifactStore;
 use App\Support\RouteKey;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,7 @@ final class LibraryHealth
         private readonly PlacementManager $placements,
         private readonly ResourceFileStore $files,
         private readonly IncomingUploads $uploads,
+        private readonly HlsArtifactStore $hls,
     ) {}
 
     /**
@@ -52,6 +55,9 @@ final class LibraryHealth
         $issues = array_values(array_filter([
             $this->unplaced($resources, $states),
             $this->failedProcessing($resources, $states),
+            $this->hlsNone($resources, $states),
+            $this->hlsFailed($resources, $states),
+            $this->hlsMissingPackage($resources, $states),
             $this->missingFiles($resources, $states),
             $this->orphanUploads($actor),
             $this->drafts($resources, $states),
@@ -94,6 +100,49 @@ final class LibraryHealth
         return $this->issue('processing_failed', self::ERROR, 'فيديوهات فشلت معالجتها',
             'فشلت معالجة هذه الفيديوهات ولن تعمل للطلاب. أعد رفعها.',
             $bad->map(fn ($r) => $this->resourceItem($states[$r->id], $r->processing_error))->all());
+    }
+
+    /** @return array<string, mixed>|null */
+    private function hlsNone(Collection $resources, Collection $states): ?array
+    {
+        $bad = $resources->filter(fn ($r) => $r->isVideo() && $this->hlsStatusOf($r) === HlsStatus::None);
+
+        return $this->issue('hls_none', self::INFO, 'فيديوهات بلا بث متدرج (HLS)',
+            'هذه الفيديوهات تُعرض كملف MP4 واحد. حوّلها بالأمر library:transcode-hls حتى تعمل نسختا توفير البيانات والجودة العالية.',
+            $bad->map(fn ($r) => $this->resourceItem($states[$r->id]))->all());
+    }
+
+    /** @return array<string, mixed>|null */
+    private function hlsFailed(Collection $resources, Collection $states): ?array
+    {
+        $bad = $resources->filter(fn ($r) => $r->isVideo() && $this->hlsStatusOf($r) === HlsStatus::Failed);
+
+        return $this->issue('hls_failed', self::WARNING, 'فشل تحويل البث المتدرج',
+            'فشل تحويل HLS؛ الطلاب ما زالوا يشاهدون ملف MP4. أعد المحاولة من شارة الفيديو أو: php artisan library:transcode-hls --id=… --force',
+            $bad->map(fn ($r) => $this->resourceItem($states[$r->id], $r->hls_error))->all());
+    }
+
+    /** @return array<string, mixed>|null */
+    private function hlsMissingPackage(Collection $resources, Collection $states): ?array
+    {
+        $bad = $resources->filter(function ($r) {
+            if (! $r->isVideo() || $this->hlsStatusOf($r) !== HlsStatus::Ready) {
+                return false;
+            }
+
+            return ! $this->hls->outputLooksComplete($this->hls->paths()->uuidFromResource($r));
+        });
+
+        return $this->issue('hls_missing', self::ERROR, 'حزمة HLS جاهزة في السجل لكن مجلدها مفقود',
+            'الحالة ready لكن master.m3u8 أو إحدى النسختين أو المفتاح غير موجود. أعد التحويل بعد التأكد من القرص.',
+            $bad->map(fn ($r) => $this->resourceItem($states[$r->id], $r->hls_path))->all());
+    }
+
+    private function hlsStatusOf(SubjectResource $resource): HlsStatus
+    {
+        return $resource->hls_status instanceof HlsStatus
+            ? $resource->hls_status
+            : HlsStatus::tryFrom((string) $resource->hls_status) ?? HlsStatus::None;
     }
 
     /** @return array<string, mixed>|null */

@@ -501,6 +501,29 @@
     return '<span class="rl-chip rl-chip--' + (tone || 'secondary') + '"' + (extra || '') + '>' + RL.esc(text) + '</span>';
   };
 
+  /** HLS status next to a video: converting / ready / failed+retry. Hidden for links and non-videos. */
+  RL.hlsChip = function (r) {
+    if (!r || r.type !== 'video' || r.is_external) return '';
+    const status = r.hls_status || 'none';
+    if (status === 'ready') {
+      return '<span class="rl-chip rl-chip--success" title="البث المتدرج جاهز للطلاب">HLS جاهز</span>';
+    }
+    if (status === 'processing') {
+      return '<span class="rl-chip rl-chip--info">قيد التحويل ' + (r.hls_progress || 0) + '%</span>';
+    }
+    if (status === 'queued') {
+      return '<span class="rl-chip rl-chip--info">في انتظار التحويل</span>';
+    }
+    if (status === 'failed') {
+      const err = r.hls_error ? RL.esc(r.hls_error) : 'فشل تحويل البث المتدرج';
+      const retry = r.can && r.can.manage
+        ? '<button type="button" class="rl-chip rl-chip--danger" data-act="hls-retry" title="' + err + '"><i class="bi bi-arrow-repeat"></i> إعادة المحاولة</button>'
+        : '';
+      return '<span class="rl-chip rl-chip--danger" title="' + err + '">فشل HLS</span>' + retry;
+    }
+    return '';
+  };
+
   /** "file missing" tag of a resource row; clickable (opens "replace file") for whoever may edit it. */
   RL.missingFileChip = function (r) {
     if (!r.file_missing) return '';

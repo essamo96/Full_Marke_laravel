@@ -21,6 +21,7 @@ use App\Services\ResourceLibrary\ResourceCatalog;
 use App\Services\ResourceLibrary\ResourceExplainer;
 use App\Services\ResourceLibrary\VisibilityManager;
 use App\Services\StudentContentGate;
+use App\Services\Video\HlsTranscodeDispatcher;
 use App\Support\RouteKey;
 use App\Traits\HandlesChunkedUploads;
 use Illuminate\Http\JsonResponse;
@@ -312,6 +313,31 @@ abstract class LibraryApiController extends Controller
         }
 
         return response()->file($files->disk()->path($resource->url), $headers);
+    }
+
+    /** Re-queue a failed (or stale) HLS transcode. Students keep the original MP4 until it is ready. */
+    public function retryHls(string $key, HlsTranscodeDispatcher $dispatcher): JsonResponse
+    {
+        $actor = $this->actor();
+        $resource = $this->targets->resolve($actor, 'resources', $key);
+
+        if (! $actor->canManageResource($resource)) {
+            throw LibraryException::forbidden();
+        }
+        if (! $resource->isVideo()) {
+            throw LibraryException::invalid('هذا المورد ليس فيديو مرفوعاً.');
+        }
+        if (! $dispatcher->enabled()) {
+            throw LibraryException::invalid('تحويل البث المتدرج غير مفعّل على هذا الخادم.');
+        }
+        if (! $dispatcher->queue($resource, force: true)) {
+            throw LibraryException::invalid('تعذّر إعادة التحويل.');
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'أُعيد طابور تحويل البث المتدرج. يمكن للطلاب مشاهدة ملف MP4 حتى يكتمل.',
+        ]);
     }
 
     /** One chunk of a resumable video upload (see HandlesChunkedUploads). */

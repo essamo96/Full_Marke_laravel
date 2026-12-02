@@ -2,6 +2,7 @@
 
 namespace App\Services\ResourceLibrary;
 
+use App\Enums\HlsStatus;
 use App\Models\Admin;
 use App\Models\EducationalLesson;
 use App\Models\EducationalStage;
@@ -360,6 +361,11 @@ final class ResourceCatalog
             'description' => $resource->description,
             'allow_download' => (bool) $resource->allow_download,
             'processing_status' => $resource->processing_status,
+            'hls_status' => $resource->hls_status instanceof HlsStatus
+                ? $resource->hls_status->value
+                : (string) ($resource->hls_status ?: HlsStatus::None->value),
+            'hls_progress' => (int) $resource->hls_progress,
+            'hls_error' => $resource->hls_error,
             'original_filename' => $resource->original_filename,
             'size_bytes' => $resource->size_bytes,
             'size_label' => $resource->size_bytes ? $this->formatBytes((int) $resource->size_bytes) : null,
