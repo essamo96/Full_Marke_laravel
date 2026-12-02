@@ -3,9 +3,8 @@
 namespace App\Services\Video;
 
 /**
- * Builds a single FFmpeg argv that encodes both HLS renditions in one process
- * (split + var_stream_map). Every encoder flag comes from config/resource_library.php
- * video.renditions / video.common — nothing is hardcoded here except filter graph syntax.
+ * Builds FFmpeg argv for HLS. Default mode is sequential (one process per
+ * rendition) so shared hosts can open a single libx264 encoder at a time.
  */
 final class HlsTranscodeCommandBuilder
 {
@@ -25,101 +24,171 @@ final class HlsTranscodeCommandBuilder
         return new self;
     }
 
-    public function build(VideoProbe $probe, string $inputPath, string $tmpDir, string $keyInfoPath): HlsFfmpegPlan
-    {
-        $common = (array) ($this->config['common'] ?? []);
-        $renditionCfg = (array) ($this->config['renditions'] ?? []);
-        $hls = (array) ($this->config['hls'] ?? []);
+    /**
+     * @param  array<string, mixed>|null  $encoderOverride  threads/preset/rc_lookahead for a lighter retry
+     */
+    public function build(
+        VideoProbe $probe,
+        string $inputPath,
+        string $tmpDir,
+        string $keyInfoPath,
+        ?array $encoderOverride = null,
+    ): HlsFfmpegPlan {
+        $encoder = $this->encoder($encoderOverride);
 
-        $maxFps = (float) ($common['max_fps'] ?? 30);
-        $outputFps = min($probe->fps, $maxFps);
-        if ($outputFps <= 0) {
-            $outputFps = $maxFps;
+        return $encoder['mode'] === 'single_pass'
+            ? $this->buildSinglePass($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder)
+            : $this->buildSequential($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $encoderOverride
+     */
+    public function buildLavfiTest(string $tmpDir, string $keyInfoPath, int $seconds = 2, ?array $encoderOverride = null): HlsFfmpegPlan
+    {
+        $probe = new VideoProbe(
+            width: 1280,
+            height: 720,
+            fps: 30.0,
+            duration: (float) $seconds,
+            videoCodec: 'h264',
+            bitrate: 1_000_000,
+            hasAudio: true,
+            audioChannels: 2,
+            audioCodec: 'aac',
+        );
+
+        return $this->build($probe, 'lavfi:'.$seconds, $tmpDir, $keyInfoPath, $encoderOverride);
+    }
+
+    /**
+     * @param  array<string, mixed>  $encoder
+     */
+    private function buildSequential(
+        VideoProbe $probe,
+        string $inputPath,
+        string $tmpDir,
+        string $keyInfoPath,
+        array $encoder,
+    ): HlsFfmpegPlan {
+        $ids = array_keys((array) ($this->config['renditions'] ?? ['low' => [], 'high' => []]));
+        if ($ids === []) {
+            $ids = ['low', 'high'];
         }
 
+        $outputFps = $this->outputFps($probe);
+        $steps = [];
+        $renditions = [];
+        $filters = [];
+        $count = count($ids);
+
+        foreach (array_values($ids) as $i => $id) {
+            $cfg = (array) (($this->config['renditions'][$id] ?? []));
+            $useCrf = array_key_exists('crf', $cfg);
+            $height = $this->cappedEvenHeight($probe->height, (int) ($cfg['height'] ?? ($useCrf ? 1080 : 480)));
+            $filter = $this->videoFilter($height, $probe, $outputFps);
+            $meta = $this->renditionMeta($id, $cfg, $probe, $height, $outputFps, $probe->hasAudio);
+            $from = (int) floor(($i / $count) * 100);
+            $to = (int) floor((($i + 1) / $count) * 100);
+            if ($i === $count - 1) {
+                $to = 100;
+            }
+
+            $args = $this->prefixArgs($inputPath, $probe, $encoder);
+            $args[] = '-filter_complex';
+            $args[] = '[0:v]'.$filter.'[v]';
+            $this->appendVideoStream($args, 0, '[v]', $cfg, $encoder, $outputFps, crf: $useCrf);
+            if ($probe->hasAudio) {
+                $this->appendAudioStream($args, 0, $cfg, $probe, $this->audioInputIndex($inputPath));
+            }
+            $args = array_merge($args, $this->hlsArgs($tmpDir, $keyInfoPath, $id, variantPlaceholder: false));
+
+            $steps[] = new HlsEncodeStep(
+                id: $id,
+                arguments: $args,
+                filterComplex: '[0:v]'.$filter.'[v]',
+                meta: $meta,
+                progressFrom: $from,
+                progressTo: min(99, $to),
+            );
+            $renditions[$id] = $meta;
+            $filters[] = $filter;
+        }
+
+        return new HlsFfmpegPlan(
+            mode: 'sequential',
+            arguments: $steps[0]->arguments ?? [],
+            steps: $steps,
+            renditions: $renditions,
+            outputFps: $outputFps,
+            hasAudio: $probe->hasAudio,
+            filterComplex: implode(' ; ', $filters),
+            varStreamMap: '',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $encoder
+     */
+    private function buildSinglePass(
+        VideoProbe $probe,
+        string $inputPath,
+        string $tmpDir,
+        string $keyInfoPath,
+        array $encoder,
+    ): HlsFfmpegPlan {
+        $renditionCfg = (array) ($this->config['renditions'] ?? []);
         $lowCfg = (array) ($renditionCfg['low'] ?? []);
         $highCfg = (array) ($renditionCfg['high'] ?? []);
+        $outputFps = $this->outputFps($probe);
 
         $lowHeight = $this->cappedEvenHeight($probe->height, (int) ($lowCfg['height'] ?? 480));
         $highHeight = $this->cappedEvenHeight($probe->height, (int) ($highCfg['height'] ?? 1080));
-
-        $needFpsFilter = $probe->fps > $maxFps + 0.05;
-
-        $lowFilter = $this->videoFilter($lowHeight, $needFpsFilter, $outputFps);
-        $highFilter = $this->videoFilter($highHeight, $needFpsFilter, $outputFps);
-
+        $lowFilter = $this->videoFilter($lowHeight, $probe, $outputFps);
+        $highFilter = $this->videoFilter($highHeight, $probe, $outputFps);
         $filterComplex = '[0:v]split=2[v0][v1];[v0]'.$lowFilter.'[lowv];[v1]'.$highFilter.'[highv]';
 
-        $segmentPattern = (string) ($hls['segment_pattern'] ?? 'seg_%04d.ts');
-        $indexName = (string) ($hls['index_name'] ?? 'index.m3u8');
-        $masterName = (string) ($hls['master_name'] ?? 'master.m3u8');
-        $hlsTime = (string) ($this->config['hls_time'] ?? $common['hls_time'] ?? 4);
-        $playlistType = (string) ($this->config['hls_playlist_type'] ?? $common['hls_playlist_type'] ?? 'vod');
+        $args = $this->prefixArgs($inputPath, $probe, $encoder);
+        $args[] = '-filter_complex';
+        $args[] = $filterComplex;
 
-        $tmp = $this->ffmpegPath($tmpDir);
-        $input = $this->ffmpegPath($inputPath);
-        $keyInfo = $this->ffmpegPath($keyInfoPath);
-
-        $gop = max(1, (int) round($outputFps * (float) ($common['keyframe_seconds'] ?? 4)));
-        $forceKeyFrames = (string) ($common['force_key_frames'] ?? 'expr:gte(t,n_forced*4)');
-        $scThreshold = (string) ($common['sc_threshold'] ?? 0);
-
-        $args = [
-            '-hide_banner',
-            '-y',
-            '-i', $input,
-            '-progress', 'pipe:1',
-            '-nostats',
-            '-filter_complex', $filterComplex,
-        ];
-
-        $threads = $common['threads'] ?? null;
-        if (is_int($threads) && $threads > 0) {
-            array_splice($args, 2, 0, ['-threads', (string) $threads]);
-        }
-
-        $muxQueue = $this->config['max_muxing_queue_size'] ?? null;
-        if (is_int($muxQueue) && $muxQueue > 0) {
-            $args[] = '-max_muxing_queue_size';
-            $args[] = (string) $muxQueue;
-        }
-
-        $hasAudio = $probe->hasAudio;
-        $varMap = $hasAudio
+        $varMap = $probe->hasAudio
             ? 'v:0,a:0,name:low v:1,a:1,name:high'
             : 'v:0,name:low v:1,name:high';
+        $audioIndex = $this->audioInputIndex($inputPath);
 
-        $this->appendVideoStream($args, 0, '[lowv]', $lowCfg, $common, $forceKeyFrames, $scThreshold, $gop, crf: false);
-        if ($hasAudio) {
-            $this->appendAudioStream($args, 0, $lowCfg, $probe);
+        $this->appendVideoStream($args, 0, '[lowv]', $lowCfg, $encoder, $outputFps, crf: false);
+        if ($probe->hasAudio) {
+            $this->appendAudioStream($args, 0, $lowCfg, $probe, $audioIndex);
+        }
+        $this->appendVideoStream($args, 1, '[highv]', $highCfg, $encoder, $outputFps, crf: true);
+        if ($probe->hasAudio) {
+            $this->appendAudioStream($args, 1, $highCfg, $probe, $audioIndex);
         }
 
-        $this->appendVideoStream($args, 1, '[highv]', $highCfg, $common, $forceKeyFrames, $scThreshold, $gop, crf: true);
-        if ($hasAudio) {
-            $this->appendAudioStream($args, 1, $highCfg, $probe);
-        }
+        $args = array_merge($args, $this->hlsArgs($tmpDir, $keyInfoPath, '%v', variantPlaceholder: true, varMap: $varMap));
 
-        $args = array_merge($args, [
-            '-f', 'hls',
-            '-hls_time', (string) $hlsTime,
-            '-hls_playlist_type', $playlistType,
-            '-hls_list_size', '0',
-            '-hls_flags', 'independent_segments',
-            '-hls_segment_filename', $tmp.'/%v/'.$segmentPattern,
-            '-hls_key_info_file', $keyInfo,
-            '-master_pl_name', $masterName,
-            '-var_stream_map', $varMap,
-            $tmp.'/%v/'.$indexName,
-        ]);
+        $renditions = [
+            'low' => $this->renditionMeta('low', $lowCfg, $probe, $lowHeight, $outputFps, $probe->hasAudio),
+            'high' => $this->renditionMeta('high', $highCfg, $probe, $highHeight, $outputFps, $probe->hasAudio),
+        ];
+
+        $step = new HlsEncodeStep(
+            id: 'both',
+            arguments: $args,
+            filterComplex: $filterComplex,
+            meta: $renditions['high'],
+            progressFrom: 0,
+            progressTo: 99,
+        );
 
         return new HlsFfmpegPlan(
+            mode: 'single_pass',
             arguments: $args,
-            renditions: [
-                'low' => $this->renditionMeta('low', $lowCfg, $probe, $lowHeight, $outputFps, $hasAudio),
-                'high' => $this->renditionMeta('high', $highCfg, $probe, $highHeight, $outputFps, $hasAudio),
-            ],
+            steps: [$step],
+            renditions: $renditions,
             outputFps: $outputFps,
-            hasAudio: $hasAudio,
+            hasAudio: $probe->hasAudio,
             filterComplex: $filterComplex,
             varStreamMap: $varMap,
         );
@@ -147,20 +216,47 @@ final class HlsTranscodeCommandBuilder
     }
 
     /**
-     * Cap height without upscaling, keep AR, force even W×H, square pixels, 8-bit 4:2:0.
-     *
-     * FFmpeg 7.0.2-static rejects quoted scale expressions that also backslash-escape
-     * commas (`h='max(2\,…)'`) with "Error when evaluating the expression" and exits
-     * in well under a second. Unquoted `min(ih\,H)` plus a second even-clamp scale
-     * is valid on 4.x–8.x and still evenifies odd widths when the first scale is a no-op.
+     * @param  array<string, mixed>|null  $override
+     * @return array{threads:int,filter_threads:int,rc_lookahead:int,preset:string,mode:string,nice:int}
      */
-    private function videoFilter(int $height, bool $needFpsFilter, float $fps): string
+    public function encoder(?array $override = null): array
+    {
+        $raw = (array) ($this->config['encoder'] ?? []);
+        $common = (array) ($this->config['common'] ?? []);
+        $merged = array_merge($raw, $override ?? []);
+
+        $mode = (string) ($merged['mode'] ?? 'sequential');
+        if (! in_array($mode, ['sequential', 'single_pass'], true)) {
+            $mode = 'sequential';
+        }
+
+        return [
+            'threads' => max(1, (int) ($merged['threads'] ?? 2)),
+            'filter_threads' => max(1, (int) ($merged['filter_threads'] ?? 1)),
+            'rc_lookahead' => max(0, (int) ($merged['rc_lookahead'] ?? 20)),
+            'preset' => (string) ($merged['preset'] ?? $common['preset'] ?? 'medium'),
+            'mode' => $mode,
+            'nice' => (int) ($merged['nice'] ?? 10),
+        ];
+    }
+
+    private function outputFps(VideoProbe $probe): float
+    {
+        $maxFps = (float) (($this->config['common']['max_fps'] ?? 30));
+        $fps = min($probe->fps, $maxFps);
+
+        return $fps > 0 ? $fps : $maxFps;
+    }
+
+    private function videoFilter(int $height, VideoProbe $probe, float $outputFps): string
     {
         $cap = max(2, $height);
+        $maxFps = (float) (($this->config['common']['max_fps'] ?? 30));
+        $needFps = $probe->fps > $maxFps + 0.05;
         $scale = "scale=-2:min(ih\\,{$cap}),scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p";
 
-        if ($needFpsFilter) {
-            $fpsValue = rtrim(rtrim(sprintf('%.4f', $fps), '0'), '.');
+        if ($needFps) {
+            $fpsValue = $this->fpsLiteral($outputFps);
 
             return 'fps='.$fpsValue.','.$scale;
         }
@@ -168,14 +264,59 @@ final class HlsTranscodeCommandBuilder
         return $scale;
     }
 
-    private function even(int $value): int
+    /**
+     * @param  array<string, mixed>  $encoder
+     * @return list<string>
+     */
+    private function prefixArgs(string $inputPath, VideoProbe $probe, array $encoder): array
     {
-        return max(2, (int) (2 * intdiv($value, 2)));
+        $filterThreads = (string) $encoder['filter_threads'];
+        $args = [
+            '-hide_banner',
+            '-y',
+            '-filter_threads', $filterThreads,
+            '-filter_complex_threads', $filterThreads,
+        ];
+
+        $muxQueue = $this->config['max_muxing_queue_size'] ?? null;
+        if (is_int($muxQueue) && $muxQueue > 0) {
+            $args[] = '-max_muxing_queue_size';
+            $args[] = (string) $muxQueue;
+        }
+
+        $args = array_merge($args, $this->inputArgs($inputPath, $probe));
+        $args[] = '-progress';
+        $args[] = 'pipe:1';
+        $args[] = '-nostats';
+
+        return $args;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function inputArgs(string $inputPath, VideoProbe $probe): array
+    {
+        if (str_starts_with($inputPath, 'lavfi:')) {
+            $seconds = max(1, (int) substr($inputPath, 6) ?: (int) $probe->duration);
+
+            return [
+                '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration='.$seconds,
+                '-f', 'lavfi', '-i', 'sine=frequency=1000:duration='.$seconds,
+            ];
+        }
+
+        return ['-i', $this->ffmpegPath($inputPath)];
+    }
+
+    private function audioInputIndex(string $inputPath): int
+    {
+        return str_starts_with($inputPath, 'lavfi:') ? 1 : 0;
     }
 
     /**
      * @param  array<string, mixed>  $rendition
-     * @param  array<string, mixed>  $common
+     * @param  array<string, mixed>  $encoder
      * @param  list<string>  $args
      */
     private function appendVideoStream(
@@ -183,24 +324,31 @@ final class HlsTranscodeCommandBuilder
         int $index,
         string $label,
         array $rendition,
-        array $common,
-        string $forceKeyFrames,
-        string $scThreshold,
-        int $gop,
+        array $encoder,
+        float $outputFps,
         bool $crf,
     ): void {
+        $common = (array) ($this->config['common'] ?? []);
+        $gop = max(1, (int) round($outputFps * (float) ($common['keyframe_seconds'] ?? 4)));
+        $forceKeyFrames = (string) ($common['force_key_frames'] ?? 'expr:gte(t,n_forced*4)');
+        $scThreshold = (string) ($common['sc_threshold'] ?? 0);
+        $threads = (string) $encoder['threads'];
+        $x264 = 'threads='.$threads.':lookahead-threads=1:rc-lookahead='.$encoder['rc_lookahead'].':scenecut=0';
+
         $args[] = '-map';
         $args[] = $label;
-
-        $codec = (string) ($common['video_codec'] ?? 'libx264');
         $args[] = '-c:v:'.$index;
-        $args[] = $codec;
+        $args[] = (string) ($common['video_codec'] ?? 'libx264');
         $args[] = '-profile:v:'.$index;
         $args[] = (string) ($common['profile'] ?? 'main');
         $args[] = '-pix_fmt:v:'.$index;
         $args[] = (string) ($common['pix_fmt'] ?? 'yuv420p');
         $args[] = '-preset:v:'.$index;
-        $args[] = (string) ($common['preset'] ?? 'slow');
+        $args[] = (string) $encoder['preset'];
+        $args[] = '-threads:v:'.$index;
+        $args[] = $threads;
+        $args[] = '-x264-params:v:'.$index;
+        $args[] = $x264;
 
         if ($crf && isset($rendition['crf'])) {
             $args[] = '-crf:v:'.$index;
@@ -219,6 +367,8 @@ final class HlsTranscodeCommandBuilder
             $args[] = (string) $rendition['bufsize'];
         }
 
+        $args[] = '-r:v:'.$index;
+        $args[] = $this->fpsLiteral($outputFps);
         $args[] = '-force_key_frames:v:'.$index;
         $args[] = $forceKeyFrames;
         $args[] = '-sc_threshold:v:'.$index;
@@ -233,10 +383,10 @@ final class HlsTranscodeCommandBuilder
      * @param  array<string, mixed>  $rendition
      * @param  list<string>  $args
      */
-    private function appendAudioStream(array &$args, int $index, array $rendition, VideoProbe $probe): void
+    private function appendAudioStream(array &$args, int $index, array $rendition, VideoProbe $probe, int $inputIndex): void
     {
         $args[] = '-map';
-        $args[] = '0:a:0';
+        $args[] = $inputIndex.':a:0';
         $args[] = '-c:a:'.$index;
         $args[] = (string) ($this->config['common']['audio_codec'] ?? 'aac');
         $args[] = '-b:a:'.$index;
@@ -249,6 +399,43 @@ final class HlsTranscodeCommandBuilder
             $args[] = '-ac:a:'.$index;
             $args[] = (string) min(2, $probe->audioChannels);
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function hlsArgs(string $tmpDir, string $keyInfoPath, string $variant, bool $variantPlaceholder, string $varMap = ''): array
+    {
+        $hls = (array) ($this->config['hls'] ?? []);
+        $common = (array) ($this->config['common'] ?? []);
+        $tmp = $this->ffmpegPath($tmpDir);
+        $segment = (string) ($hls['segment_pattern'] ?? 'seg_%04d.ts');
+        $index = (string) ($hls['index_name'] ?? 'index.m3u8');
+        $master = (string) ($hls['master_name'] ?? 'master.m3u8');
+        $hlsTime = (string) ($this->config['hls_time'] ?? $common['hls_time'] ?? 4);
+        $playlistType = (string) ($this->config['hls_playlist_type'] ?? $common['hls_playlist_type'] ?? 'vod');
+        $folder = $variantPlaceholder ? '%v' : $variant;
+
+        $args = [
+            '-f', 'hls',
+            '-hls_time', $hlsTime,
+            '-hls_playlist_type', $playlistType,
+            '-hls_list_size', '0',
+            '-hls_flags', 'independent_segments',
+            '-hls_segment_filename', $tmp.'/'.$folder.'/'.$segment,
+            '-hls_key_info_file', $this->ffmpegPath($keyInfoPath),
+        ];
+
+        if ($variantPlaceholder) {
+            $args[] = '-master_pl_name';
+            $args[] = $master;
+            $args[] = '-var_stream_map';
+            $args[] = $varMap;
+        }
+
+        $args[] = $tmp.'/'.$folder.'/'.$index;
+
+        return $args;
     }
 
     /**
@@ -291,6 +478,16 @@ final class HlsTranscodeCommandBuilder
             'video' => $video,
             'audio' => $audio,
         ];
+    }
+
+    private function even(int $value): int
+    {
+        return max(2, (int) (2 * intdiv($value, 2)));
+    }
+
+    private function fpsLiteral(float $fps): string
+    {
+        return rtrim(rtrim(sprintf('%.4f', $fps), '0'), '.');
     }
 
     private function ffmpegPath(string $path): string

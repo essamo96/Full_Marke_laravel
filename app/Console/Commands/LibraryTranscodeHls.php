@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\HlsStatus;
+use App\Jobs\ProcessLessonVideo;
 use App\Models\SubjectResource;
 use App\Services\ResourceLibrary\ResourceFileStore;
 use App\Services\Video\HlsTranscodeDispatcher;
@@ -27,7 +28,8 @@ class LibraryTranscodeHls extends Command
         {--all : every uploaded video}
         {--limit= : stop after this many jobs}
         {--dry-run : list what would be queued, with size and disk estimates}
-        {--force : re-queue videos that are already ready, queued, or processing}';
+        {--force : re-queue videos that are already ready, queued, or processing}
+        {--sync : encode --id= in this process (no queue), print progress}';
 
     protected $description = 'Queue HLS transcode jobs for existing videos (newest and most watched first)';
 
@@ -35,6 +37,12 @@ class LibraryTranscodeHls extends Command
     {
         if (! $this->option('id') && ! $this->option('subject') && ! $this->option('all')) {
             $this->error('Pass --id=, --subject=, or --all.');
+
+            return self::FAILURE;
+        }
+
+        if ($this->option('sync') && ! $this->option('id')) {
+            $this->error('--sync requires --id=.');
 
             return self::FAILURE;
         }
@@ -109,6 +117,26 @@ class LibraryTranscodeHls extends Command
             }
 
             try {
+                if ($this->option('sync')) {
+                    $this->info("  encoding {$label} in this process…");
+                    $job = new ProcessLessonVideo((int) $resource->id);
+                    app()->call([$job, 'handle']);
+                    fwrite(STDERR, PHP_EOL);
+                    $fresh = $resource->fresh();
+                    $status = $fresh?->hls_status instanceof HlsStatus
+                        ? $fresh->hls_status->value
+                        : (string) $fresh?->hls_status;
+                    if ($status === HlsStatus::Ready->value) {
+                        $this->info("  ready #{$resource->id}");
+                        $queued++;
+                    } else {
+                        $failed++;
+                        $this->error("  fail #{$resource->id}: {$status} ".$fresh?->hls_error);
+                    }
+
+                    continue;
+                }
+
                 $ok = $dispatcher->queue($resource, $force);
             } catch (Throwable $e) {
                 $failed++;

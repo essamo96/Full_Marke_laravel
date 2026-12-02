@@ -4,15 +4,19 @@ namespace App\Jobs;
 
 use App\Enums\HlsStatus;
 use App\Models\SubjectResource;
+use App\Services\Video\FfmpegErrorClassifier;
 use App\Services\Video\FfprobeVideoInspector;
 use App\Services\Video\HlsArtifactStore;
+use App\Services\Video\HlsEncodeStep;
 use App\Services\Video\HlsFfmpegPlan;
+use App\Services\Video\HlsMasterPlaylistWriter;
 use App\Services\Video\HlsPaths;
 use App\Services\Video\HlsProgressTracker;
 use App\Services\Video\HlsTranscodeCommandBuilder;
 use App\Services\Video\HlsTranscodeException;
 use App\Services\Video\HlsTranscodeLock;
 use App\Services\Video\MediaBinaries;
+use App\Services\Video\VideoProbe;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -60,6 +64,8 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         HlsTranscodeCommandBuilder $builder,
         FfprobeVideoInspector $probe,
         MediaBinaries $binaries,
+        FfmpegErrorClassifier $classifier,
+        HlsMasterPlaylistWriter $masterWriter,
     ): void {
         $resource = SubjectResource::query()->find($this->resourceId);
         if (! $resource || ! $resource->isVideo() || $resource->isExternalLink()) {
@@ -76,7 +82,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         $uuid = $artifacts->paths()->uuidFromResource($resource);
 
         try {
-            $this->transcode($resource, $uuid, $artifacts, $builder, $probe, $binaries);
+            $this->transcode($resource, $uuid, $artifacts, $builder, $probe, $binaries, $classifier, $masterWriter);
         } catch (HlsTranscodeException $e) {
             if (! $e->retryable) {
                 $resource->forceFill([
@@ -123,6 +129,8 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         HlsTranscodeCommandBuilder $builder,
         FfprobeVideoInspector $probe,
         MediaBinaries $binaries,
+        FfmpegErrorClassifier $classifier,
+        HlsMasterPlaylistWriter $masterWriter,
     ): void {
         $resource->forceFill([
             'hls_status' => HlsStatus::Processing,
@@ -130,9 +138,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
             'hls_error' => null,
         ])->save();
 
-        if (! $binaries->ffmpegExists() || ! $binaries->ffprobeExists()) {
-            throw HlsTranscodeException::fatal('FFmpeg / ffprobe غير مثبت على الخادم.');
-        }
+        $binaries->assertAvailable();
 
         $disk = $artifacts->disk();
         if (! $resource->url || ! $disk->exists($resource->url)) {
@@ -153,9 +159,23 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         $keyAbs = $artifacts->writeKey($uuid);
         $keyInfoAbs = $artifacts->writeKeyInfo($uuid, $keyAbs);
 
-        $plan = $builder->build($info, $inputAbs, $tmpAbs, $keyInfoAbs);
+        $plan = $this->encodeWithOptionalLightRetry(
+            $builder->build($info, $inputAbs, $tmpAbs, $keyInfoAbs),
+            $builder,
+            $info,
+            $inputAbs,
+            $keyAbs,
+            $artifacts,
+            $uuid,
+            $renditionIds,
+            $binaries,
+            $resource,
+            $classifier,
+        );
 
-        $this->runFfmpeg($plan, $info->duration, $binaries, $resource, $inputAbs);
+        if ($plan->isSequential()) {
+            $masterWriter->write($tmpAbs, $plan, $probe);
+        }
 
         $artifacts->publish($uuid);
 
@@ -179,20 +199,88 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         ])->save();
     }
 
-    private function runFfmpeg(
+    /**
+     * @param  list<string|int>  $renditionIds
+     */
+    private function encodeWithOptionalLightRetry(
+        HlsFfmpegPlan $plan,
+        HlsTranscodeCommandBuilder $builder,
+        VideoProbe $info,
+        string $inputAbs,
+        string $keyAbs,
+        HlsArtifactStore $artifacts,
+        string $uuid,
+        array $renditionIds,
+        MediaBinaries $binaries,
+        SubjectResource $resource,
+        FfmpegErrorClassifier $classifier,
+    ): HlsFfmpegPlan {
+        try {
+            $this->runSteps($plan, $info->duration, $binaries, $resource, $inputAbs, $classifier);
+
+            return $plan;
+        } catch (HlsTranscodeException $e) {
+            if ($e->kind !== FfmpegErrorClassifier::RESOURCE) {
+                throw $e;
+            }
+
+            Log::warning("HLS resource retry resource=#{$resource->id} threads=1 preset=veryfast", [
+                'resource_id' => $resource->id,
+                'previous' => mb_substr($e->getMessage(), 0, 500),
+            ]);
+
+            $tmpAbs = $artifacts->prepareTmp($uuid, $renditionIds);
+            $keyInfoAbs = $artifacts->writeKeyInfo($uuid, $keyAbs);
+            $light = $builder->build($info, $inputAbs, $tmpAbs, $keyInfoAbs, [
+                'threads' => 1,
+                'preset' => 'veryfast',
+                'rc_lookahead' => 10,
+            ]);
+
+            try {
+                $this->runSteps($light, $info->duration, $binaries, $resource, $inputAbs, $classifier);
+            } catch (HlsTranscodeException $retry) {
+                throw HlsTranscodeException::fatal(
+                    'فشل التحويل بعد المحاولة المخففة: '.mb_substr($retry->getMessage(), 0, 1200)
+                );
+            }
+
+            return $light;
+        }
+    }
+
+    private function runSteps(
         HlsFfmpegPlan $plan,
         float $duration,
         MediaBinaries $binaries,
         SubjectResource $resource,
         string $inputAbs,
+        FfmpegErrorClassifier $classifier,
     ): void {
-        $process = new Process(array_merge([$binaries->ffmpeg()], $plan->arguments));
+        foreach ($plan->steps as $step) {
+            $this->runStep($step, $duration, $binaries, $resource, $inputAbs, $classifier);
+        }
+    }
+
+    private function runStep(
+        HlsEncodeStep $step,
+        float $duration,
+        MediaBinaries $binaries,
+        SubjectResource $resource,
+        string $inputAbs,
+        FfmpegErrorClassifier $classifier,
+    ): void {
+        $argv = $binaries->processArgv($step->arguments);
+        $process = new Process($argv);
         $process->setTimeout($this->timeout);
         $process->setIdleTimeout(null);
 
-        $step = max(1, (int) config('resource_library.video.progress_step', 5));
-        $tracker = new HlsProgressTracker($duration, $step, function (int $percent) use ($resource) {
-            SubjectResource::query()->whereKey($resource->id)->update(['hls_progress' => $percent]);
+        $span = max(1, $step->progressTo - $step->progressFrom);
+        $stepTracker = max(1, (int) config('resource_library.video.progress_step', 5));
+        $tracker = new HlsProgressTracker($duration, $stepTracker, function (int $percent) use ($resource, $step, $span) {
+            $mapped = min(99, $step->progressFrom + (int) floor(($percent / 100) * $span));
+            SubjectResource::query()->whereKey($resource->id)->update(['hls_progress' => $mapped]);
+            $this->consoleProgress($mapped);
         });
 
         $stderr = '';
@@ -204,71 +292,62 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
             }
 
             $stderr .= $buffer;
-            if (strlen($stderr) > 12000) {
-                $stderr = substr($stderr, -6000);
+            if (strlen($stderr) > 16384) {
+                $stderr = substr($stderr, -8192);
             }
         });
 
-        if (! $process->isSuccessful()) {
-            $raw = trim($stderr) !== '' ? trim($stderr) : trim($process->getErrorOutput());
-            $summary = $this->summarizeFfmpegError($raw);
-            $exit = $process->getExitCode();
-
-            Log::error("HLS FFmpeg failed resource=#{$resource->id} exit={$exit}: {$summary}", [
-                'resource_id' => $resource->id,
-                'input' => $inputAbs,
-                'filter' => $plan->filterComplex,
-                'var_stream_map' => $plan->varStreamMap,
-                'exit_code' => $exit,
-                'summary' => $summary,
-                'stderr_tail' => mb_substr($raw, -2500),
-            ]);
-
-            throw new HlsTranscodeException(
-                'فشل التحويل'.($summary !== '' ? ': '.$summary : '.'),
-                retryable: $this->isTransientFfmpegFailure($summary."\n".$raw),
-            );
+        if ($process->isSuccessful()) {
+            return;
         }
+
+        $raw = trim($stderr) !== '' ? trim($stderr) : trim($process->getErrorOutput());
+        $this->failFromStderr($resource, $inputAbs, $step, $argv, $process->getExitCode(), $raw, $classifier);
     }
 
     /**
-     * Keep hls_error readable: encoder/filter lines, not the whole FFmpeg dump.
+     * @param  list<string>  $command
      */
-    private function summarizeFfmpegError(string $stderr): string
-    {
-        $lines = preg_split('/\r\n|\r|\n/', $stderr) ?: [];
-        $useful = [];
+    private function failFromStderr(
+        SubjectResource $resource,
+        string $inputAbs,
+        HlsEncodeStep $step,
+        array $command,
+        ?int $exit,
+        string $raw,
+        FfmpegErrorClassifier $classifier,
+    ): never {
+        $kind = $classifier->classify($raw, $exit);
+        $headline = $classifier->headline($raw);
+        $x264 = $classifier->x264Errors($raw);
+        $tail = strlen($raw) > 8192 ? substr($raw, -8192) : $raw;
 
-        foreach ($lines as $line) {
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-            if (preg_match(
-                '/error while opening encoder|incorrect parameters|error sending frames|width not divisible|height not divisible|not divisible by 2|invalid argument|could not (open|write)|no such file|cannot open|does not support|possible decoding error|generic error in an external library|error when evaluating|error evaluating|error reinitializing filters|error initializing|failed to configure|no such filter|unrecognized option|undefined constant|impossible to convert|conversion failed|error parsing|failed to inject frame|matching filters/i',
-                $line
-            )) {
-                $useful[] = $line;
-            }
-        }
+        Log::error("HLS FFmpeg failed resource=#{$resource->id} step={$step->id} exit={$exit}: {$headline}", [
+            'resource_id' => $resource->id,
+            'step' => $step->id,
+            'input' => $inputAbs,
+            'filter' => $step->filterComplex,
+            'command' => $command,
+            'exit_code' => $exit,
+            'kind' => $kind,
+            'summary' => $headline,
+            'x264_errors' => $x264,
+            'stderr_tail' => $tail,
+        ]);
 
-        $snippet = $useful !== []
-            ? implode(' | ', array_slice($useful, -8))
-            : mb_substr($stderr, -800);
+        $retryable = $kind === FfmpegErrorClassifier::RESOURCE;
+        $message = 'فشل التحويل'.($headline !== '' ? ': '.$headline : '.');
 
-        return mb_substr($snippet, 0, 1500);
+        throw new HlsTranscodeException($message, retryable: $retryable, kind: $kind, stderr: $raw);
     }
 
-    private function isTransientFfmpegFailure(string $text): bool
+    private function consoleProgress(int $percent): void
     {
-        if (preg_match(
-            '/error while opening encoder|incorrect parameters such as bit_rate, rate, width or height|not divisible by 2|does not support|error when evaluating|error evaluating|error reinitializing filters|error initializing|no such filter|unrecognized option|undefined constant|failed to configure|failed to inject frame/i',
-            $text
-        )) {
-            return false;
+        if (! app()->runningInConsole() || app()->runningUnitTests()) {
+            return;
         }
 
-        return true;
+        fwrite(STDERR, "\r  HLS {$percent}%   ");
     }
 
     private function assertFreeSpace(string $inputAbs, HlsArtifactStore $artifacts): void

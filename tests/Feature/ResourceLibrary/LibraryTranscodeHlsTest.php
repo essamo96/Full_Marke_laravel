@@ -32,6 +32,11 @@ class LibraryTranscodeHlsTest extends TestCase
         $this->artisan('library:transcode-hls')->assertFailed();
     }
 
+    public function test_sync_requires_an_id(): void
+    {
+        $this->artisan('library:transcode-hls', ['--all' => true, '--sync' => true])->assertFailed();
+    }
+
     public function test_dry_run_lists_videos_without_hls_and_skips_ready(): void
     {
         $s = $this->scenario();

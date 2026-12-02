@@ -93,10 +93,11 @@ return [
     | Video / HLS
     |--------------------------------------------------------------------------
     |
-    | Two renditions in one FFmpeg process (split + var_stream_map). Encoder
-    | flags live here so the job never hardcodes bitrates or GOP length.
-    | `connection` should be `database_videos` (see config/queue.php) so
-    | retry_after outlives the four-hour timeout; leave it empty in tests.
+    | Two HLS renditions. Default encoder.mode is sequential (one FFmpeg
+    | process per rendition) for shared hosting. Encoder flags live here so
+    | the job never hardcodes bitrates or GOP length. `connection` should be
+    | `database_videos` (see config/queue.php) so retry_after outlives the
+    | four-hour timeout; leave it empty in tests.
     |
     */
     'video' => [
@@ -110,6 +111,8 @@ return [
         'progress_step' => 5,
         'lock_path' => storage_path('app/hls-transcode.lock'),
         'lock_retry_after' => 30,
+        'ffmpeg_path' => env('FFMPEG_PATH') ?: env('FFMPEG_BINARIES', ''),
+        'ffprobe_path' => env('FFPROBE_PATH') ?: env('FFPROBE_BINARIES', ''),
         'ffprobe_timeout' => 60,
         'faststart_timeout' => 600,
         'max_muxing_queue_size' => 2048,
@@ -121,6 +124,18 @@ return [
         'segment_cache_seconds' => 3600,
         'heartbeat_interval_seconds' => 120,
         'session_absolute_max_hours' => 8,
+        /*
+         * Shared-hosting encoder budget. sequential = one FFmpeg process per
+         * rendition (default). single_pass = both renditions in one process (VPS).
+         */
+        'encoder' => [
+            'threads' => (int) env('VIDEO_THREADS', 2),
+            'filter_threads' => (int) env('VIDEO_FILTER_THREADS', 1),
+            'rc_lookahead' => (int) env('VIDEO_RC_LOOKAHEAD', 20),
+            'preset' => env('VIDEO_PRESET', 'medium'),
+            'mode' => env('VIDEO_TRANSCODE_MODE', 'sequential'),
+            'nice' => (int) env('VIDEO_NICE', 10),
+        ],
         'common' => [
             'video_codec' => 'libx264',
             'audio_codec' => 'aac',
@@ -128,7 +143,7 @@ return [
             // 8-bit 4:2:0: width and height MUST be even. The filter graph
             // (HlsTranscodeCommandBuilder) force-evenifies and setsar=1.
             'pix_fmt' => 'yuv420p',
-            'preset' => 'slow',
+            'preset' => env('VIDEO_PRESET', 'medium'),
             'max_fps' => 30,
             'keyframe_seconds' => 4,
             'force_key_frames' => 'expr:gte(t,n_forced*4)',

@@ -4,12 +4,16 @@ namespace App\Console\Commands;
 
 use App\Services\ResourceLibrary\IncomingUploads;
 use App\Services\ResourceLibrary\ResourceFileStore;
+use App\Services\Video\FfmpegErrorClassifier;
+use App\Services\Video\HlsArtifactStore;
+use App\Services\Video\HlsTranscodeCommandBuilder;
 use App\Services\Video\MediaBinaries;
 use App\Support\Library\UploadLimits;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 /**
@@ -24,7 +28,8 @@ use Throwable;
  */
 class LibraryDoctor extends Command
 {
-    protected $signature = 'library:doctor';
+    protected $signature = 'library:doctor
+        {--encode-test : run a 2s lavfi encode with production encoder settings}';
 
     protected $description = 'Check the server settings the resource library depends on (uploads, storage, FFmpeg, videos worker, scheduler)';
 
@@ -39,6 +44,9 @@ class LibraryDoctor extends Command
         $this->uploads();
         $this->storage($files, $uploads);
         $this->video($files, $binaries);
+        if ($this->option('encode-test')) {
+            $this->encodeTest($binaries);
+        }
         $this->scheduler();
 
         $this->newLine();
@@ -194,6 +202,97 @@ class LibraryDoctor extends Command
         $free = @disk_free_space($disk->path(''));
         if ($free !== false) {
             $this->row('HLS disk free', UploadLimits::human((int) $free));
+        }
+
+        $encoder = (array) config('resource_library.video.encoder', []);
+        $this->row('encoder mode', (string) ($encoder['mode'] ?? 'sequential'));
+        $this->row('encoder preset', (string) ($encoder['preset'] ?? 'medium'));
+        $this->row('encoder threads', (string) ($encoder['threads'] ?? 2));
+    }
+
+    private function encodeTest(MediaBinaries $binaries): void
+    {
+        $this->section('Encode test (2s lavfi, production settings)');
+        $this->hostLimits();
+        $this->row('ffmpeg path', $binaries->ffmpeg() !== '' ? $binaries->ffmpeg() : '(empty — set FFMPEG_PATH)');
+        $this->row('ffprobe path', $binaries->ffprobe() !== '' ? $binaries->ffprobe() : '(empty — set FFPROBE_PATH)');
+        $this->row('ffmpeg version', $binaries->ffmpegVersion() ?? 'unavailable');
+
+        try {
+            $binaries->assertAvailable();
+        } catch (Throwable $e) {
+            $this->error('  ✗ '.$e->getMessage());
+            $this->errors++;
+
+            return;
+        }
+
+        $uuid = 'doctor-'.bin2hex(random_bytes(4));
+        $artifacts = HlsArtifactStore::fromConfig();
+        $builder = new HlsTranscodeCommandBuilder;
+        $classifier = new FfmpegErrorClassifier;
+        $ids = array_keys((array) config('resource_library.video.renditions', ['low' => [], 'high' => []]));
+        $tmpAbs = $artifacts->prepareTmp($uuid, $ids);
+        $keyAbs = $artifacts->writeKey($uuid);
+        $keyInfoAbs = $artifacts->writeKeyInfo($uuid, $keyAbs);
+
+        try {
+            $plan = $builder->buildLavfiTest($tmpAbs, $keyInfoAbs, 2);
+            foreach ($plan->steps as $step) {
+                $started = microtime(true);
+                $argv = $binaries->processArgv($step->arguments);
+                $process = new Process($argv);
+                $process->setTimeout(120);
+                $process->run();
+                $elapsed = round(microtime(true) - $started, 2);
+                $stderr = trim($process->getErrorOutput());
+                if ($process->isSuccessful()) {
+                    $this->row($step->id, "ok  {$elapsed}s");
+
+                    continue;
+                }
+
+                $this->errors++;
+                $this->error("  ✗ {$step->id} failed ({$elapsed}s, exit {$process->getExitCode()}): ".$classifier->headline($stderr));
+                foreach ($classifier->x264Errors($stderr) as $line) {
+                    $this->line('    '.$line);
+                }
+            }
+        } catch (Throwable $e) {
+            $this->error('  ✗ encode-test: '.$e->getMessage());
+            $this->errors++;
+        } finally {
+            $artifacts->purgeTmp($uuid);
+            $artifacts->purgePublished($uuid);
+        }
+    }
+
+    private function hostLimits(): void
+    {
+        $nproc = $this->shellText(['nproc']) ?? $this->shellText(['sysctl', '-n', 'hw.ncpu']);
+        $this->row('nproc', $nproc ?? 'unknown');
+        $this->row('ulimit -u', $this->shellText(['bash', '-lc', 'ulimit -u']) ?? 'unknown');
+        $this->row('memory_limit', (string) ini_get('memory_limit'));
+        $this->row('disable_functions', (string) (ini_get('disable_functions') ?: '(none)'));
+    }
+
+    /**
+     * @param  list<string>  $argv
+     */
+    private function shellText(array $argv): ?string
+    {
+        try {
+            $process = new Process($argv);
+            $process->setTimeout(5);
+            $process->run();
+            if (! $process->isSuccessful()) {
+                return null;
+            }
+            $line = trim($process->getOutput());
+
+            return $line !== '' ? $line : null;
+        } catch (Throwable) {
+            return null;
         }
     }
 

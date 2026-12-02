@@ -9,6 +9,8 @@ class HlsTranscodeException extends RuntimeException
     public function __construct(
         string $message,
         public readonly bool $retryable = true,
+        public readonly ?string $kind = null,
+        public readonly string $stderr = '',
     ) {
         parent::__construct($message);
     }

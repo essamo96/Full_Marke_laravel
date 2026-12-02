@@ -3,7 +3,8 @@
 namespace App\Services\Video;
 
 /**
- * One FFmpeg invocation that writes both HLS renditions (split + var_stream_map).
+ * FFmpeg work for one video: either sequential steps (shared hosting) or a
+ * single dual-encode argv (VPS / VIDEO_TRANSCODE_MODE=single_pass).
  *
  * @phpstan-type RenditionMeta array{
  *     id: string,
@@ -18,15 +19,23 @@ namespace App\Services\Video;
 final readonly class HlsFfmpegPlan
 {
     /**
-     * @param  list<string>  $arguments  argv after the ffmpeg binary
+     * @param  list<string>  $arguments  combined argv for single_pass; empty in sequential
+     * @param  list<HlsEncodeStep>  $steps
      * @param  array<string, RenditionMeta>  $renditions
      */
     public function __construct(
+        public string $mode,
         public array $arguments,
+        public array $steps,
         public array $renditions,
         public float $outputFps,
         public bool $hasAudio,
         public string $filterComplex,
         public string $varStreamMap,
     ) {}
+
+    public function isSequential(): bool
+    {
+        return $this->mode === 'sequential';
+    }
 }

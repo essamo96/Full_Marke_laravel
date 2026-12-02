@@ -6,11 +6,12 @@ use Symfony\Component\Process\Process;
 
 final class FfprobeVideoInspector
 {
+    public function __construct(private readonly MediaBinaries $binaries) {}
+
     public function inspect(string $absolutePath): VideoProbe
     {
-        $binary = $this->binary();
         $process = new Process([
-            $binary,
+            $this->binaries->ffprobe(),
             '-v', 'error',
             '-print_format', 'json',
             '-show_format',
@@ -40,36 +41,16 @@ final class FfprobeVideoInspector
 
     public function binaryExists(): bool
     {
-        $binary = $this->binary();
-        if ($binary === '') {
-            return false;
-        }
-
-        $process = new Process([$binary, '-version']);
-        $process->setTimeout(10);
-        $process->run();
-
-        return $process->isSuccessful();
+        return $this->binaries->ffprobeExists();
     }
 
     public function versionLine(): ?string
     {
-        $process = new Process([$this->binary(), '-version']);
-        $process->setTimeout(10);
-        $process->run();
-        if (! $process->isSuccessful()) {
-            return null;
-        }
-
-        $line = strtok($process->getOutput(), "\n");
-
-        return $line !== false ? trim($line) : null;
+        return $this->binaries->ffprobeVersion();
     }
 
     public function binary(): string
     {
-        $configured = config('laravel-ffmpeg.ffprobe.binaries', 'ffprobe');
-
-        return is_array($configured) ? (string) ($configured[0] ?? 'ffprobe') : (string) $configured;
+        return $this->binaries->ffprobe();
     }
 }
