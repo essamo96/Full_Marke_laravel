@@ -35,6 +35,11 @@
           '<div class="rl-help rl-upload-state mb-0"></div>' +
           '<div class="rl-upload-bar"><div class="rl-upload-fill"></div></div>' +
           '<div class="rl-upload-stats"><span class="rl-pct">0%</span><span class="rl-speed">—</span><span class="rl-eta">—</span><span class="rl-size">—</span></div>' +
+          '<div class="rl-hls-steps rl-upload-pipe">' +
+            '<span class="rl-hls-step" data-st="up">رفع</span>' +
+            '<span class="rl-hls-step" data-st="low">480p إنترنت ضعيف</span>' +
+            '<span class="rl-hls-step" data-st="enc">تشفير AES</span>' +
+          '</div>' +
         '</div>'
       );
       document.body.appendChild(el);
@@ -48,15 +53,31 @@
 
     const set = function (selector, text) { ensure().querySelector(selector).textContent = text; };
 
+    function pipe(stage) {
+      const host = ensure();
+      ['up', 'low', 'enc'].forEach(function (id) {
+        const node = host.querySelector('[data-st="' + id + '"]');
+        if (!node) return;
+        node.classList.remove('is-on', 'is-done');
+        if (stage === 'up' && id === 'up') node.classList.add('is-on');
+        if (stage === 'queued') {
+          if (id === 'up') node.classList.add('is-done');
+          if (id === 'low') node.classList.add('is-on');
+        }
+        if (stage === 'done') node.classList.add('is-done');
+      });
+    }
+
     const api = {
       start: function (name, size, cancel) {
         ensure();
         clearTimeout(hideTimer);
         total = size || 0; lastLoaded = 0; lastTime = Date.now(); rate = 0; onCancel = cancel || null;
-        el.classList.remove('is-done', 'is-error');
+        el.classList.remove('is-done', 'is-error', 'is-queued');
         el.hidden = false;
         set('.rl-upload-name', name || 'ملف');
-        set('.rl-upload-state', 'جارٍ الرفع…');
+        set('.rl-upload-state', 'جارٍ الرفع على أجزاء… التحويل (480p) والتشفير AES يبدأان بعد الحفظ في الخلفية');
+        pipe('up');
         api.update(0, total);
       },
       update: function (loaded, size) {
@@ -78,7 +99,21 @@
       finishing: function (text) { set('.rl-upload-state', text || 'اكتمل الرفع، جارٍ الحفظ…'); ensure().querySelector('.rl-upload-fill').style.width = '100%'; },
       done: function (text) {
         el.classList.add('is-done'); set('.rl-upload-state', text || 'تم الرفع بنجاح'); set('.rl-pct', '100%');
-        hideTimer = setTimeout(function () { el.hidden = true; }, 3500);
+        pipe('up');
+        ensure().querySelector('[data-st="up"]').classList.add('is-done');
+        hideTimer = setTimeout(function () { el.hidden = true; }, 4500);
+      },
+      queued: function (text) {
+        ensure();
+        clearTimeout(hideTimer);
+        el.hidden = false;
+        el.classList.add('is-done', 'is-queued');
+        el.classList.remove('is-error');
+        set('.rl-upload-state', text || 'التحويل والتشفير يعملان في الخلفية — لا تغلق الصفحة حتى يظهر HLS جاهز في البطاقة');
+        set('.rl-pct', '100%');
+        ensure().querySelector('.rl-upload-fill').style.width = '100%';
+        pipe('queued');
+        hideTimer = setTimeout(function () { el.hidden = true; }, 8000);
       },
       error: function (text) { ensure(); el.hidden = false; el.classList.add('is-error'); set('.rl-upload-state', text || 'فشل الرفع'); },
       hide: function () { if (el) el.hidden = true; },
@@ -445,7 +480,7 @@
         upload.busy = false;
         fill.style.width = '100%';
         saveBtn.disabled = false;
-        monitor.done('تم رفع الفيديو — اضغط حفظ لإضافته');
+        monitor.done('تم الرفع — اضغط حفظ ليبدأ التحويل (480p للإنترنت الضعيف) والتشفير في الخلفية');
       });
       r.on('fileError', function (f, response) {
         let data = {};
@@ -504,7 +539,11 @@
       let xhrRef = null;
       xhrSend(editing ? 'PUT' : 'POST', path, form, upload.file ? monitor.update : null, function (xhr) { xhrRef = xhr; }).then(function (res) {
         saved = true;
-        if (upload.file) monitor.done();
+        if (type === 'video' && (upload.path || upload.file)) {
+          monitor.queued('بدأ التحويل في الخلفية: نسخة 480p للإنترنت الضعيف ثم الجودة العالية مع تشفير AES-128');
+        } else if (upload.file) {
+          monitor.done();
+        }
         RL.done(res);
         modal.hide();
         if (options.onSaved) options.onSaved(res);

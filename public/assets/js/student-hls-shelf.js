@@ -49,6 +49,12 @@
     } catch (e) {}
   }
 
+  function emitProgress(detail) {
+    try {
+      document.dispatchEvent(new CustomEvent('fma-hls-shelf-progress', { detail: detail || {} }));
+    } catch (e) {}
+  }
+
   function find(id) {
     var sid = String(id || '');
     for (var i = 0; i < readMeta().length; i++) {
@@ -85,6 +91,9 @@
       bytes: 0,
       savedAt: Date.now()
     });
+    emitProgress({ phase: 'start', id: id, title: opts.title || 'محاضرة', done: 0, total: 1, quality: 'online' });
+    emitProgress({ phase: 'progress', id: id, title: opts.title || 'محاضرة', done: 1, total: 1, quality: 'online' });
+    emitProgress({ phase: 'done', id: id, title: opts.title || 'محاضرة', done: 1, total: 1, quality: 'online' });
     return Promise.resolve(find(id));
   }
 
@@ -222,8 +231,18 @@
     jobs[id] = token;
 
     function progress(done, total) {
+      emitProgress({
+        phase: 'progress',
+        id: id,
+        title: opts.title || 'محاضرة',
+        done: done,
+        total: total,
+        quality: quality,
+      });
       if (opts.onProgress) opts.onProgress(done, total, quality);
     }
+
+    emitProgress({ phase: 'start', id: id, title: opts.title || 'محاضرة', done: 0, total: 1, quality: quality });
 
     return Promise.resolve()
       .then(function () {
@@ -268,9 +287,11 @@
       })
       .then(function (row) {
         delete jobs[id];
+        emitProgress({ phase: 'done', id: id, title: opts.title || 'محاضرة', done: 1, total: 1, quality: quality });
         return row;
       }, function (err) {
         delete jobs[id];
+        emitProgress({ phase: 'error', id: id, title: opts.title || 'محاضرة', message: err && err.message });
         throw err;
       });
   }
@@ -345,6 +366,7 @@
   global.StudentHlsShelf = {
     has: function (id) { return !!find(id); },
     get: find,
+    list: readMeta,
     qualityLabel: qualityLabel,
     loader: createLoader,
     save: save,

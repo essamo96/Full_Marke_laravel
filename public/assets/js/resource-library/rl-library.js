@@ -341,7 +341,9 @@
     RL.bus.on('changed', function () { load(); });
 
     shell();
-    load();
+    load().then(function () {
+      RL.watchHls(function () { return S.rows; }, load);
+    });
   };
 
 })(window, document);

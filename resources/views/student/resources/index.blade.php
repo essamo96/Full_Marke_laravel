@@ -6,7 +6,6 @@
 
 @section('content')
   <h1 class="h3 fw-bold mb-4" style="color: var(--text-primary);" data-en="Learning Resources" data-ar="الموارد التعليمية">Learning Resources</h1>
-  @include('student.resources.parts.saved-lectures-shelf')
 
 @push('styles')
   <link rel="stylesheet" href="{{ asset_ver('assets/css/student-resources.css') }}">
@@ -170,7 +169,6 @@
 @push('scripts')
   <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
   <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
-  <script src="{{ asset_ver('assets/js/student-hls-shelf.js') }}"></script>
   <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
   <script src="{{ asset_ver('assets/vendor/pdfjs/pdf.min.js') }}"></script>
   <script src="{{ asset_ver('assets/js/student-document-viewer.js') }}"></script>
@@ -408,6 +406,9 @@
         saveToast('حفظ المحاضرة داخل الحساب متاح بعد تسديد الرسوم');
         return;
       }
+      document.dispatchEvent(new CustomEvent('fma-hls-shelf-progress', {
+        detail: { phase: 'start', id: id, title: title, done: 0, total: 1 }
+      }));
       if (kind === 'youtube' || kind === 'link') {
         shelf.bookmark({ resourceId: id, title: title, kind: 'youtube', quality: 'online' }).then(function () {
           paintSaveButtons();
@@ -453,10 +454,10 @@
     document.addEventListener('fma-hls-shelf-changed', paintSaveButtons);
     paintSaveButtons();
 
-    if (window.StudentHlsShelf) {
-      StudentHlsShelf.mountPanel(document.getElementById('savedLecturesShelf'), {
-        onPlay: function (item) { openLessonVideo(item.id, item.title); }
-      });
+    var playId = new URLSearchParams(window.location.search).get('play');
+    if (playId) {
+      var saved = window.StudentHlsShelf && StudentHlsShelf.get(playId);
+      openProtectedMedia(playId, saved && saved.title ? saved.title : '');
     }
   </script>
 @endpush

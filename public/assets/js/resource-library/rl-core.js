@@ -501,27 +501,58 @@
     return '<span class="rl-chip rl-chip--' + (tone || 'secondary') + '"' + (extra || '') + '>' + RL.esc(text) + '</span>';
   };
 
-  /** HLS status next to a video: converting / ready / failed+retry. Hidden for links and non-videos. */
+  /** HLS pipeline: weak-network 480p, then high, AES in the background. */
   RL.hlsChip = function (r) {
     if (!r || r.type !== 'video' || r.is_external) return '';
     const status = r.hls_status || 'none';
+    const p = Math.max(0, Math.min(100, parseInt(r.hls_progress, 10) || 0));
     if (status === 'ready') {
-      return '<span class="rl-chip rl-chip--success" title="البث المتدرج جاهز للطلاب">HLS جاهز</span>';
+      return '<div class="rl-hls" title="نسخة الإنترنت الضعيف + جودة عالية + تشفير AES-128">' +
+        '<span class="rl-hls-step is-done">رفع</span>' +
+        '<span class="rl-hls-step is-done">توفير بيانات</span>' +
+        '<span class="rl-hls-step is-done">جودة عالية</span>' +
+        '<span class="rl-hls-step is-done">تشفير</span></div>';
     }
-    if (status === 'processing') {
-      return '<span class="rl-chip rl-chip--info">قيد التحويل ' + (r.hls_progress || 0) + '%</span>';
-    }
-    if (status === 'queued') {
-      return '<span class="rl-chip rl-chip--info">في انتظار التحويل</span>';
+    if (status === 'processing' || status === 'queued') {
+      const phase = status === 'queued'
+        ? 'في الخلفية: تحويل 480p للإنترنت الضعيف ثم التشفير'
+        : (p < 50 ? 'تحويل توفير البيانات (إنترنت ضعيف)' : 'جودة عالية + تشفير AES');
+      return '<div class="rl-hls is-live">' +
+        '<div class="rl-hls-meta">' + phase + ' · ' + p + '%</div>' +
+        '<div class="rl-hls-bar"><i style="width:' + p + '%"></i></div>' +
+        '<div class="rl-hls-steps">' +
+          '<span class="rl-hls-step is-done">رفع</span>' +
+          '<span class="rl-hls-step' + (status === 'queued' || status === 'processing' || p > 0 ? ' is-on' : '') + (p >= 50 ? ' is-done' : '') + '">480p</span>' +
+          '<span class="rl-hls-step' + (p >= 50 ? ' is-on' : '') + (p >= 99 ? ' is-done' : '') + '">تشفير</span>' +
+        '</div></div>';
     }
     if (status === 'failed') {
       const err = r.hls_error ? RL.esc(r.hls_error) : 'فشل تحويل البث المتدرج';
       const retry = r.can && r.can.manage
         ? '<button type="button" class="rl-chip rl-chip--danger" data-act="hls-retry" title="' + err + '"><i class="bi bi-arrow-repeat"></i> إعادة المحاولة</button>'
         : '';
-      return '<span class="rl-chip rl-chip--danger" title="' + err + '">فشل HLS</span>' + retry;
+      return '<span class="rl-chip rl-chip--danger" title="' + err + '">فشل التحويل</span>' + retry;
     }
     return '';
+  };
+
+  RL.watchHls = function (getRows, reload) {
+    if (RL._hlsWatch) {
+      clearTimeout(RL._hlsWatch);
+      RL._hlsWatch = null;
+    }
+    function tick() {
+      const rows = typeof getRows === 'function' ? (getRows() || []) : [];
+      const busy = rows.some(function (r) {
+        return r && r.type === 'video' && (r.hls_status === 'queued' || r.hls_status === 'processing');
+      });
+      if (!busy) return;
+      RL._hlsWatch = setTimeout(function () {
+        Promise.resolve(reload()).then(tick, tick);
+      }, 4000);
+    }
+    tick();
+    return function () { clearTimeout(RL._hlsWatch); };
   };
 
   /** "file missing" tag of a resource row; clickable (opens "replace file") for whoever may edit it. */

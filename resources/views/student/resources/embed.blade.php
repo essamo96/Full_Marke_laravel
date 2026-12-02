@@ -12,9 +12,11 @@
 </head>
 <body oncontextmenu="return false;" ondragstart="return false;">
     <div id="embedPlayerRoot"></div>
+    <link rel="stylesheet" href="{{ asset_ver('assets/css/student-saved.css') }}">
     <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
     <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
     <script src="{{ asset_ver('assets/js/student-hls-shelf.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/student-saved-drawer.js') }}"></script>
     <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
     <script>
         (function () {

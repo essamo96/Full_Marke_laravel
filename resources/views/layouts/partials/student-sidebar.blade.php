@@ -53,6 +53,12 @@
           <li><a href="{{ route('student.groups') }}" class="sidebar-submenu-item {{ request()->routeIs('student.groups') || request()->routeIs('student.groups.*') ? 'active' : '' }}" data-en="Study Groups & Sessions" data-ar="المجموعات والجلسات الدراسية">Study Groups &amp; Sessions</a></li>
           <li><a href="{{ route('student.schedule') }}" class="sidebar-submenu-item {{ request()->routeIs('student.schedule') ? 'active' : '' }}" data-en="My Schedule" data-ar="جدولي الدراسي">My Schedule</a></li>
           <li><a href="{{ route('student.resources') }}" class="sidebar-submenu-item {{ request()->routeIs('student.resources') ? 'active' : '' }}" data-en="Resources" data-ar="الموارد التعليمية">Resources</a></li>
+          <li>
+            <button type="button" class="sidebar-submenu-item w-100 text-start border-0 bg-transparent d-flex align-items-center gap-2" data-open-saved-lectures>
+              <span data-en="Saved lectures" data-ar="محاضراتي المحفوظة">Saved lectures</span>
+              <span class="saved-lectures-count" data-saved-count>0</span>
+            </button>
+          </li>
         </ul>
         </div>
 

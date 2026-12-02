@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="{{ asset_ver('site/css/landing.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('site/css/hero-animation.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('student/css/dashboard.css') }}">
+  <link rel="stylesheet" href="{{ asset_ver('assets/css/student-saved.css') }}">
   <link rel="stylesheet" href="{{ asset_ver('site/css/rtl.css') }}">
 
   <!-- Theme loading script -->
@@ -64,6 +65,10 @@
 
   </div>
 
+  @auth('student')
+    @include('student.partials.saved-lectures-drawer')
+  @endauth
+
   <!-- Chat Widget (Floating) -->
   <button class="btn btn-luxury rounded-circle position-fixed bottom-0 end-0 m-4 d-flex align-items-center justify-content-center shadow-lg" style="width: 60px; height: 60px; z-index: 1000;">
     <i class="bi bi-chat-dots-fill fs-4"></i>
@@ -73,6 +78,10 @@
   <script src="{{ asset_ver('site/js/lang.js') }}"></script>
   <script src="{{ asset_ver('assets/js/dashboard-sidebar.js') }}"></script>
   <script src="{{ asset_ver('student/js/dashboard.js') }}"></script>
+  @auth('student')
+    <script src="{{ asset_ver('assets/js/student-hls-shelf.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/student-saved-drawer.js') }}"></script>
+  @endauth
   <script>
     // Initialize Theme Cycle logic dynamically using existing mechanism if available, 
     // or handle it individually for the dashboard.

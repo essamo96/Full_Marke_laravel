@@ -513,13 +513,18 @@
     // anything that changed data anywhere (toast undo, panels, forms...) refreshes the tree
     RL.bus.on('changed', function () { fetchTree(); });
 
+    function hlsRows() {
+      return Object.keys(S.index).map(function (k) { return S.index[k]; });
+    }
+
     // first paint comes from the server so there is no empty flash
     if (cfg.tree) {
       setTree(cfg.tree);
       render();
+      RL.watchHls(hlsRows, fetchTree);
     } else {
       root.innerHTML = '<div class="rl-skeleton"></div><div class="rl-skeleton"></div><div class="rl-skeleton"></div>';
-      fetchTree();
+      fetchTree().then(function () { RL.watchHls(hlsRows, fetchTree); });
     }
 
     // deep link from the library: ?focus=<resource id> arrives as cfg.focusId
