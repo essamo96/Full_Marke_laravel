@@ -204,13 +204,58 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         });
 
         if (! $process->isSuccessful()) {
-            $detail = trim($stderr) !== '' ? trim($stderr) : trim($process->getErrorOutput());
-            $detail = mb_substr($detail, -1500);
+            $raw = trim($stderr) !== '' ? trim($stderr) : trim($process->getErrorOutput());
+            $summary = $this->summarizeFfmpegError($raw);
+
+            Log::error('HLS FFmpeg failed', [
+                'resource_id' => $resource->id,
+                'exit_code' => $process->getExitCode(),
+                'summary' => $summary,
+                'stderr_tail' => mb_substr($raw, -2000),
+            ]);
+
             throw new HlsTranscodeException(
-                'فشل التحويل'.($detail !== '' ? ': '.$detail : '.'),
-                retryable: true,
+                'فشل التحويل'.($summary !== '' ? ': '.$summary : '.'),
+                retryable: $this->isTransientFfmpegFailure($summary.$raw),
             );
         }
+    }
+
+    /**
+     * Keep hls_error readable: encoder/open lines, not the whole FFmpeg dump.
+     */
+    private function summarizeFfmpegError(string $stderr): string
+    {
+        $lines = preg_split('/\r\n|\r|\n/', $stderr) ?: [];
+        $useful = [];
+
+        foreach ($lines as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            if (preg_match(
+                '/error while opening encoder|incorrect parameters|error sending frames|width not divisible|height not divisible|not divisible by 2|invalid argument|could not (open|write)|no such file|cannot open|does not support|possible decoding error|generic error in an external library/i',
+                $line
+            )) {
+                $useful[] = $line;
+            }
+        }
+
+        $snippet = $useful !== []
+            ? implode(' | ', array_slice($useful, -6))
+            : mb_substr($stderr, -800);
+
+        return mb_substr($snippet, 0, 1500);
+    }
+
+    private function isTransientFfmpegFailure(string $text): bool
+    {
+        if (preg_match('/error while opening encoder|incorrect parameters such as bit_rate, rate, width or height|not divisible by 2|does not support/i', $text)) {
+            return false;
+        }
+
+        return true;
     }
 
     private function assertFreeSpace(string $inputAbs, HlsArtifactStore $artifacts): void

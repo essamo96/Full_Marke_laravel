@@ -126,19 +126,19 @@ final class HlsTranscodeCommandBuilder
     }
 
     /**
-     * Never upscale; always even (yuv420p).
+     * Never upscale; always even (libx264 + yuv420p require both axes divisible by 2).
      */
     public function cappedEvenHeight(int $sourceHeight, int $cap): int
     {
         $height = min($sourceHeight, max(2, $cap));
 
-        return max(2, (int) (2 * intdiv($height, 2)));
+        return $this->even($height);
     }
 
     public function evenWidthForHeight(int $sourceWidth, int $sourceHeight, int $outHeight): int
     {
         if ($sourceHeight <= 0) {
-            return $sourceWidth;
+            return max(2, (int) (2 * round($sourceWidth / 2)));
         }
 
         $width = $sourceWidth * ($outHeight / $sourceHeight);
@@ -146,9 +146,18 @@ final class HlsTranscodeCommandBuilder
         return max(2, (int) (2 * round($width / 2)));
     }
 
+    /**
+     * Cap height without upscaling, keep AR, force even W×H, square pixels, 8-bit 4:2:0.
+     *
+     * `scale=-2:H` is a no-op when the source is already H tall, so an odd
+     * width (phone/screen recordings, anamorphic SAR) reaches libx264 and it
+     * refuses to open: "incorrect parameters such as bit_rate, rate, width or height".
+     * Named h then w (so `oh` is known), plus force_divisible_by=2, always evenifies.
+     */
     private function videoFilter(int $height, bool $needFpsFilter, float $fps): string
     {
-        $scale = "scale=-2:'trunc(min(ih,".$height.")/2)*2'";
+        $cap = max(2, $height);
+        $scale = "scale=h='max(2\\,2*floor(min(ih\\,{$cap})/2))':w='max(2\\,2*round(iw*if(gt(sar\\,0)\\,sar\\,1)*oh/ih/2))':force_divisible_by=2,setsar=1,format=yuv420p";
 
         if ($needFpsFilter) {
             $fpsValue = rtrim(rtrim(sprintf('%.4f', $fps), '0'), '.');
@@ -157,6 +166,11 @@ final class HlsTranscodeCommandBuilder
         }
 
         return $scale;
+    }
+
+    private function even(int $value): int
+    {
+        return max(2, (int) (2 * intdiv($value, 2)));
     }
 
     /**

@@ -125,6 +125,8 @@ return [
             'video_codec' => 'libx264',
             'audio_codec' => 'aac',
             'profile' => 'main',
+            // 8-bit 4:2:0: width and height MUST be even. The filter graph
+            // (HlsTranscodeCommandBuilder) force-evenifies and setsar=1.
             'pix_fmt' => 'yuv420p',
             'preset' => 'slow',
             'max_fps' => 30,

@@ -60,8 +60,47 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame('21', $this->valueAfter($plan->arguments, '-crf:v:1'));
         $this->assertEqualsWithDelta(24.0, $plan->outputFps, 0.01);
         $this->assertSame('96', $this->valueAfter($plan->arguments, '-g:v:0'));
-        $this->assertStringContainsString('min(ih,360)', $plan->filterComplex);
-        $this->assertStringNotContainsString('min(ih,480)', $plan->filterComplex);
+        $this->assertStringContainsString('min(ih\,360)', $plan->filterComplex);
+        $this->assertStringNotContainsString('min(ih\,480)', $plan->filterComplex);
+        $this->assertStringContainsString('setsar=1', $plan->filterComplex);
+        $this->assertStringContainsString('format=yuv420p', $plan->filterComplex);
+        $this->assertStringContainsString('force_divisible_by=2', $plan->filterComplex);
+    }
+
+    public function test_odd_source_dimensions_become_even_for_libx264(): void
+    {
+        $plan = $this->plan($this->probe(1917, 1080, 30));
+
+        $this->assertSame(1080, $plan->renditions['high']['height']);
+        $this->assertSame(1918, $plan->renditions['high']['width']);
+        $this->assertSame(0, $plan->renditions['high']['width'] % 2);
+        $this->assertSame(0, $plan->renditions['low']['width'] % 2);
+        $this->assertSame(0, $plan->renditions['low']['height'] % 2);
+        $this->assertStringContainsString("2*floor(min(ih\,1080)/2)", $plan->filterComplex);
+        $this->assertSame(2, substr_count($plan->filterComplex, 'format=yuv420p'));
+        $this->assertSame(2, substr_count($plan->filterComplex, 'setsar=1'));
+        $this->assertSame(2, substr_count($plan->filterComplex, 'force_divisible_by=2'));
+    }
+
+    public function test_odd_height_is_floored_not_upscaled(): void
+    {
+        $plan = $this->plan($this->probe(1920, 1079, 30));
+
+        $this->assertSame(1078, $plan->renditions['high']['height']);
+        $this->assertSame(0, $plan->renditions['high']['width'] % 2);
+        $this->assertStringContainsString('min(ih\,1078)', $plan->filterComplex);
+    }
+
+    public function test_portrait_source_is_capped_to_even_1080_tall(): void
+    {
+        $plan = $this->plan($this->probe(1080, 1920, 30));
+
+        $this->assertSame(480, $plan->renditions['low']['height']);
+        $this->assertSame(1080, $plan->renditions['high']['height']);
+        $this->assertSame(270, $plan->renditions['low']['width']);
+        $this->assertSame(608, $plan->renditions['high']['width']);
+        $this->assertSame(0, $plan->renditions['low']['width'] % 2);
+        $this->assertSame(0, $plan->renditions['high']['width'] % 2);
     }
 
     public function test_source_without_audio_omits_audio_maps(): void
