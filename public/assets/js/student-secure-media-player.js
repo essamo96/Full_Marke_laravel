@@ -1,12 +1,13 @@
 /**
  * Unified protected media player for student portal.
- * Engines: mp4 (session-token stream), youtube (IFrame API + custom chrome),
- * drive (preview iframe + shields), external (gated open).
+ * Engines: mp4 / hls (session-token stream), youtube, drive, external.
  */
 (function (global) {
   'use strict';
 
   var LOAD_TIME_STORAGE_KEY = 'lessonVideoAvgLoadMs';
+  var QUALITY_KEY = 'smpQuality';
+  var RESUME_PREFIX = 'smpResume:';
   var ytApiLoading = null;
 
   // Our own refusals carry an Arabic `message` (e.g. "file unavailable"); framework defaults are English.
@@ -26,6 +27,47 @@
       });
   }
 
+  function isSessionGone(res, body) {
+    if (!res || res.status !== 403) return false;
+    var code = body && body.code;
+    return code === 'E-SES-01' || code === 'E-SES-02';
+  }
+
+  function qualityPreference() {
+    var v = null;
+    try { v = localStorage.getItem(QUALITY_KEY); } catch (e) {}
+    return v === 'low' || v === 'high' ? v : 'auto';
+  }
+
+  function saveQualityPreference(v) {
+    try { localStorage.setItem(QUALITY_KEY, v); } catch (e) {}
+  }
+
+  function resumeKey(id) {
+    return RESUME_PREFIX + String(id || '');
+  }
+
+  function readResume(id) {
+    if (!id) return 0;
+    try {
+      var raw = localStorage.getItem(resumeKey(id));
+      if (!raw) return 0;
+      var t = Number(JSON.parse(raw).t);
+      return t > 5 ? t : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function writeResume(id, t) {
+    if (!id || !(t > 5)) return;
+    try { localStorage.setItem(resumeKey(id), JSON.stringify({ t: Math.floor(t) })); } catch (e) {}
+  }
+
+  function clearResume(id) {
+    try { localStorage.removeItem(resumeKey(id)); } catch (e) {}
+  }
+
   function ensureStyles() {
     if (document.getElementById('secure-media-player-styles')) return;
     var style = document.createElement('style');
@@ -41,11 +83,24 @@
       '.smp-shield-tr{top:0;right:0;width:120px;height:80px;}' +
       '.smp-shield-br{right:0;bottom:0;width:150px;height:58px;}' +
       '.smp-shield-bottom{left:0;right:150px;bottom:0;height:14px;}' +
-      '.smp-controls{position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 12px;background:linear-gradient(transparent,rgba(0,0,0,.88));color:#fff;font:13px/1.2 system-ui,sans-serif;}' +
+      '.smp-controls{position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;gap:8px;padding:10px 12px;background:linear-gradient(transparent,rgba(0,0,0,.88));color:#fff;font:13px/1.2 system-ui,sans-serif;flex-wrap:wrap;}' +
       '.smp-controls button{appearance:none;border:0;background:rgba(255,255,255,.12);color:#fff;width:36px;height:36px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}' +
       '.smp-controls button:hover{background:rgba(230,35,30,.85);}' +
-      '.smp-progress{flex:1;height:6px;border-radius:999px;accent-color:#e6231e;cursor:pointer;}' +
+      '.smp-controls button.smp-wide{width:auto;padding:0 10px;font-size:12px;font-weight:700;}' +
+      '.smp-progress-wrap{flex:1;position:relative;min-width:80px;height:10px;display:flex;align-items:center;}' +
+      '.smp-buffer{position:absolute;left:0;right:0;height:6px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;pointer-events:none;}' +
+      '.smp-buffer-fill{height:100%;width:0;background:rgba(255,255,255,.4);}' +
+      '.smp-progress{position:relative;z-index:1;width:100%;height:6px;border-radius:999px;accent-color:#e6231e;cursor:pointer;background:transparent;}' +
       '.smp-time{min-width:92px;text-align:center;opacity:.9;font-variant-numeric:tabular-nums;flex-shrink:0;}' +
+      '.smp-quality-wrap{position:relative;flex-shrink:0;display:none;}' +
+      '.smp-quality-wrap.on{display:block;}' +
+      '.smp-quality-menu{display:none;position:absolute;bottom:42px;inset-inline-end:0;background:rgba(10,10,14,.96);border-radius:10px;padding:6px;min-width:158px;z-index:25;}' +
+      '.smp-quality-menu.open{display:block;}' +
+      '.smp-quality-menu button{width:100%;height:auto;padding:8px 10px;border-radius:8px;justify-content:flex-start;margin:0 0 4px;font-size:12px;font-weight:600;}' +
+      '.smp-quality-menu button:last-child{margin:0;}' +
+      '.smp-quality-menu button.active{background:rgba(230,35,30,.85);}' +
+      '.smp-quality-now{display:none;font-size:11px;opacity:.88;white-space:nowrap;flex-shrink:0;}' +
+      '.smp-quality-now.on{display:block;}' +
       '.smp-big-play{position:absolute;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);cursor:pointer;}' +
       '.smp-big-play.hidden{display:none;}' +
       '.smp-big-play span{width:72px;height:72px;border-radius:50%;background:rgba(230,35,30,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
@@ -57,6 +112,12 @@
       '.smp-load-fill{height:100%;width:0;background:#e6231e;border-radius:999px;transition:width .2s linear;}' +
       '.smp-external{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;padding:24px;text-align:center;}' +
       '.smp-external button{appearance:none;border:0;background:linear-gradient(135deg,#c5a880,#a8895f);color:#111;font-weight:700;padding:10px 22px;border-radius:999px;cursor:pointer;}' +
+      '.smp-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(10,10,14,.92);color:#fff;padding:8px 14px;border-radius:999px;font:12px/1.3 system-ui,sans-serif;display:none;white-space:nowrap;}' +
+      '.smp-toast.show{display:block;}' +
+      '.smp-resume{position:absolute;bottom:58px;inset-inline-end:12px;z-index:22;appearance:none;border:0;background:rgba(230,35,30,.92);color:#fff;font:12px/1.3 system-ui,sans-serif;font-weight:700;padding:8px 14px;border-radius:999px;cursor:pointer;display:none;}' +
+      '.smp-resume.show{display:inline-flex;}' +
+      '.smp-prep-note{position:absolute;top:12px;inset-inline-start:12px;z-index:22;background:rgba(10,10,14,.82);color:#fff;font:12px/1.3 system-ui,sans-serif;padding:6px 10px;border-radius:8px;display:none;max-width:72%;}' +
+      '.smp-prep-note.show{display:block;}' +
       '@keyframes smpSpin{to{transform:rotate(360deg);}}' +
       '.smp-root:fullscreen,.smp-root:-webkit-full-screen{width:100vw;height:100vh;border-radius:0;}' +
       '.modal.video-is-fullscreen .modal-header{display:none!important;}';
@@ -127,15 +188,41 @@
     big.innerHTML = '<span>▶</span>';
     root.appendChild(big);
 
+    var toast = document.createElement('div');
+    toast.className = 'smp-toast';
+    root.appendChild(toast);
+
+    var resumeBtn = document.createElement('button');
+    resumeBtn.type = 'button';
+    resumeBtn.className = 'smp-resume';
+    root.appendChild(resumeBtn);
+
+    var prepNote = document.createElement('div');
+    prepNote.className = 'smp-prep-note';
+    root.appendChild(prepNote);
+
     var bar = document.createElement('div');
     bar.className = 'smp-controls';
     bar.innerHTML =
       '<button type="button" data-act="play" title="تشغيل / إيقاف">▶</button>' +
       '<button type="button" data-act="rewind" title="تأخير 10 ثوان" style="font-size:14px;line-height:1;">⏪</button>' +
       '<button type="button" data-act="forward" title="تقديم 10 ثوان" style="font-size:14px;line-height:1;">⏩</button>' +
-      '<input type="range" class="smp-progress" data-act="seek" min="0" max="1000" value="0" step="1">' +
+      '<div class="smp-progress-wrap">' +
+        '<div class="smp-buffer"><div class="smp-buffer-fill" data-act="buffer"></div></div>' +
+        '<input type="range" class="smp-progress" data-act="seek" min="0" max="1000" value="0" step="1">' +
+      '</div>' +
       '<div class="smp-time" data-act="time">0:00 / 0:00</div>' +
       '<button type="button" data-act="speed" title="سرعة التشغيل" style="font-size:13px;font-weight:bold;">1x</button>' +
+      '<div class="smp-quality-wrap" data-act="quality-wrap">' +
+        '<button type="button" class="smp-wide" data-act="quality" title="الجودة">تلقائي</button>' +
+        '<div class="smp-quality-menu" data-act="quality-menu">' +
+          '<button type="button" data-q="auto">تلقائي</button>' +
+          '<button type="button" data-q="low">توفير البيانات</button>' +
+          '<button type="button" data-q="high">جودة عالية</button>' +
+        '</div>' +
+      '</div>' +
+      '<span class="smp-quality-now" data-act="quality-now"></span>' +
+      '<button type="button" class="smp-wide" data-act="prep" hidden title="تحميل المحاضرة على الجهاز ثم المشاهدة بدون انقطاع">تحضير المحاضرة</button>' +
       '<button type="button" data-act="mute" title="كتم">🔊</button>' +
       '<button type="button" data-act="fs" title="ملء الشاشة داخل المنصة">⛶</button>';
     root.appendChild(bar);
@@ -148,9 +235,18 @@
     var speedBtn = bar.querySelector('[data-act="speed"]');
     var muteBtn = bar.querySelector('[data-act="mute"]');
     var fsBtn = bar.querySelector('[data-act="fs"]');
+    var qualityWrap = bar.querySelector('[data-act="quality-wrap"]');
+    var qualityBtn = bar.querySelector('[data-act="quality"]');
+    var qualityMenu = bar.querySelector('[data-act="quality-menu"]');
+    var qualityNow = bar.querySelector('[data-act="quality-now"]');
+    var prepBtn = bar.querySelector('[data-act="prep"]');
+    var bufferFill = bar.querySelector('[data-act="buffer"]');
     var seeking = false;
     var speeds = [1, 1.25, 1.5, 2, 0.5, 0.75];
     var currentSpeedIdx = 0;
+    var toastTimer = null;
+    var qualityHandler = null;
+    var prepHandler = null;
 
     function setPlaying(isPlaying) {
       playBtn.textContent = isPlaying ? '❚❚' : '▶';
@@ -160,6 +256,12 @@
     function setTime(current, duration) {
       if (!seeking && duration > 0) seek.value = String(Math.round((current / duration) * 1000));
       timeEl.textContent = formatTime(current) + ' / ' + formatTime(duration);
+    }
+
+    function qualityLabel(mode) {
+      if (mode === 'low') return 'توفير البيانات';
+      if (mode === 'high') return 'جودة عالية';
+      return 'تلقائي';
     }
 
     big.addEventListener('click', function () { handlers.togglePlay(); });
@@ -183,12 +285,98 @@
       handlers.seek(Number(seek.value) / 1000);
       seeking = false;
     });
+    qualityBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      qualityMenu.classList.toggle('open');
+    });
+    qualityMenu.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-q]');
+      if (!btn || !qualityHandler) return;
+      qualityMenu.classList.remove('open');
+      qualityHandler(btn.getAttribute('data-q'));
+    });
+    prepBtn.addEventListener('click', function () {
+      if (prepHandler) prepHandler();
+    });
+    function onDocClick() {
+      qualityMenu.classList.remove('open');
+    }
+    document.addEventListener('click', onDocClick);
 
     return {
       setPlaying: setPlaying,
       setTime: setTime,
       setMuted: function (muted) { muteBtn.textContent = muted ? '🔇' : '🔊'; },
-      destroy: function () { big.remove(); bar.remove(); },
+      setBufferRatio: function (ratio) {
+        bufferFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
+      },
+      enableHls: function (api) {
+        qualityWrap.classList.add('on');
+        prepBtn.hidden = false;
+        qualityHandler = api && api.onQuality;
+        prepHandler = api && api.onPrep;
+        this.setQualityUi(qualityPreference(), null);
+      },
+      setQualityUi: function (mode, currentName) {
+        qualityBtn.textContent = qualityLabel(mode);
+        qualityMenu.querySelectorAll('[data-q]').forEach(function (btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-q') === mode);
+        });
+        if (mode === 'auto' && currentName) {
+          qualityNow.textContent = currentName;
+          qualityNow.classList.add('on');
+        } else {
+          qualityNow.textContent = '';
+          qualityNow.classList.remove('on');
+        }
+      },
+      setPrepActive: function (on) {
+        prepBtn.textContent = on ? 'جاري التحضير' : 'تحضير المحاضرة';
+        prepBtn.style.background = on ? 'rgba(230,35,30,.85)' : '';
+      },
+      setPrepNote: function (text) {
+        if (!text) {
+          prepNote.classList.remove('show');
+          prepNote.textContent = '';
+          return;
+        }
+        prepNote.textContent = text;
+        prepNote.classList.add('show');
+      },
+      showResume: function (seconds, onClick) {
+        if (!(seconds > 5)) {
+          resumeBtn.classList.remove('show');
+          return;
+        }
+        resumeBtn.textContent = 'متابعة من ' + formatTime(seconds);
+        resumeBtn.classList.add('show');
+        resumeBtn.onclick = function () {
+          resumeBtn.classList.remove('show');
+          if (onClick) onClick(seconds);
+        };
+      },
+      hideResume: function () { resumeBtn.classList.remove('show'); },
+      showToast: function (text, sticky) {
+        toast.textContent = text || '';
+        toast.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        if (!sticky) {
+          toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 4000);
+        }
+      },
+      hideToast: function () {
+        toast.classList.remove('show');
+        if (toastTimer) clearTimeout(toastTimer);
+      },
+      destroy: function () {
+        if (toastTimer) clearTimeout(toastTimer);
+        document.removeEventListener('click', onDocClick);
+        big.remove();
+        bar.remove();
+        toast.remove();
+        resumeBtn.remove();
+        prepNote.remove();
+      },
     };
   }
 
@@ -236,6 +424,451 @@
     };
   }
 
+  function startPlaybackSession(opts) {
+    return fetch(opts.startUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-TOKEN': opts.csrfToken, 'Accept': 'application/json' },
+    }).then(function (res) {
+      if (!res.ok) return failure(res, 'تعذّر بدء التشغيل');
+      return res.json();
+    });
+  }
+
+  function attachHeartbeat(opts, getUrl, onExpired) {
+    var timer = null;
+    function beat() {
+      var url = typeof getUrl === 'function' ? getUrl() : getUrl;
+      if (!url) return;
+      fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRF-TOKEN': opts.csrfToken, 'Accept': 'application/json' },
+      }).then(function (res) {
+        if (res.status !== 403) return;
+        return res.json().then(function (body) {
+          if (isSessionGone(res, body) && onExpired) onExpired();
+        }, function () {
+          if (onExpired) onExpired();
+        });
+      }).catch(function () {});
+    }
+    return {
+      start: function (seconds) {
+        var ms = Math.max(60, Number(seconds) || 120) * 1000;
+        if (timer) clearInterval(timer);
+        timer = setInterval(beat, ms);
+      },
+      stop: function () {
+        if (timer) { clearInterval(timer); timer = null; }
+      },
+    };
+  }
+
+  function attachResume(video, resourceId, ui) {
+    var saved = readResume(resourceId);
+    var shown = false;
+    if (saved > 5) {
+      ui.controls.showResume(saved, function (t) {
+        if (video.duration && t < video.duration - 2) video.currentTime = t;
+        ui.controls.hideResume();
+      });
+      shown = true;
+    }
+    var persist = setInterval(function () {
+      if (video.duration && video.currentTime > 5 && video.currentTime < video.duration - 2) {
+        writeResume(resourceId, video.currentTime);
+      }
+    }, 5000);
+    video.addEventListener('ended', function () { clearResume(resourceId); ui.controls.hideResume(); });
+    return function () { clearInterval(persist); };
+  }
+
+  function bufferedEnd(video) {
+    try {
+      if (!video.buffered || !video.buffered.length) return 0;
+      return video.buffered.end(video.buffered.length - 1);
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function makeVideoEl(stage) {
+    var video = document.createElement('video');
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('controlsList', 'nodownload noremoteplayback');
+    video.setAttribute('disablePictureInPicture', 'true');
+    video.disablePictureInPicture = true;
+    video.removeAttribute('controls');
+    stage.appendChild(video);
+    return video;
+  }
+
+  function bindCommonVideo(root, video, ui, resourceId) {
+    var poll = setInterval(function () {
+      var duration = video.duration || 0;
+      ui.controls.setTime(video.currentTime || 0, duration);
+      if (duration > 0) ui.controls.setBufferRatio(bufferedEnd(video) / duration);
+    }, 400);
+    video.addEventListener('play', function () { ui.controls.setPlaying(true); });
+    video.addEventListener('pause', function () { ui.controls.setPlaying(false); });
+    video.addEventListener('ended', function () { ui.controls.setPlaying(false); });
+    root.addEventListener('smp:visibility-hide', function () { video.pause(); });
+    var stopResume = attachResume(video, resourceId, ui);
+    return function () {
+      clearInterval(poll);
+      stopResume();
+    };
+  }
+
+  function engineMp4(root, opts, ui) {
+    return startPlaybackSession(opts).then(function (data) {
+      if (!data) throw new Error('تعذّر بدء التشغيل');
+      if (data.kind === 'hls' && data.master_url) {
+        return engineHls(root, opts, ui, data);
+      }
+      if (!data.stream_url) throw new Error('تعذّر بدء التشغيل');
+      return engineProgressiveMp4(root, opts, ui, data);
+    });
+  }
+
+  function engineProgressiveMp4(root, opts, ui, data) {
+    var video = makeVideoEl(opts.stage);
+    var destroyed = false;
+    var session = data;
+    var heartbeat = attachHeartbeat(opts, function () { return session.heartbeat_url; }, function () {
+      silentRestart();
+    });
+
+    function silentRestart() {
+      startPlaybackSession(opts).then(function (next) {
+        if (destroyed || !next || !next.stream_url) return;
+        var t = video.currentTime || 0;
+        session = next;
+        video.src = next.stream_url;
+        video.addEventListener('loadedmetadata', function once() {
+          video.removeEventListener('loadedmetadata', once);
+          if (t > 1) video.currentTime = t;
+          video.play().catch(function () {});
+        });
+      }).catch(function () {});
+    }
+
+    video.src = data.stream_url;
+    video.load();
+    video.addEventListener('canplay', function onReady() {
+      video.removeEventListener('canplay', onReady);
+      ui.loader.finish();
+    });
+    video.addEventListener('error', function () {
+      if (!destroyed && opts.onError) opts.onError('تعذّر تشغيل الفيديو');
+    });
+    var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
+    heartbeat.start(data.heartbeat_interval || 120);
+
+    return {
+      togglePlay: function () {
+        if (video.paused) video.play().catch(function () {});
+        else video.pause();
+      },
+      toggleMute: function () {
+        video.muted = !video.muted;
+        return video.muted;
+      },
+      seek: function (ratio) {
+        if (!video.duration) return;
+        video.currentTime = ratio * video.duration;
+      },
+      seekOffset: function (seconds) {
+        if (!video.duration) return;
+        video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+      },
+      setSpeed: function (rate) {
+        video.playbackRate = rate;
+      },
+      destroy: function () {
+        destroyed = true;
+        heartbeat.stop();
+        unbind();
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.remove();
+      },
+    };
+  }
+
+  function hlsPlayerConfig() {
+    return {
+      enableWorker: true,
+      startLevel: 0,
+      abrEwmaDefaultEstimate: 500000,
+      capLevelToPlayerSize: false,
+      maxBufferLength: 60,
+      maxMaxBufferLength: 600,
+      fragLoadingMaxRetry: 6,
+      fragLoadingRetryDelay: 1000,
+      manifestLoadingMaxRetry: 4,
+      levelLoadingMaxRetry: 4,
+      xhrSetup: function (xhr) {
+        xhr.withCredentials = true;
+      },
+    };
+  }
+
+  function levelName(level) {
+    var h = level && (level.height || (level.attrs && Number(level.attrs.RESOLUTION && level.attrs.RESOLUTION.split('x')[1])));
+    if (h && h <= 480) return 'توفير البيانات';
+    if (h) return 'جودة عالية';
+    return '';
+  }
+
+  function applyHlsQuality(hls, mode) {
+    if (!hls) return;
+    if (mode === 'auto') {
+      hls.currentLevel = -1;
+      return;
+    }
+    var levels = hls.levels || [];
+    var idx = 0;
+    if (mode === 'high') idx = Math.max(0, levels.length - 1);
+    else {
+      for (var i = 0; i < levels.length; i++) {
+        if ((levels[i].height || 0) <= 480) { idx = i; break; }
+      }
+    }
+    hls.currentLevel = idx;
+    hls.loadLevel = idx;
+  }
+
+  function engineHls(root, opts, ui, data) {
+    var video = makeVideoEl(opts.stage);
+    var destroyed = false;
+    var session = data;
+    var hls = null;
+    var mediaRecovered = false;
+    var refreshing = false;
+    var prepOn = false;
+    var nativeMode = false;
+    var nativeMasterText = '';
+    var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
+
+    function heartbeatUrl() { return session && session.heartbeat_url; }
+    var heartbeat = attachHeartbeat(opts, heartbeatUrl, function () { silentRestart(); });
+
+    function currentMode() { return qualityPreference(); }
+
+    function updateQualityUi() {
+      var mode = currentMode();
+      var current = '';
+      if (hls && mode === 'auto' && hls.levels && hls.levels[hls.currentLevel]) {
+        current = levelName(hls.levels[hls.currentLevel]);
+      }
+      ui.controls.setQualityUi(mode, current);
+    }
+
+    function silentRestart() {
+      if (destroyed || refreshing) return;
+      refreshing = true;
+      var t = video.currentTime || 0;
+      ui.controls.showToast('جاري إعادة الاتصال…', true);
+      startPlaybackSession(opts).then(function (next) {
+        if (destroyed || !next) return;
+        session = next;
+        if (next.kind === 'hls' && next.master_url) {
+          attachSource(next.master_url, t);
+        } else if (next.stream_url) {
+          if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+          video.src = next.stream_url;
+        }
+        ui.controls.hideToast();
+      }).catch(function () {
+        ui.controls.showToast('جاري إعادة الاتصال…', true);
+      }).then(function () {
+        refreshing = false;
+      });
+    }
+
+    function attachSource(masterUrl, seekTo) {
+      if (hls) {
+        hls.loadSource(masterUrl);
+        if (seekTo > 1) {
+          hls.once(global.Hls.Events.MANIFEST_PARSED, function () {
+            video.currentTime = seekTo;
+            applyHlsQuality(hls, currentMode());
+            video.play().catch(function () {});
+          });
+        } else {
+          applyHlsQuality(hls, currentMode());
+        }
+        return;
+      }
+      video.src = masterUrl;
+      if (seekTo > 1) {
+        video.addEventListener('loadedmetadata', function once() {
+          video.removeEventListener('loadedmetadata', once);
+          video.currentTime = seekTo;
+          video.play().catch(function () {});
+        });
+      }
+    }
+
+    function onPrep() {
+      prepOn = true;
+      ui.controls.setPrepActive(true);
+      if (hls) {
+        hls.config.maxBufferLength = 600;
+        hls.startLoad();
+      }
+    }
+
+    function updatePrepNote() {
+      if (!prepOn) {
+        ui.controls.setPrepNote('');
+        return;
+      }
+      var ready = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
+      if (ready < 1) {
+        ui.controls.setPrepNote('جاري تحضير المحاضرة…');
+        return;
+      }
+      var mins = Math.floor(ready / 60);
+      ui.controls.setPrepNote(mins >= 1
+        ? ('جاهز للمشاهدة: ' + mins + ' دقيقة')
+        : ('جاهز للمشاهدة: ' + Math.floor(ready) + ' ثانية'));
+    }
+
+    var prepPoll = setInterval(updatePrepNote, 1000);
+
+    function onQuality(mode) {
+      saveQualityPreference(mode);
+      if (hls) applyHlsQuality(hls, mode);
+      else if (nativeMode) applyNativeQuality(mode);
+      updateQualityUi();
+    }
+
+    function applyNativeQuality(mode) {
+      if (!nativeMasterText || !session.master_url) return;
+      var t = video.currentTime || 0;
+      var url = session.master_url;
+      if (mode !== 'auto') {
+        var re = mode === 'high' ? /\/hls\/high\// : /\/hls\/low\//;
+        nativeMasterText.split(/\r?\n/).forEach(function (line) {
+          if (re.test(line)) url = line.trim();
+        });
+      }
+      video.src = url;
+      video.addEventListener('loadedmetadata', function once() {
+        video.removeEventListener('loadedmetadata', once);
+        if (t > 1) video.currentTime = t;
+        video.play().catch(function () {});
+      });
+    }
+
+    ui.controls.enableHls({ onQuality: onQuality, onPrep: onPrep });
+    updateQualityUi();
+
+    video.addEventListener('canplay', function onReady() {
+      video.removeEventListener('canplay', onReady);
+      ui.loader.finish();
+    });
+
+    heartbeat.start(data.heartbeat_interval || 120);
+
+    var Hls = global.Hls;
+    if (Hls && Hls.isSupported()) {
+      hls = new Hls(hlsPlayerConfig());
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MEDIA_ATTACHED, function () {
+        hls.loadSource(session.master_url);
+      });
+      hls.on(Hls.Events.MANIFEST_PARSED, function () {
+        applyHlsQuality(hls, currentMode());
+        updateQualityUi();
+        ui.loader.finish();
+      });
+      hls.on(Hls.Events.LEVEL_SWITCHED, function () { updateQualityUi(); });
+      hls.on(Hls.Events.ERROR, function (_ev, error) {
+        if (!error) return;
+        if (error.response && error.response.code === 403) {
+          silentRestart();
+          return;
+        }
+        if (!error.fatal) return;
+        if (error.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          ui.controls.showToast('جاري إعادة الاتصال…', true);
+          try { hls.startLoad(); } catch (e) { silentRestart(); }
+          return;
+        }
+        if (error.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          if (!mediaRecovered) {
+            mediaRecovered = true;
+            try { hls.recoverMediaError(); } catch (e) {}
+            return;
+          }
+        }
+        if (opts.onError) opts.onError('تعذّر تشغيل الفيديو');
+      });
+      hls.on(Hls.Events.FRAG_LOADED, function () { ui.controls.hideToast(); });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      nativeMode = true;
+      fetch(session.master_url, { credentials: 'same-origin' }).then(function (res) {
+        return res.ok ? res.text() : '';
+      }).then(function (text) {
+        nativeMasterText = text || '';
+        applyNativeQuality(currentMode());
+      }).catch(function () {
+        video.src = session.master_url;
+      });
+      video.addEventListener('error', function () {
+        if (!destroyed) ui.controls.showToast('جاري إعادة الاتصال…', true);
+      });
+    } else {
+      heartbeat.stop();
+      clearInterval(prepPoll);
+      unbind();
+      video.remove();
+      throw new Error('هذا المتصفح لا يدعم تشغيل الفيديو المتدرج');
+    }
+
+    return {
+      togglePlay: function () {
+        if (video.paused) video.play().catch(function () {});
+        else video.pause();
+      },
+      toggleMute: function () {
+        video.muted = !video.muted;
+        return video.muted;
+      },
+      seek: function (ratio) {
+        if (!video.duration) return;
+        video.currentTime = ratio * video.duration;
+      },
+      seekOffset: function (seconds) {
+        if (!video.duration) return;
+        video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+      },
+      setSpeed: function (rate) {
+        video.playbackRate = rate;
+      },
+      destroy: function () {
+        destroyed = true;
+        heartbeat.stop();
+        clearInterval(prepPoll);
+        unbind();
+        if (hls) {
+          try { hls.destroy(); } catch (e) {}
+          hls = null;
+        }
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.remove();
+      },
+    };
+  }
+
   function loadYoutubeApi() {
     if (global.YT && global.YT.Player) return Promise.resolve();
     if (ytApiLoading) return ytApiLoading;
@@ -250,84 +883,6 @@
       document.head.appendChild(tag);
     });
     return ytApiLoading;
-  }
-
-  function engineMp4(root, opts, ui) {
-    var video = document.createElement('video');
-    video.playsInline = true;
-    video.setAttribute('playsinline', '');
-    video.setAttribute('controlsList', 'nodownload noremoteplayback');
-    video.setAttribute('disablePictureInPicture', 'true');
-    video.disablePictureInPicture = true;
-    // Custom chrome only — never expose native download/share UI.
-    video.removeAttribute('controls');
-    opts.stage.appendChild(video);
-
-    var poll = null;
-    var destroyed = false;
-
-    return fetch(opts.startUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'X-CSRF-TOKEN': opts.csrfToken, 'Accept': 'application/json' },
-    })
-      .then(function (res) {
-        if (!res.ok) return failure(res, 'تعذّر بدء التشغيل');
-        return res.json();
-      })
-      .then(function (data) {
-        if (destroyed) return null;
-        if (!data || !data.stream_url) throw new Error('تعذّر بدء التشغيل');
-        video.src = data.stream_url;
-        video.load();
-
-        video.addEventListener('canplay', function onReady() {
-          video.removeEventListener('canplay', onReady);
-          ui.loader.finish();
-        });
-        video.addEventListener('play', function () { ui.controls.setPlaying(true); });
-        video.addEventListener('pause', function () { ui.controls.setPlaying(false); });
-        video.addEventListener('ended', function () { ui.controls.setPlaying(false); });
-        video.addEventListener('error', function () {
-          if (opts.onError) opts.onError('تعذّر تشغيل الفيديو');
-        });
-
-        poll = setInterval(function () {
-          ui.controls.setTime(video.currentTime || 0, video.duration || 0);
-        }, 400);
-
-        root.addEventListener('smp:visibility-hide', function () { video.pause(); });
-
-        return {
-          togglePlay: function () {
-            if (video.paused) video.play().catch(function () {});
-            else video.pause();
-          },
-          toggleMute: function () {
-            video.muted = !video.muted;
-            return video.muted;
-          },
-          seek: function (ratio) {
-            if (!video.duration) return;
-            video.currentTime = ratio * video.duration;
-          },
-          seekOffset: function (seconds) {
-            if (!video.duration) return;
-            video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
-          },
-          setSpeed: function (rate) {
-            video.playbackRate = rate;
-          },
-          destroy: function () {
-            destroyed = true;
-            if (poll) clearInterval(poll);
-            video.pause();
-            video.removeAttribute('src');
-            video.load();
-            video.remove();
-          },
-        };
-      });
   }
 
   function engineYoutube(root, opts, ui, youtubeId) {
@@ -453,7 +1008,6 @@
       opts.stage.appendChild(s);
     });
 
-    // Drive has no public seek API — keep only platform fullscreen control.
     ui.controls.destroy();
     var fsOnly = document.createElement('div');
     fsOnly.className = 'smp-controls';
@@ -499,7 +1053,7 @@
    * @param {string} opts.resourceId encrypted route key
    * @param {string} [opts.kind] mp4|youtube|drive|external — if omitted, resolve API is called
    * @param {string} [opts.resolveUrl]
-   * @param {string} [opts.startUrl] required for mp4
+   * @param {string} [opts.startUrl] required for mp4/hls
    * @param {string} [opts.youtubeId]
    * @param {string} [opts.embedUrl]
    * @param {string} [opts.openUrl]
@@ -556,7 +1110,7 @@
     function boot(payload) {
       var kind = payload.kind;
       var starter;
-      if (kind === 'mp4') {
+      if (kind === 'mp4' || kind === 'hls') {
         if (!opts.startUrl) throw new Error('مسار تشغيل الفيديو غير متوفر');
         starter = engineMp4(root, localOpts, ui);
       } else if (kind === 'youtube') {
@@ -579,7 +1133,7 @@
       });
     }
 
-    var ready = Promise.resolve()
+    Promise.resolve()
       .then(function () {
         if (opts.kind) {
           return {
@@ -612,7 +1166,6 @@
     };
   }
 
-  // Backward-compatible wrapper used by older call sites.
   function mountSecureVideoPlayer(legacyOpts) {
     return mountSecureMediaPlayer({
       container: legacyOpts.container,

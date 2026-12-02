@@ -168,6 +168,7 @@
 
 @push('scripts')
   <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
+  <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
   <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
   <script src="{{ asset_ver('assets/vendor/pdfjs/pdf.min.js') }}"></script>
   <script src="{{ asset_ver('assets/js/student-document-viewer.js') }}"></script>

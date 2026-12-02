@@ -13,6 +13,7 @@
 <body oncontextmenu="return false;" ondragstart="return false;">
     <div id="embedPlayerRoot"></div>
     <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
+    <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
     <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
     <script>
         (function () {
