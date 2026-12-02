@@ -8,6 +8,7 @@ use App\Models\EducationalUnit;
 use App\Models\ResourcePlacement;
 use App\Models\Subject;
 use App\Models\SubjectResource;
+use App\Services\Video\HlsTranscodeDispatcher;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,7 @@ final class ContentManager
         private readonly PlacementManager $placements,
         private readonly ExclusionManager $exclusions,
         private readonly ResourceFileStore $files,
+        private readonly HlsTranscodeDispatcher $hls,
     ) {}
 
     // ------------------------------------------------------------------ resources
@@ -101,8 +103,9 @@ final class ContentManager
         });
 
         $this->journal->note($actor, 'resource.create', "رفع «{$resource->title}»", $subject->id, $resource);
+        $this->hls->queue($resource);
 
-        return new LibraryResult("تم حفظ «{$resource->title}».", null, ['resource' => $resource]);
+        return new LibraryResult("تم حفظ «{$resource->title}».", null, ['resource' => $resource->fresh()]);
     }
 
     /**
@@ -150,6 +153,10 @@ final class ContentManager
         }
 
         $this->journal->note($actor, 'resource.update', "تعديل «{$resource->title}»", (int) $resource->subject_id, $resource);
+
+        if ($oldFileToDelete) {
+            $this->hls->queueReplacement($resource->fresh());
+        }
 
         return new LibraryResult("تم تحديث «{$resource->title}».", null, ['resource' => $resource->fresh()]);
     }

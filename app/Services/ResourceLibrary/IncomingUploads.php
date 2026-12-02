@@ -5,6 +5,8 @@ namespace App\Services\ResourceLibrary;
 use App\Models\Admin;
 use App\Models\SubjectResource;
 use App\Models\Teacher;
+use App\Services\Video\HlsArtifactStore;
+use App\Services\Video\HlsTranscodeDispatcher;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Throwable;
@@ -28,6 +30,8 @@ final class IncomingUploads
     public function __construct(
         private readonly ResourceFileStore $files,
         private readonly LibraryJournal $journal,
+        private readonly HlsTranscodeDispatcher $hls,
+        private readonly HlsArtifactStore $artifacts,
     ) {}
 
     public function directory(): string
@@ -190,10 +194,16 @@ final class IncomingUploads
         }
 
         $meta = $this->meta($path);
+        $previousUrl = (string) $resource->url;
         $source = $this->files->ingest($resource->type, $path, null, null, $meta['original_filename'] ?? $resource->original_filename);
 
         $resource->forceFill($source + ['processing_status' => 'ready'])->save();
         $this->missingCache = [];
+
+        if ($previousUrl !== '' && $previousUrl !== $resource->url) {
+            $this->artifacts->purgeForUrl($previousUrl);
+        }
+        $this->hls->queueReplacement($resource->fresh());
 
         $this->journal->note($actor, 'resource.relink', "ربط ملف مرفوع سابقاً بالمورد «{$resource->title}»", (int) $resource->subject_id, $resource, [
             'from' => $path,

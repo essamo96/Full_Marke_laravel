@@ -118,6 +118,10 @@ final class HlsArtifactStore
 
     public function purgePublished(string $uuid): void
     {
+        if ($uuid === '') {
+            return;
+        }
+
         $this->deleteDirectory($this->paths->hlsDir($uuid));
         $parent = $this->paths->resourceDir($uuid);
         $this->deleteDirectoryIfEmpty($parent);
@@ -129,6 +133,15 @@ final class HlsArtifactStore
         }
 
         $this->purgeTmp($uuid);
+    }
+
+    public function purgeForUrl(string $url): void
+    {
+        if ($url === '' || preg_match('#^https?://#i', $url)) {
+            return;
+        }
+
+        $this->purgePublished($this->paths->uuidFromUrl($url));
     }
 
     public function masterExists(string $uuid): bool

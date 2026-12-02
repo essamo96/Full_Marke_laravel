@@ -3,6 +3,7 @@
 namespace App\Services\ResourceLibrary;
 
 use App\Models\SubjectResource;
+use App\Services\Video\HlsArtifactStore;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -105,6 +106,7 @@ final class ResourceFileStore
 
         $this->disk()->delete($resource->url);
         $this->disk()->deleteDirectory(config('resource_library.directory')."/{$resource->id}");
+        app(HlsArtifactStore::class)->purgeForUrl((string) $resource->url);
     }
 
     public function size(string $path): ?int

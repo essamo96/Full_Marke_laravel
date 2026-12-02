@@ -100,6 +100,7 @@ return [
     |
     */
     'video' => [
+        'enabled' => filter_var(env('VIDEO_TRANSCODE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
         'queue' => env('VIDEO_QUEUE', 'videos'),
         'connection' => env('VIDEO_QUEUE_CONNECTION') ?: null,
         'timeout' => (int) env('VIDEO_TRANSCODE_TIMEOUT', 4 * 3600),
