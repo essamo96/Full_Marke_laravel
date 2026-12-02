@@ -6,6 +6,7 @@ use App\Enums\HlsStatus;
 use App\Models\SubjectResource;
 use App\Services\Video\FfprobeVideoInspector;
 use App\Services\Video\HlsArtifactStore;
+use App\Services\Video\HlsFfmpegPlan;
 use App\Services\Video\HlsPaths;
 use App\Services\Video\HlsProgressTracker;
 use App\Services\Video\HlsTranscodeCommandBuilder;
@@ -154,7 +155,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
 
         $plan = $builder->build($info, $inputAbs, $tmpAbs, $keyInfoAbs);
 
-        $this->runFfmpeg($plan->arguments, $info->duration, $binaries, $resource);
+        $this->runFfmpeg($plan, $info->duration, $binaries, $resource, $inputAbs);
 
         $artifacts->publish($uuid);
 
@@ -178,9 +179,14 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         ])->save();
     }
 
-    private function runFfmpeg(array $arguments, float $duration, MediaBinaries $binaries, SubjectResource $resource): void
-    {
-        $process = new Process(array_merge([$binaries->ffmpeg()], $arguments));
+    private function runFfmpeg(
+        HlsFfmpegPlan $plan,
+        float $duration,
+        MediaBinaries $binaries,
+        SubjectResource $resource,
+        string $inputAbs,
+    ): void {
+        $process = new Process(array_merge([$binaries->ffmpeg()], $plan->arguments));
         $process->setTimeout($this->timeout);
         $process->setIdleTimeout(null);
 
@@ -198,31 +204,35 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
             }
 
             $stderr .= $buffer;
-            if (strlen($stderr) > 8000) {
-                $stderr = substr($stderr, -4000);
+            if (strlen($stderr) > 12000) {
+                $stderr = substr($stderr, -6000);
             }
         });
 
         if (! $process->isSuccessful()) {
             $raw = trim($stderr) !== '' ? trim($stderr) : trim($process->getErrorOutput());
             $summary = $this->summarizeFfmpegError($raw);
+            $exit = $process->getExitCode();
 
-            Log::error('HLS FFmpeg failed', [
+            Log::error("HLS FFmpeg failed resource=#{$resource->id} exit={$exit}: {$summary}", [
                 'resource_id' => $resource->id,
-                'exit_code' => $process->getExitCode(),
+                'input' => $inputAbs,
+                'filter' => $plan->filterComplex,
+                'var_stream_map' => $plan->varStreamMap,
+                'exit_code' => $exit,
                 'summary' => $summary,
-                'stderr_tail' => mb_substr($raw, -2000),
+                'stderr_tail' => mb_substr($raw, -2500),
             ]);
 
             throw new HlsTranscodeException(
                 'فشل التحويل'.($summary !== '' ? ': '.$summary : '.'),
-                retryable: $this->isTransientFfmpegFailure($summary.$raw),
+                retryable: $this->isTransientFfmpegFailure($summary."\n".$raw),
             );
         }
     }
 
     /**
-     * Keep hls_error readable: encoder/open lines, not the whole FFmpeg dump.
+     * Keep hls_error readable: encoder/filter lines, not the whole FFmpeg dump.
      */
     private function summarizeFfmpegError(string $stderr): string
     {
@@ -235,7 +245,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
                 continue;
             }
             if (preg_match(
-                '/error while opening encoder|incorrect parameters|error sending frames|width not divisible|height not divisible|not divisible by 2|invalid argument|could not (open|write)|no such file|cannot open|does not support|possible decoding error|generic error in an external library/i',
+                '/error while opening encoder|incorrect parameters|error sending frames|width not divisible|height not divisible|not divisible by 2|invalid argument|could not (open|write)|no such file|cannot open|does not support|possible decoding error|generic error in an external library|error when evaluating|error evaluating|error reinitializing filters|error initializing|failed to configure|no such filter|unrecognized option|undefined constant|impossible to convert|conversion failed|error parsing|failed to inject frame|matching filters/i',
                 $line
             )) {
                 $useful[] = $line;
@@ -243,7 +253,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         }
 
         $snippet = $useful !== []
-            ? implode(' | ', array_slice($useful, -6))
+            ? implode(' | ', array_slice($useful, -8))
             : mb_substr($stderr, -800);
 
         return mb_substr($snippet, 0, 1500);
@@ -251,7 +261,10 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
 
     private function isTransientFfmpegFailure(string $text): bool
     {
-        if (preg_match('/error while opening encoder|incorrect parameters such as bit_rate, rate, width or height|not divisible by 2|does not support/i', $text)) {
+        if (preg_match(
+            '/error while opening encoder|incorrect parameters such as bit_rate, rate, width or height|not divisible by 2|does not support|error when evaluating|error evaluating|error reinitializing filters|error initializing|no such filter|unrecognized option|undefined constant|failed to configure|failed to inject frame/i',
+            $text
+        )) {
             return false;
         }
 

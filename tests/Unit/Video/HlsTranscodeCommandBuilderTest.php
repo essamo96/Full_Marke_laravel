@@ -62,9 +62,10 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame('96', $this->valueAfter($plan->arguments, '-g:v:0'));
         $this->assertStringContainsString('min(ih\,360)', $plan->filterComplex);
         $this->assertStringNotContainsString('min(ih\,480)', $plan->filterComplex);
+        $this->assertStringContainsString('scale=trunc(iw/2)*2:trunc(ih/2)*2', $plan->filterComplex);
         $this->assertStringContainsString('setsar=1', $plan->filterComplex);
         $this->assertStringContainsString('format=yuv420p', $plan->filterComplex);
-        $this->assertStringContainsString('force_divisible_by=2', $plan->filterComplex);
+        $this->assertStringNotContainsString("h='max", $plan->filterComplex);
     }
 
     public function test_odd_source_dimensions_become_even_for_libx264(): void
@@ -76,10 +77,11 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame(0, $plan->renditions['high']['width'] % 2);
         $this->assertSame(0, $plan->renditions['low']['width'] % 2);
         $this->assertSame(0, $plan->renditions['low']['height'] % 2);
-        $this->assertStringContainsString("2*floor(min(ih\,1080)/2)", $plan->filterComplex);
+        $this->assertStringContainsString('min(ih\,1080)', $plan->filterComplex);
+        $this->assertStringContainsString('scale=trunc(iw/2)*2:trunc(ih/2)*2', $plan->filterComplex);
         $this->assertSame(2, substr_count($plan->filterComplex, 'format=yuv420p'));
         $this->assertSame(2, substr_count($plan->filterComplex, 'setsar=1'));
-        $this->assertSame(2, substr_count($plan->filterComplex, 'force_divisible_by=2'));
+        $this->assertStringNotContainsString('force_divisible_by', $plan->filterComplex);
     }
 
     public function test_odd_height_is_floored_not_upscaled(): void

@@ -149,15 +149,15 @@ final class HlsTranscodeCommandBuilder
     /**
      * Cap height without upscaling, keep AR, force even W×H, square pixels, 8-bit 4:2:0.
      *
-     * `scale=-2:H` is a no-op when the source is already H tall, so an odd
-     * width (phone/screen recordings, anamorphic SAR) reaches libx264 and it
-     * refuses to open: "incorrect parameters such as bit_rate, rate, width or height".
-     * Named h then w (so `oh` is known), plus force_divisible_by=2, always evenifies.
+     * FFmpeg 7.0.2-static rejects quoted scale expressions that also backslash-escape
+     * commas (`h='max(2\,…)'`) with "Error when evaluating the expression" and exits
+     * in well under a second. Unquoted `min(ih\,H)` plus a second even-clamp scale
+     * is valid on 4.x–8.x and still evenifies odd widths when the first scale is a no-op.
      */
     private function videoFilter(int $height, bool $needFpsFilter, float $fps): string
     {
         $cap = max(2, $height);
-        $scale = "scale=h='max(2\\,2*floor(min(ih\\,{$cap})/2))':w='max(2\\,2*round(iw*if(gt(sar\\,0)\\,sar\\,1)*oh/ih/2))':force_divisible_by=2,setsar=1,format=yuv420p";
+        $scale = "scale=-2:min(ih\\,{$cap}),scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p";
 
         if ($needFpsFilter) {
             $fpsValue = rtrim(rtrim(sprintf('%.4f', $fps), '0'), '.');
