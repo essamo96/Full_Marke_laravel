@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Student;
 use App\Services\StudentDeviceGuard;
 use App\Support\StudentDeviceLock;
+use App\Support\SupportContact;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -58,10 +59,17 @@ class LoginController extends Controller
             ])->onlyInput('email');
         }
 
+        // Unknown browser (new, or its device cookie was cleared): prove it by email code.
         if (StudentDeviceLock::needsChallenge($request, $student)) {
             if ($denied = $devices->denyIfCannotReplace($request, $student)) {
+                // Quota used up: the passkey (survives a cookie wipe) is the way back in; else support.
                 return back()->withErrors([
                     'email' => $denied,
+                ])->with('device_recovery', [
+                    'passkey' => $devices->hasPasskey($student),
+                    'support_url' => SupportContact::whatsappUrl(
+                        'مرحباً، أنا '.($student->full_name_ar ?: $student->email).' ولا أستطيع الدخول إلى منصة Full Mark: تجاوزت حد استبدال الأجهزة بعد مسح بيانات المتصفح. أرجو إعادة ضبط أجهزتي.'
+                    ),
                 ])->onlyInput('email');
             }
 
@@ -72,7 +80,7 @@ class LoginController extends Controller
 
             StudentDeviceLock::beginChallenge($request, $student, $request->boolean('remember'));
 
-            return redirect()->route('student.device-otp')->with('status', 'جهاز جديد — أدخل الرمز المرسل إلى بريدك لتفعيله.');
+            return redirect()->route('student.device-otp')->with('status', $devices->challengeMessage($student));
         }
 
         Auth::guard('student')->attempt($credentials, $request->boolean('remember'));

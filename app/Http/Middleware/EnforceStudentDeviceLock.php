@@ -40,7 +40,12 @@ class EnforceStudentDeviceLock
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            $message = 'تم تسجيل خروجك — تم فتح هذا الحساب من جهاز آخر.';
+            // Say what actually happened: "another device" only when one really took this slot.
+            $message = match (true) {
+                $deviceMismatch && $deviceId === '' => 'لم نتعرّف على هذا المتصفح — غالباً لأن بيانات التصفح (الكوكيز) مُسحت. سجّل الدخول مرة أخرى لتأكيده.',
+                $deviceMismatch => 'تم إلغاء اعتماد هذا المتصفح: فُعِّل حسابك على جهاز آخر أو أعادت الإدارة ضبط أجهزتك. سجّل الدخول للتحقق من جديد.',
+                default => 'تم تسجيل خروجك — فُعِّل حسابك على جهاز آخر أو أنهت الإدارة جلساتك. سجّل الدخول مرة أخرى.',
+            };
 
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json(['message' => $message], 401);

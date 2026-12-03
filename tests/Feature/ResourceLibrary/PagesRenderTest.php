@@ -127,7 +127,7 @@ class PagesRenderTest extends TestCase
             ->assertSee('data-resource-open="link"', false)
             ->assertSee('حفظ على حسابي')
             ->assertSee('fmaSavedDrawer', false)
-            ->assertSee('محاضراتي المحفوظة')
+            ->assertSee('التنزيلات')
             ->getContent();
 
         $this->assertStringNotContainsString('onclick="openLessonLink', $html);

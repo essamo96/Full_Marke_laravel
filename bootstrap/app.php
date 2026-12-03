@@ -44,6 +44,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'student.verified' => \App\Http\Middleware\EnsureEmailIsVerified::class,
             'student.device-lock' => \App\Http\Middleware\EnforceStudentDeviceLock::class,
             'student.referrer-policy' => \App\Http\Middleware\SetStudentReferrerPolicy::class,
+            'telegram.webhook' => \App\Http\Middleware\VerifyTelegramWebhookSecret::class,
+            'telegram.mini-app' => \App\Http\Middleware\AuthenticateTelegramMiniApp::class,
+        ]);
+
+        $middleware->validateCsrfTokens(except: [
+            'api/telegram/webhook',
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request) {

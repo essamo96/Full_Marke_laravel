@@ -20,6 +20,7 @@ class StudentPlayerChromeTest extends TestCase
         $this->assertStringContainsString('requestMediaPlay', $js);
         $this->assertStringContainsString('playFromUserTap', $js);
         $this->assertStringContainsString('isVideoPlaying', $js);
+        $this->assertStringContainsString('opts.initialQuality', $js);
         $this->assertStringNotContainsString('flex:1 1 100%;order:8', $js);
         $this->assertDoesNotMatchRegularExpression('/\.smp-controls\{[^}]*flex-wrap:wrap/', $js);
     }

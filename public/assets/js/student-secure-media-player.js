@@ -798,12 +798,13 @@
     };
   }
 
-  function hlsPlayerConfig() {
+  function hlsPlayerConfig(initialQuality) {
     var mobile = isMobilePlayer();
+    var preferLow = initialQuality === 'low' || (mobile && initialQuality !== 'high');
     return {
       enableWorker: !mobile,
-      startLevel: 0,
-      abrEwmaDefaultEstimate: mobile ? 300000 : 500000,
+      startLevel: initialQuality === 'high' ? -1 : 0,
+      abrEwmaDefaultEstimate: preferLow ? 300000 : (initialQuality === 'high' ? 2500000 : 500000),
       capLevelToPlayerSize: mobile,
       testBandwidth: !mobile,
       maxBufferLength: mobile ? 18 : 60,
@@ -882,7 +883,13 @@
     function heartbeatUrl() { return session && session.heartbeat_url; }
     var heartbeat = attachHeartbeat(opts, heartbeatUrl, function () { silentRestart(); });
 
-    function currentMode() { return qualityPreference(); }
+    var sessionQuality = (opts.initialQuality === 'low' || opts.initialQuality === 'high' || opts.initialQuality === 'auto')
+      ? opts.initialQuality
+      : null;
+    function currentMode() {
+      if (sessionQuality) return sessionQuality;
+      return qualityPreference();
+    }
 
     function updateQualityUi() {
       var mode = currentMode();
@@ -990,6 +997,7 @@
     }
 
     function onQuality(mode) {
+      sessionQuality = mode;
       saveQualityPreference(mode);
       if (pinnedSaved) {
         // "Auto" or the saved quality keep playing the local copy; only the
@@ -1048,7 +1056,7 @@
 
     var Hls = global.Hls;
     if (Hls && Hls.isSupported()) {
-      var hlsCfg = hlsPlayerConfig();
+      var hlsCfg = hlsPlayerConfig(currentMode());
       if (global.StudentHlsShelf && Hls.DefaultConfig && Hls.DefaultConfig.loader && global.StudentHlsShelf.has(opts.resourceId)) {
         hlsCfg.loader = global.StudentHlsShelf.loader(Hls, opts.resourceId);
       }

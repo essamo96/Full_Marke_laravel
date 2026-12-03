@@ -7,6 +7,7 @@ use App\Models\Student;
 use App\Services\StudentDeviceGuard;
 use App\Support\OtpDigits;
 use App\Support\StudentDeviceLock;
+use App\Support\SupportContact;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -17,7 +18,7 @@ class DeviceOtpController extends Controller
         $this->middleware('guest:student');
     }
 
-    public function show(Request $request)
+    public function show(Request $request, StudentDeviceGuard $devices)
     {
         $challenge = StudentDeviceLock::pullChallenge($request);
         if (! $challenge) {
@@ -31,8 +32,17 @@ class DeviceOtpController extends Controller
             return redirect()->route('student.login');
         }
 
+        $wouldReplace = $devices->wouldReplace($student);
+
         return view('student.auth.device-otp', [
             'email' => $student->email,
+            'wouldReplace' => $wouldReplace,
+            'replacementsLeft' => $devices->replacementsRemaining($student),
+            'replacementDays' => (int) config('student_devices.replacement_window_days', 30),
+            // a passkey saved on this device can take the old slot back without spending a replacement
+            'offerPasskey' => $wouldReplace && $devices->hasPasskey($student),
+            'remember' => $challenge['remember'],
+            'supportUrl' => SupportContact::whatsappUrl('مرحباً، أحتاج مساعدة في تأكيد جهازي على منصة Full Mark.'),
         ]);
     }
 

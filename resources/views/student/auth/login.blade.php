@@ -9,6 +9,19 @@
           @if ($errors->any())
             <div class="alert alert-danger">{{ $errors->first() }}</div>
           @endif
+          @if ($recovery = session('device_recovery'))
+            {{-- Device-replacement quota used up: the way back is a passkey (it survives a cookie wipe) or support. --}}
+            <div class="alert alert-warning d-flex flex-column gap-2" role="status">
+              @if (! empty($recovery['passkey']))
+                <span><i class="bi bi-fingerprint"></i> لديك مفتاح مرور: اضغط «الدخول بمفتاح المرور» بالأسفل لاستعادة جهازك.</span>
+              @endif
+              @if (! empty($recovery['support_url']))
+                <a href="{{ $recovery['support_url'] }}" target="_blank" rel="noopener" class="btn btn-sm btn-success align-self-start">
+                  <i class="bi bi-whatsapp"></i> تواصل مع الدعم الفني لإعادة ضبط أجهزتك
+                </a>
+              @endif
+            </div>
+          @endif
 
           <!-- Login Form -->
           <form id="studentLoginForm" method="POST" action="{{ route('student.login.submit') }}">

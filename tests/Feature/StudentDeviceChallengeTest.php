@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Responses\StudentPasskeyLoginResponse;
 use App\Mail\StudentNewDeviceMail;
 use App\Mail\StudentVerificationMail;
 use App\Models\EmailVerificationCode;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Laravel\Passkeys\Passkey;
 use Tests\TestCase;
 
 class StudentDeviceChallengeTest extends TestCase
@@ -299,6 +301,209 @@ class StudentDeviceChallengeTest extends TestCase
         $this->assertStringContainsString('PublicKeyCredential', $passkeys);
     }
 
+    // ── Cleared cookies / browser data ────────────────────────────────────
+
+    public function test_cleared_cookies_lead_to_the_code_screen_with_a_clear_explanation_not_a_block(): void
+    {
+        Mail::fake();
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['old-device'])]);
+
+        // no device cookie at all = the student wiped their browser data
+        $this->from(route('student.login'))
+            ->post(route('student.login.submit'), ['email' => $student->email, 'password' => 'password'])
+            ->assertRedirect(route('student.device-otp'))
+            ->assertSessionHasNoErrors();
+        $this->assertStringContainsString('الكوكيز', (string) session('status'));
+        $this->assertGuest('student');
+
+        $this->get(route('student.device-otp'))
+            ->assertOk()
+            ->assertSee('لم نتعرّف على هذا المتصفح')
+            ->assertSee('بدلاً من جهازك السابق')
+            ->assertDontSee('جهاز آخر');
+
+        $this->post(route('student.device-otp.submit'), ['code' => $this->lastOtpCode()])
+            ->assertRedirect(route('student.dashboard'))
+            ->assertPlainCookie(StudentDeviceLock::COOKIE);
+        $this->assertAuthenticatedAs($student, 'student');
+        $this->assertSame(1, app(StudentDeviceGuard::class)->replacementsUsed($student->fresh()));
+    }
+
+    public function test_passkey_restores_the_cleared_browser_without_spending_a_replacement(): void
+    {
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['phone-1'])]);
+        $passkey = $this->passkeyFor($student, 'phone-1');
+        $resource = SubjectResource::factory()->unplaced()->create();
+        $stale = VideoAccessLog::query()->create([
+            'subject_resource_id' => $resource->id,
+            'student_id' => $student->id,
+            'session_token' => Str::random(48),
+            'device_id' => 'phone-1',
+            'ip_address' => '203.0.113.41',
+            'last_seen_at' => now(),
+            'expires_at' => now()->addHour(),
+        ]);
+
+        // the package has verified the passkey and signed in; the browser has no device cookie
+        $response = $this->passkeyLoginResponse($student, $passkey);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringContainsString('مفتاح المرور', json_decode($response->getContent(), true)['message']);
+        $this->assertAuthenticatedAs($student, 'student');
+        $this->assertSame('phone-1', session(StudentDeviceLock::SESSION_KEY));
+        $this->assertSame('phone-1', \Illuminate\Support\Facades\Cookie::queued(StudentDeviceLock::COOKIE)?->getValue());
+
+        $fresh = $student->fresh();
+        $this->assertSame(['phone-1'], $fresh->locked_device_ids, 'no slot added or dropped');
+        $this->assertNull($fresh->force_logout_after, 'other sessions are not signed out');
+        $this->assertSame(0, app(StudentDeviceGuard::class)->replacementsUsed($fresh));
+        $this->assertDatabaseHas('student_device_events', [
+            'student_id' => $student->id,
+            'event' => StudentDeviceEvent::PASSKEY_RESTORED,
+            'device_id' => 'phone-1',
+        ]);
+        $this->assertDatabaseMissing('student_device_events', ['student_id' => $student->id, 'event' => StudentDeviceEvent::REPLACED]);
+        $this->assertNotNull($stale->fresh()->closed_at, 'streams still open under the restored id are closed');
+    }
+
+    public function test_passkey_restore_works_even_when_the_replacement_quota_is_used_up(): void
+    {
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['phone-1'])]);
+        $this->spendReplacement($student);
+
+        $response = $this->passkeyLoginResponse($student, $this->passkeyFor($student, 'phone-1'));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertAuthenticatedAs($student, 'student');
+        $this->assertSame(['phone-1'], $student->fresh()->locked_device_ids);
+    }
+
+    public function test_a_passkey_not_linked_to_an_approved_device_falls_back_to_the_code(): void
+    {
+        Mail::fake();
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['phone-1'])]);
+
+        foreach ([null, 'removed-device'] as $link) {
+            $response = $this->passkeyLoginResponse($student, $this->passkeyFor($student, $link));
+            $data = json_decode($response->getContent(), true);
+
+            $this->assertGuest('student');
+            if ($link === null) {
+                $this->assertSame(route('student.device-otp'), $data['redirect']);
+                $this->assertStringContainsString('الكوكيز', $data['message']);
+            } else {
+                // a code was already sent for this sign-in: don't send another, point at it
+                $this->assertSame(422, $response->getStatusCode());
+                $this->assertStringContainsString('أدخل الرمز', $data['message']);
+            }
+        }
+        $this->assertSame(['phone-1'], $student->fresh()->locked_device_ids);
+        Mail::assertSent(StudentVerificationMail::class, 1);
+    }
+
+    public function test_exhausted_quota_without_a_passkey_gets_clear_arabic_support_guidance(): void
+    {
+        Mail::fake();
+        config(['portal.support_whatsapp' => '972592753338']);
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['old-device'])]);
+        $this->spendReplacement($student);
+
+        $this->from(route('student.login'))
+            ->post(route('student.login.submit'), ['email' => $student->email, 'password' => 'password'])
+            ->assertRedirect(route('student.login'))
+            ->assertSessionHasErrors('email');
+
+        $message = session('errors')->first('email');
+        $this->assertStringContainsString('لم نتعرّف على هذا المتصفح', $message);
+        $this->assertStringContainsString('تواصل مع الإدارة', $message);
+        $this->assertStringContainsString('حاول مجدداً بعد', $message);
+        $this->assertStringNotContainsString('مفتاح المرور', $message);
+        $this->assertFalse(session('device_recovery')['passkey']);
+        $this->assertStringStartsWith('https://wa.me/972592753338?text=', session('device_recovery')['support_url']);
+        $this->assertGuest('student');
+        Mail::assertNothingSent();
+
+        $this->get(route('student.login'))
+            ->assertOk()
+            ->assertSee('تواصل مع الدعم الفني لإعادة ضبط أجهزتك');
+    }
+
+    public function test_exhausted_quota_with_a_passkey_points_to_the_passkey_first(): void
+    {
+        Mail::fake();
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['old-device'])]);
+        $this->passkeyFor($student, 'old-device');
+        $this->spendReplacement($student);
+
+        $this->from(route('student.login'))
+            ->post(route('student.login.submit'), ['email' => $student->email, 'password' => 'password'])
+            ->assertSessionHasErrors('email');
+
+        $this->assertStringContainsString('الدخول بمفتاح المرور', session('errors')->first('email'));
+        $this->assertTrue(session('device_recovery')['passkey']);
+    }
+
+    public function test_a_new_passkey_is_linked_to_the_approved_device_it_was_created_on(): void
+    {
+        $student = $this->verifiedStudent(['max_devices' => 2, 'locked_device_id' => json_encode(['laptop-1'])]);
+        $passkey = $this->passkeyFor($student, null);
+
+        $request = Request::create('/user/passkeys', 'POST', [], [StudentDeviceLock::COOKIE => 'laptop-1']);
+        $this->app->instance('request', $request);
+        event(new \Laravel\Passkeys\Events\PasskeyRegistered($student, $passkey));
+        $this->assertSame('laptop-1', $passkey->fresh()->device_id);
+
+        // an unapproved browser cannot link it, and an existing link is never overwritten
+        $other = $this->passkeyFor($student, null);
+        $this->app->instance('request', Request::create('/user/passkeys', 'POST', [], [StudentDeviceLock::COOKIE => 'stranger']));
+        event(new \Laravel\Passkeys\Events\PasskeyRegistered($student, $other));
+        $this->assertNull($other->fresh()->device_id);
+
+        app(StudentDeviceGuard::class)->rememberPasskeyDevice($passkey->fresh(), $student, 'laptop-2');
+        $this->assertSame('laptop-1', $passkey->fresh()->device_id);
+    }
+
+    public function test_reverifying_a_cleared_browser_frees_its_own_old_slot_not_the_other_device(): void
+    {
+        Mail::fake();
+        $chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
+        $iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1';
+        // phone is the OLDER slot: plain oldest-first would have dropped it
+        $student = $this->verifiedStudent(['max_devices' => 2, 'locked_device_id' => json_encode(['phone-1', 'laptop-1'])]);
+        foreach (['phone-1' => $iphone, 'laptop-1' => $chrome] as $id => $ua) {
+            StudentDeviceEvent::query()->create([
+                'student_id' => $student->id, 'event' => StudentDeviceEvent::ACTIVATED, 'device_id' => $id, 'user_agent' => $ua, 'ip' => '127.0.0.1',
+            ]);
+        }
+
+        $this->withHeaders(['User-Agent' => $chrome])
+            ->post(route('student.login.submit'), ['email' => $student->email, 'password' => 'password'])
+            ->assertRedirect(route('student.device-otp'));
+        $this->withHeaders(['User-Agent' => $chrome])
+            ->post(route('student.device-otp.submit'), ['code' => $this->lastOtpCode()])
+            ->assertRedirect(route('student.dashboard'));
+
+        $ids = $student->fresh()->locked_device_ids;
+        $this->assertContains('phone-1', $ids);
+        $this->assertNotContains('laptop-1', $ids);
+        $this->assertCount(2, $ids);
+    }
+
+    public function test_a_session_that_lost_its_device_id_is_told_to_reverify_not_that_another_device_logged_in(): void
+    {
+        $student = $this->verifiedStudent(['max_devices' => 1, 'locked_device_id' => json_encode(['phone-1'])]);
+
+        // signed in (e.g. remember-me) but neither the device cookie nor the session knows the device
+        $this->actingAs($student, 'student')
+            ->withSession([StudentDeviceLock::LOGIN_STAMP => now()->timestamp])
+            ->get(route('student.dashboard'))
+            ->assertRedirect(route('student.login'));
+
+        $message = session('errors')->first('email');
+        $this->assertStringContainsString('لم نتعرّف على هذا المتصفح', $message);
+        $this->assertStringNotContainsString('جهاز آخر', $message);
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -332,6 +537,41 @@ class StudentDeviceChallengeTest extends TestCase
         $this->assertNotEmpty($code);
 
         return $code;
+    }
+
+    private function passkeyFor(Student $student, ?string $deviceId): Passkey
+    {
+        $passkey = new Passkey;
+        $passkey->forceFill([
+            'user_id' => $student->id,
+            'name' => 'Test passkey',
+            'credential_id' => Str::random(40),
+            'credential' => ['publicKey' => 'test'],
+            'device_id' => $deviceId,
+        ])->save();
+
+        return $passkey;
+    }
+
+    /** What laravel/passkeys hands over after a verified passkey sign-in on a browser without a device cookie. */
+    private function passkeyLoginResponse(Student $student, Passkey $passkey): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->actingAs($student, 'student');
+        $request = Request::create('/passkeys/login', 'POST');
+        $request->headers->set('Accept', 'application/json');
+        $request->setLaravelSession($this->app['session.store']);
+        $request->attributes->set(StudentDeviceLock::PASSKEY_ATTRIBUTE, $passkey);
+
+        return app(StudentPasskeyLoginResponse::class)->toResponse($request);
+    }
+
+    private function spendReplacement(Student $student): void
+    {
+        StudentDeviceEvent::query()->create([
+            'student_id' => $student->id,
+            'event' => StudentDeviceEvent::REPLACED,
+            'ip' => '127.0.0.1',
+        ]);
     }
 
     private function guardRequest(string $ip = '127.0.0.1'): Request

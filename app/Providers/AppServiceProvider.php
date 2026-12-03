@@ -4,13 +4,17 @@ namespace App\Providers;
 
 use App\Http\Responses\StudentPasskeyLoginResponse;
 use App\Models\Student;
+use App\Services\StudentDeviceGuard;
+use App\Support\StudentDeviceLock;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
 use Laravel\Passkeys\Contracts\PasskeyUser;
+use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passkeys\Passkey;
 use Laravel\Passkeys\Passkeys;
 
@@ -53,7 +57,21 @@ class AppServiceProvider extends ServiceProvider
                 ]);
             }
 
+            // the login response needs to know WHICH passkey signed in (device restore after a cookie wipe)
+            $request->attributes->set(StudentDeviceLock::PASSKEY_ATTRIBUTE, $passkey);
+
             return true;
+        });
+
+        // A passkey created from the profile page belongs to the approved device it was made on.
+        Event::listen(PasskeyRegistered::class, function (PasskeyRegistered $event) {
+            if ($event->user instanceof Student && app()->bound('request')) {
+                app(StudentDeviceGuard::class)->rememberPasskeyDevice(
+                    $event->passkey,
+                    $event->user,
+                    StudentDeviceLock::read(request())
+                );
+            }
         });
 
         \Illuminate\Support\Facades\View::composer(['layouts.partials.admin-header', 'layouts.partials.admin-sidebar'], function ($view) {

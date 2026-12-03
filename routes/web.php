@@ -80,4 +80,6 @@ Route::middleware(['site.locale', 'site.maintenance'])->group(function () {
     require __DIR__.'/guardian.php';
 });
 
+require __DIR__.'/telegram.php';
+
 require __DIR__.'/admin.php';

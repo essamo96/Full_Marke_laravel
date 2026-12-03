@@ -1,0 +1,206 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Registration;
+use App\Models\Student;
+use App\Models\TelegramAccount;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
+use Tests\Concerns\BuildsLibraryScenario;
+use Tests\TestCase;
+
+class TelegramBotTest extends TestCase
+{
+    use BuildsLibraryScenario;
+    use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'telegram.bot_token' => '123:test-token',
+            'telegram.webhook_secret' => 'hook-secret',
+        ]);
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 9]], 200),
+        ]);
+    }
+
+    public function test_webhook_rejects_missing_or_wrong_secret(): void
+    {
+        $this->postJson(route('telegram.webhook'), ['update_id' => 1])->assertForbidden();
+
+        $this->postJson(route('telegram.webhook'), ['update_id' => 1], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'wrong',
+        ])->assertForbidden();
+    }
+
+    public function test_start_asks_for_identifier_then_password_and_links_a_paid_student(): void
+    {
+        $s = $this->scenario();
+        $student = $s['students']['A'];
+        $student->forceFill(['email_verified_at' => now(), 'status' => 1])->save();
+
+        $this->pushUpdate($this->message('/start'))->assertOk();
+        $account = TelegramAccount::query()->where('telegram_chat_id', 1001)->first();
+        $this->assertNotNull($account);
+        $this->assertSame(TelegramAccount::STATE_AWAIT_IDENTIFIER, $account->state);
+
+        $this->pushUpdate($this->message($student->email))->assertOk();
+        $this->assertSame(TelegramAccount::STATE_AWAIT_PASSWORD, $account->fresh()->state);
+
+        $this->pushUpdate($this->message('password', 44))->assertOk();
+
+        $account->refresh();
+        $this->assertSame($student->id, $account->student_id);
+        $this->assertSame(TelegramAccount::STATE_IDLE, $account->state);
+        $this->assertNull($account->temp_identifier);
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'deleteMessage')
+            && (int) $request['message_id'] === 44);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage')
+            && str_contains((string) $request['text'], 'تم الربط'));
+    }
+
+    public function test_unpaid_student_is_rejected_and_not_linked(): void
+    {
+        $student = Student::factory()->create([
+            'email_verified_at' => now(),
+            'status' => 1,
+        ]);
+        Registration::factory()->create([
+            'student_id' => $student->id,
+            'status' => 'pending',
+            'amount_paid' => 0,
+        ]);
+
+        $this->pushUpdate($this->message('/start'));
+        $this->pushUpdate($this->message($student->email));
+        $this->pushUpdate($this->message('password', 8));
+
+        $account = TelegramAccount::query()->where('telegram_chat_id', 1001)->first();
+        $this->assertNull($account->student_id);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage')
+            && str_contains((string) $request['text'], 'تسديد الرسوم'));
+    }
+
+    public function test_invalid_password_does_not_link_and_deletes_the_password_message(): void
+    {
+        $student = Student::factory()->create(['email_verified_at' => now(), 'status' => 1]);
+        RateLimiter::clear('telegram-login:1001');
+
+        $this->pushUpdate($this->message('/start'));
+        $this->pushUpdate($this->message($student->email));
+        $this->pushUpdate($this->message('wrong-password', 12));
+
+        $account = TelegramAccount::query()->where('telegram_chat_id', 1001)->first();
+        $this->assertNull($account->student_id);
+        $this->assertSame(TelegramAccount::STATE_AWAIT_IDENTIFIER, $account->state);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'deleteMessage'));
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage')
+            && str_contains((string) $request['text'], 'غير صحيحة'));
+    }
+
+    public function test_group_callback_lists_units_then_materials(): void
+    {
+        $s = $this->scenario();
+        $student = $s['students']['A'];
+        $student->forceFill(['email_verified_at' => now(), 'status' => 1])->save();
+        $resource = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'title' => 'محاضرة الجبر',
+            'type' => 'video',
+            'processing_status' => 'ready',
+        ]);
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'telegram_user_id' => 77,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $this->pushUpdate($this->callback('g:'.$s['groupA']->id))->assertOk();
+        Http::assertSent(function ($request) use ($s) {
+            if (! str_contains($request->url(), 'editMessageText') && ! str_contains($request->url(), 'sendMessage')) {
+                return false;
+            }
+            $markup = $request['reply_markup'] ?? [];
+            $flat = json_encode($markup);
+
+            return str_contains((string) $flat, 'u:'.$s['groupA']->id.':'.$s['unit']->id);
+        });
+
+        $this->pushUpdate($this->callback('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
+        Http::assertSent(function ($request) use ($resource) {
+            $flat = json_encode($request['reply_markup'] ?? []);
+
+            return str_contains((string) $flat, 'web_app')
+                && str_contains((string) $flat, 'محاضرة الجبر')
+                && str_contains((string) $flat, '/telegram/player/')
+                && ! str_contains((string) $flat, (string) $resource->url);
+        });
+    }
+
+    public function test_logout_unlinks_the_chat(): void
+    {
+        $student = Student::factory()->create(['email_verified_at' => now(), 'status' => 1]);
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $this->pushUpdate($this->message('/logout'))->assertOk();
+        $this->assertNull(TelegramAccount::query()->where('telegram_chat_id', 1001)->value('student_id'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $update
+     */
+    private function pushUpdate(array $update): \Illuminate\Testing\TestResponse
+    {
+        return $this->postJson(route('telegram.webhook'), $update, [
+            'X-Telegram-Bot-Api-Secret-Token' => 'hook-secret',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function message(string $text, int $messageId = 10): array
+    {
+        return [
+            'update_id' => random_int(1, 999999),
+            'message' => [
+                'message_id' => $messageId,
+                'text' => $text,
+                'chat' => ['id' => 1001, 'type' => 'private'],
+                'from' => ['id' => 77, 'is_bot' => false],
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function callback(string $data): array
+    {
+        return [
+            'update_id' => random_int(1, 999999),
+            'callback_query' => [
+                'id' => 'cb-'.random_int(1, 9999),
+                'data' => $data,
+                'from' => ['id' => 77, 'is_bot' => false],
+                'message' => [
+                    'message_id' => 50,
+                    'chat' => ['id' => 1001, 'type' => 'private'],
+                    'text' => 'prev',
+                ],
+            ],
+        ];
+    }
+}

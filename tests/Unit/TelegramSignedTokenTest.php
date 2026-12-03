@@ -1,0 +1,31 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Models\SubjectResource;
+use App\Services\Telegram\TelegramSignedToken;
+use Tests\TestCase;
+
+class TelegramSignedTokenTest extends TestCase
+{
+    public function test_token_round_trips_and_rejects_tampering_or_expiry(): void
+    {
+        $resource = new SubjectResource;
+        $resource->id = 42;
+
+        $tokens = app(TelegramSignedToken::class);
+        $token = $tokens->mint(7, 1001, $resource, 'player');
+
+        $parsed = $tokens->parse($token);
+        $this->assertSame(7, $parsed['sid']);
+        $this->assertSame(1001, $parsed['cid']);
+        $this->assertSame(42, $parsed['rid']);
+        $this->assertSame('player', $parsed['p']);
+
+        $this->assertNull($tokens->parse('not-a-token'));
+        $this->assertNull($tokens->parse($token.'x'));
+
+        $this->travel(2)->hours();
+        $this->assertNull($tokens->parse($token));
+    }
+}

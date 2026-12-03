@@ -34,6 +34,9 @@ class StudentDeviceLock
 
     public const MAX = 5;
 
+    /** Request attribute holding the Passkey that just signed this request in (set by the login authorizer). */
+    public const PASSKEY_ATTRIBUTE = 'student_device.passkey';
+
     /** Site-settings option key of the global ON/OFF switch. */
     public const SETTING_KEY = 'student_device_lock';
 
@@ -142,7 +145,8 @@ class StudentDeviceLock
             self::COOKIE_MINUTES,
             '/',
             config('session.domain'),
-            (bool) config('session.secure'),
+            // SESSION_SECURE_COOKIE unset -> follow the request, so the cookie is Secure on https.
+            (bool) (config('session.secure') ?? (app()->bound('request') && request()->isSecure())),
             true,
             false,
             config('session.same_site', 'lax')
@@ -158,12 +162,15 @@ class StudentDeviceLock
     /**
      * Persist this browser as an allowed device. Call only after the student
      * has proven this browser (known cookie, or Gmail OTP for a new one).
-     * If the account is already at max_devices, the oldest slot is dropped
-     * and older sessions are marked for force-logout.
+     * If the account is already at max_devices, a slot is dropped and older
+     * sessions are marked for force-logout. $preferDrop lists slots to free
+     * first (e.g. the earlier copy of this same browser, whose cookie was
+     * cleared); otherwise the oldest slot goes.
      *
+     * @param  list<string>  $preferDrop
      * @return array{dropped: list<string>, replaced: bool, added: bool}
      */
-    public static function claim(Student $student, string $deviceId): array
+    public static function claim(Student $student, string $deviceId, array $preferDrop = []): array
     {
         $empty = ['dropped' => [], 'replaced' => false, 'added' => false];
         $deviceId = self::normalize($deviceId);
@@ -178,9 +185,22 @@ class StudentDeviceLock
 
         if (! $already) {
             $ids[] = $deviceId;
-            if (count($ids) > $max) {
-                $dropped = array_values(array_slice($ids, 0, count($ids) - $max));
-                $ids = array_values(array_slice($ids, -$max));
+            $excess = count($ids) - $max;
+            if ($excess > 0) {
+                // preferred slots first, then oldest-first; never the device being claimed
+                $order = array_merge(
+                    array_values(array_filter($preferDrop, fn ($id) => in_array($id, $ids, true))),
+                    $ids
+                );
+                foreach ($order as $id) {
+                    if (count($dropped) >= $excess) {
+                        break;
+                    }
+                    if ($id !== $deviceId && ! in_array($id, $dropped, true)) {
+                        $dropped[] = $id;
+                    }
+                }
+                $ids = array_values(array_filter($ids, fn ($id) => ! in_array($id, $dropped, true)));
                 $student->force_logout_after = now();
             }
         }

@@ -21,6 +21,9 @@ class StudentDeviceEvent extends Model
 
     public const REPLACEMENT_RESET = 'replacement_reset';
 
+    /** A browser whose cookie was cleared got its old slot back via a passkey (no replacement spent). */
+    public const PASSKEY_RESTORED = 'passkey_restored';
+
     protected $fillable = [
         'student_id',
         'event',
