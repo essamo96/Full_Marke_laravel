@@ -205,7 +205,7 @@ final class ContentManager
 
         $this->journal->record($actor, 'resource.restore', "استرجاع «{$resource->title}»", $before, $subjectId, $resource);
 
-        $missing = ! $resource->isExternalLink() && $resource->url && ! $this->files->exists($resource);
+        $missing = $this->files->isMissing($resource); // a video still served by its HLS package is not missing
 
         return new LibraryResult(
             $missing

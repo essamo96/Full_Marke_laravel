@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\SiteSetting;
 use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
@@ -33,9 +34,41 @@ class StudentDeviceLock
 
     public const MAX = 5;
 
+    /** Site-settings option key of the global ON/OFF switch. */
+    public const SETTING_KEY = 'student_device_lock';
+
     public static function cap(null|int|string $maxDevices): int
     {
         return max(1, min(self::MAX, (int) ($maxDevices ?: 1)));
+    }
+
+    /**
+     * Global switch (admin: "الطلاب المتصلون الآن" screen). Defaults to ON so
+     * nothing changes for an install that never touched the setting.
+     */
+    public static function globallyEnabled(): bool
+    {
+        return filter_var(
+            SiteSetting::option(self::SETTING_KEY, config('student_devices.lock_enabled', true)),
+            FILTER_VALIDATE_BOOLEAN
+        );
+    }
+
+    /**
+     * Whether the device lock applies to this student: the per-student
+     * override (students.device_lock: 1 / 0) wins, NULL follows the global
+     * switch. When OFF the student can sign in from any browser without the
+     * new-device code, no device slot is claimed or replaced, and video
+     * sessions are not capped per device. Registered devices are kept, so
+     * turning the lock back ON restores the previous state.
+     */
+    public static function enabledFor(?Student $student): bool
+    {
+        if ($student && $student->device_lock !== null) {
+            return (bool) $student->device_lock;
+        }
+
+        return self::globallyEnabled();
     }
 
     public static function read(Request $request): string
@@ -170,7 +203,11 @@ class StudentDeviceLock
     public static function bind(Request $request, Student $student): string
     {
         $deviceId = self::read($request) ?: (string) Str::uuid();
-        self::claim($student, $deviceId);
+        // With the lock OFF the browser is still identified (cookie) for the
+        // admin's "connected now" screen, but it never takes or replaces a slot.
+        if (self::enabledFor($student)) {
+            self::claim($student, $deviceId);
+        }
 
         $updates = [
             'last_seen_at' => now(),
@@ -195,6 +232,10 @@ class StudentDeviceLock
 
     public static function allows(Student $student, string $deviceId): bool
     {
+        if (! self::enabledFor($student)) {
+            return true;
+        }
+
         $ids = $student->locked_device_ids;
         if ($ids === []) {
             return true;

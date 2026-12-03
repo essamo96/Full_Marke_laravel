@@ -17,9 +17,12 @@ trait AuthorizesStudentResourceAccess
      * the student gets a clear message instead of a bare 404, and the staff get one log line per
      * resource per day - the quality check ("missing_file") lists and switches these off.
      */
-    protected function ensureResourceFileExists(SubjectResource $resource): void
+    protected function ensureResourceFileExists(SubjectResource $resource, bool $needsOriginal = false): void
     {
-        if (! app(ResourceFileStore::class)->isMissing($resource)) {
+        // $needsOriginal: the endpoint serves the uploaded bytes themselves (MP4 fallback, download),
+        // so an HLS package alone is not enough.
+        $files = app(ResourceFileStore::class);
+        if (! ($needsOriginal ? $files->originalMissing($resource) : $files->isMissing($resource))) {
             return;
         }
 

@@ -315,7 +315,7 @@ $(document).ready(function() {
             $.ajax({
                 url: "{{ route('groups.students.remove') }}",
                 type: 'POST',
-                data: { _token: "{{ csrf_token() }}", registration_id: registrationId },
+                data: { _token: "{{ csrf_token() }}", registration_id: registrationId, group_id: "{{ Crypt::encrypt($group->id) }}" },
                 success: function (response) {
                     if (typeof toastr !== 'undefined') {
                         response.success ? toastr.success(response.message) : toastr.error(response.message);

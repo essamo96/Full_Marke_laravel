@@ -166,12 +166,16 @@ class GroupsController extends AdminController
 
         $registrations = \App\Models\Registration::with('student')
             ->where('group_id', $group->id)
+            ->withActiveStudent()
             ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
-            ->when($search, fn($q) => $q->whereHas('student', fn($sq) => $sq
-                ->where('name', 'like', "%{$search}%")
+            // students have no `name` column (the old filter threw an SQL error on every search)
+            ->when($search, fn($q) => $q->whereHas('student', fn($sq) => $sq->where(fn ($w) => $w
+                ->where('full_name_ar', 'like', "%{$search}%")
+                ->orWhere('full_name_en', 'like', "%{$search}%")
                 ->orWhere('phone', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%")
-            ))
+                ->orWhere('national_id', 'like', "%{$search}%")
+            )))
             ->latest();
 
         return DataTables::of($registrations)
@@ -293,16 +297,31 @@ class GroupsController extends AdminController
      * history — the registration (and everything already paid) stays intact,
      * it just no longer belongs to a specific group until reassigned.
      */
-    public function postRemoveFromGroup(Request $request)
+    public function postRemoveFromGroup(Request $request, StudentGroupTransferService $groups)
     {
         $data = $request->validate([
             'registration_id' => 'required|exists:registrations,id',
+            'group_id' => 'nullable',
         ]);
 
         $registration = Registration::findOrFail($data['registration_id']);
-        $registration->update(['group_id' => null]);
+        if (! $registration->group_id) {
+            return response()->json(['success' => false, 'message' => 'الطالب غير مسجل في أي مجموعة.'], 422);
+        }
 
-        return response()->json(['success' => true, 'message' => 'تم حذف الطالب من المجموعة بنجاح.']);
+        // The page sends its (encrypted) group id so a stale tab cannot pull a student
+        // out of a different group they were moved to in the meantime.
+        $groupId = filled($data['group_id'] ?? null)
+            ? $this->resolvePlainOrEncryptedId($data['group_id'])
+            : (int) $registration->group_id;
+
+        try {
+            $groups->removeFromGroup($registration, Group::findOrFail($groupId));
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'message' => 'تم حذف الطالب من المجموعة بنجاح. سجل تسجيله ومدفوعاته محفوظ.']);
     }
 
     public function getDetails($id)

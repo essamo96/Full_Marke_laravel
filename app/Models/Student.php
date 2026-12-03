@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\PasskeyAuthenticatable;
@@ -14,7 +15,7 @@ use Laravel\Passkeys\Passkeys;
 
 class Student extends Authenticatable implements PasskeyUser
 {
-    use HasFactory, Notifiable, PasskeyAuthenticatable;
+    use HasFactory, Notifiable, PasskeyAuthenticatable, SoftDeletes;
 
     protected $fillable = [
         'full_name_ar', 'full_name_en', 'national_id', 'is_child', 'guardian_id',
@@ -23,7 +24,7 @@ class Student extends Authenticatable implements PasskeyUser
         'status', 'email_verified_at', 'password', 'parent_id', 'study_branch_id',
         'locked_ip', 'locked_ip_set_at', 'last_seen_at',
         'locked_device_id', 'locked_device_id_set_at', 'force_logout_after', 'max_devices',
-        'device_replacements_reset_at',
+        'device_replacements_reset_at', 'device_lock',
     ];
 
     protected $hidden = [
@@ -43,6 +44,7 @@ class Student extends Authenticatable implements PasskeyUser
         'force_logout_after' => 'datetime',
         'max_devices' => 'integer',
         'device_replacements_reset_at' => 'datetime',
+        'device_lock' => 'boolean',
     ];
 
     /**

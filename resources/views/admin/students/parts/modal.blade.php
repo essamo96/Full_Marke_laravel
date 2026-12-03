@@ -15,7 +15,7 @@
                     <div class="mb-9 text-dark">
                         @lang('app.comfairm')
                         <strong class="text-danger fs-4 delete-target-name"></strong><br>
-                        <strong>@lang('app.nota_delete')</strong>
+                        <span class="fw-semibold">سيُنقل الطالب إلى «الطلاب المحذوفين»: لن يستطيع تسجيل الدخول، وتبقى تسجيلاته ومدفوعاته وعلاماته محفوظة ويمكن استرجاعه لاحقاً.</span>
                     </div>
                     <div class="d-flex flex-center flex-wrap">
                         <a type="button" class="btn btn-outline btn-outline-danger btn-active-danger m-2" data-bs-dismiss="modal">@lang('app.no')</a>

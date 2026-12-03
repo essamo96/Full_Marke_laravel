@@ -52,6 +52,7 @@ class GroupsController extends Controller
 
         $roster = $group->registrations()
             ->whereIn('status', self::ACTIVE_STATUSES)
+            ->withActiveStudent()
             ->with('student')
             ->get();
 

@@ -240,6 +240,8 @@
           item.querySelector('.portal-notif-text').textContent = message;
           item.querySelector('.portal-notif-text').title = message;
           list.insertAdjacentElement('afterbegin', item);
+          // keep the dropdown to the latest 5
+          while (list.children.length > 5) list.lastElementChild.remove();
         }
 
         showStudentToast(message, kind);

@@ -446,6 +446,7 @@
                                 <span class="badge badge-light fs-8">{{ __('app.now') }}</span>
                             </div>`;
                             list.insertAdjacentHTML('afterbegin', itemHtml);
+                            while (list.children.length > 5) list.lastElementChild.remove();
                         }
                     });
 
@@ -537,6 +538,7 @@
                                 <span class="badge badge-light fs-8">{{ __('app.now') }}</span>
                             </div>`;
                             list.insertAdjacentHTML('afterbegin', itemHtml);
+                            while (list.children.length > 5) list.lastElementChild.remove();
                         }
                     });
 
@@ -624,6 +626,7 @@
                                 <span class="badge badge-light fs-8">{{ __('app.now') }}</span>
                             </div>`;
                             list.insertAdjacentHTML('afterbegin', itemHtml);
+                            while (list.children.length > 5) list.lastElementChild.remove();
                         }
                     });
                 }

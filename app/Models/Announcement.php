@@ -85,6 +85,41 @@ class Announcement extends Model
             ->where('show_on_register', true)->for('students')->ordered()->get());
     }
 
+    /**
+     * Policies for the registration forms. Falls back to the built-in rules when
+     * none are active (or the table isn't migrated yet), so the "Terms &
+     * Conditions" link beside the required checkbox never points at nothing.
+     */
+    public static function forRegisterOrDefaults(): Collection
+    {
+        $policies = static::forRegister();
+
+        return $policies->isNotEmpty() ? $policies : static::defaultPolicies();
+    }
+
+    /** The academy's standard usage rules, as unsaved models (same text the install migration seeds). */
+    public static function defaultPolicies(): Collection
+    {
+        $rules = [
+            ['لا يحق لأي طالب استرداد الرسوم بعد الدفع.', 'No refund of fees after payment.',
+             'جميع الرسوم المدفوعة غير قابلة للاسترداد بعد إتمام عملية الدفع.', 'danger', 'fa-ban'],
+            ['في حال انسحاب الطالب يتم اقتطاع نصف المبلغ المدفوع.', 'Withdrawal deducts half of the amount paid.',
+             'عند انسحاب الطالب من المادة أو البرنامج يُقتطع ما نسبته 50% من المبلغ المدفوع.', 'warning', 'fa-scale-balanced'],
+            ['أي عملية تصوير أو تهريب للفيديوهات تعرّض الطالب للمساءلة القانونية.', 'Recording or leaking videos leads to legal accountability.',
+             'المحتوى التعليمي محمي بحقوق الملكية، وأي تصوير للشاشة أو نشر أو مشاركة للفيديوهات يعرّض صاحبه للمساءلة القانونية وإيقاف الحساب.', 'danger', 'fa-video-slash'],
+            ['يُفضَّل الاتصال بشبكة إنترنت بسرعة 4 ميجا فما فوق.', 'A connection of 4 Mbps or faster is recommended.',
+             'لضمان تشغيل المحاضرات بجودة عالية ودون انقطاع.', 'info', 'fa-wifi'],
+            ['لا يُنصح بحذف بيانات المتصفح الذي تم تسجيل الدخول منه.', 'Avoid clearing the data of the browser you signed in from.',
+             'حسابك مرتبط بالجهاز والمتصفح المستخدم، وحذف بياناته قد يتطلب إعادة التحقق من الجهاز.', 'warning', 'fa-shield-halved'],
+        ];
+
+        return collect($rules)->map(fn (array $r, int $i) => new static([
+            'title_ar' => $r[0], 'title_en' => $r[1], 'body_ar' => $r[2],
+            'category' => 'policy', 'tone' => $r[3], 'icon' => $r[4],
+            'audience' => 'students', 'show_on_register' => true, 'sort' => $i + 1, 'status' => true,
+        ]));
+    }
+
     protected static function remember(string $key, \Closure $query): Collection
     {
         return rescue(

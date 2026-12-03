@@ -29,9 +29,12 @@ class DeleteUnverifiedStudents extends Command
     {
         $cutoff = Carbon::now()->subHours(24);
         
-        $count = Student::whereNull('email_verified_at')
+        // Abandoned signups never become real accounts: remove them for good
+        // (a plain delete() would only archive them now that students soft-delete).
+        $count = Student::withTrashed()
+                        ->whereNull('email_verified_at')
                         ->where('created_at', '<', $cutoff)
-                        ->delete();
+                        ->forceDelete();
                         
         $this->info("Deleted {$count} unverified students.");
     }

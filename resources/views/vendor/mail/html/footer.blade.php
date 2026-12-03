@@ -14,7 +14,7 @@
         <img src="https://fullmarkacademy.com/site/images/mail/instagram.png" alt="Instagram" style="width: 24px; height: 24px;">
     </a>
     <!-- WhatsApp -->
-    <a href="https://wa.me/message/fullmarkacademy" style="display: inline-block; margin: 0 10px; text-decoration: none;">
+    <a href="{{ \App\Support\SupportContact::whatsappUrl() ?? 'https://wa.me/message/fullmarkacademy' }}" style="display: inline-block; margin: 0 10px; text-decoration: none;">
         <img src="https://fullmarkacademy.com/site/images/mail/whatsapp.png" alt="WhatsApp" style="width: 24px; height: 24px;">
     </a>
 </div>

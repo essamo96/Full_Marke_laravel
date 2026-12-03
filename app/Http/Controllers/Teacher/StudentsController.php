@@ -18,6 +18,7 @@ class StudentsController extends Controller
 
         $registrations = Registration::whereIn('group_id', $teacherGroupIds)
             ->whereIn('status', self::ACTIVE_STATUSES)
+            ->withActiveStudent()
             ->with(['student', 'group', 'subject'])
             ->get()
             ->unique('student_id');

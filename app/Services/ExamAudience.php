@@ -62,6 +62,7 @@ class ExamAudience
             ->with(['student:id,full_name_ar,full_name_en', 'group:id,name'])
             ->whereIn('group_id', $groupIds)
             ->whereIn('status', Exam::ACCESS_REGISTRATION_STATUSES)
+            ->withActiveStudent()
             ->get()
             ->filter(fn ($registration) => $registration->student)
             ->groupBy('student_id')

@@ -949,7 +949,7 @@
               </div>
               <div>
                 <h6 class="font-bold mb-1" style="color: var(--text-primary);" data-en="WhatsApp" data-ar="واتساب">WhatsApp</h6>
-                <a href="https://wa.me/970566959697" target="_blank" class="text-decoration-none opacity-75 text-sm" style="color: var(--text-primary);">+970 56 695 9697</a>
+                <a href="{{ \App\Support\SupportContact::whatsappUrl() }}" target="_blank" rel="noopener" dir="ltr" class="text-decoration-none opacity-75 text-sm" style="color: var(--text-primary);">{{ \App\Support\SupportContact::whatsappDisplay() }}</a>
               </div>
             </div>
 

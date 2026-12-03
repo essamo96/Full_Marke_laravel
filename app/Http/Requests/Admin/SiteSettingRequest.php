@@ -42,6 +42,7 @@ class SiteSettingRequest extends FormRequest
             // Fields from general_settings
             'site_email' => 'nullable|email|max:255',
             'site_phone' => 'nullable|string|max:255',
+            'support_whatsapp' => ['nullable', 'string', 'max:25', 'regex:/^\+?[0-9\s\-()]{7,25}$/'],
             'show_contact_form' => 'nullable|boolean',
             'enable_newsletter' => 'nullable|boolean',
             'enable_live_chat' => 'nullable|boolean',

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Requests\Admin\SiteSettingRequest;
 use App\Models\SiteSetting;
+use App\Support\SupportContact;
 
 class SiteSettingsController extends AdminController
 {
@@ -73,8 +74,11 @@ class SiteSettingsController extends AdminController
             'enable_live_chat' => $request->boolean('enable_live_chat'),
             'show_registration_button' => $request->boolean('show_registration_button'),
             'currency' => $request->input('currency', 'JOD'),
+            SupportContact::SETTING_KEY => SupportContact::normalize($request->input('support_whatsapp')) ?: null,
         ];
-        $validated['options'] = $options;
+        // Merge so keys this form doesn't manage (e.g. the device-lock switch) survive a save.
+        $validated['options'] = array_merge((array) ($record->options ?? []), $options);
+        unset($validated['support_whatsapp']);
 
         $record->fill($validated)->save();
 

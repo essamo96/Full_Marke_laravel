@@ -113,10 +113,10 @@
               </div>
 
               <div class="terms-block mb-4">
-                <input type="checkbox" id="terms" name="terms" required>
+                <input type="checkbox" id="terms" name="terms" value="1" required @checked(old('terms'))>
                 <label for="terms">
                   <span data-en="I confirm that the information provided is accurate and agree to the " data-ar="أقر بصحة البيانات المدخلة وأوافق على ">I confirm that the information provided is accurate and agree to the </span>
-                  <a href="#" data-en="Terms & Conditions" data-ar="شروط وأحكام الانتساب">Terms &amp; Conditions</a>.
+                  <a href="#registerPoliciesModal" data-open-policies data-en="Terms & Conditions" data-ar="شروط وأحكام الانتساب">Terms &amp; Conditions</a>.
                 </label>
               </div>
 
@@ -129,3 +129,14 @@
             </form>
           </div>
 @endsection
+
+{{-- Same usage policies as the student sign-up; the link above opens them. --}}
+@push('styles')
+  <link rel="stylesheet" href="{{ asset_ver('assets/css/announcements.css') }}">
+@endpush
+@push('modals')
+  @include('student.auth.partials.policies-modal', [
+    'policies' => \App\Models\Announcement::forRegisterOrDefaults(),
+    'autoOpen' => false,
+  ])
+@endpush

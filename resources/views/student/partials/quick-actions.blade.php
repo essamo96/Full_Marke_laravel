@@ -40,8 +40,8 @@
   $qpPayableCount = $qpInvoices->where('payable', '>', 0)->count();
   $qpMethods = rescue(fn () => \App\Models\PaymentMethod::active()->orderBy('sort_order')->get(), collect(), false);
 
-  $qpWhatsapp = preg_replace('/\D+/', '', (string) config('portal.support_whatsapp'));
   $qpWhatsappText = 'مرحباً، أنا ' . ($qpStudent?->name ?? 'طالب') . ' من منصة Full Mark وأحتاج مساعدة من الدعم الفني.';
+  $qpWhatsappUrl = \App\Support\SupportContact::whatsappUrl($qpWhatsappText);
 
   $qpFromModal = old('from_quick_pay') && $errors->any();
   $qpSuccess = session('quick_pay_success');
@@ -58,9 +58,9 @@
       <span class="qa-btn__badge">{{ $qpPayableCount }}</span>
     @endif
   </button>
-  @if($qpWhatsapp)
+  @if($qpWhatsappUrl)
     <a class="qa-btn qa-btn--wa" style="--d: 0" target="_blank" rel="noopener"
-       href="https://wa.me/{{ $qpWhatsapp }}?text={{ rawurlencode($qpWhatsappText) }}" aria-label="الدعم الفني عبر واتساب">
+       href="{{ $qpWhatsappUrl }}" aria-label="الدعم الفني عبر واتساب">
       <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
       <span class="qa-btn__label" data-en="Tech support" data-ar="الدعم الفني">الدعم الفني</span>
     </a>

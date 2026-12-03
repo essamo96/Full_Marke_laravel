@@ -200,7 +200,7 @@
 
               <!-- Terms -->
               <div class="terms-block mb-4">
-                <input type="checkbox" id="terms" name="terms" required>
+                <input type="checkbox" id="terms" name="terms" value="1" required @checked(old('terms'))>
                 <label for="terms">
                   <span data-en="I confirm that the information provided is accurate and agree to the " data-ar="أقر بصحة البيانات المدخلة وأوافق على ">I confirm that the information provided is accurate and agree to the </span>
                   <a href="#registerPoliciesModal" data-open-policies data-en="Terms & Conditions" data-ar="شروط وأحكام الانتساب">Terms &amp; Conditions</a>
@@ -226,7 +226,7 @@
 @endsection
 
 @php
-  $registerPolicies = \App\Models\Announcement::forRegister();
+  $registerPolicies = \App\Models\Announcement::forRegisterOrDefaults();
 @endphp
 @if($registerPolicies->isNotEmpty())
   @push('styles')

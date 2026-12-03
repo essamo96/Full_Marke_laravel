@@ -684,7 +684,8 @@
                 <!--begin::Items-->
                 <div class="scroll-y mh-325px my-5 px-8" id="notifications_list">
                     @if(auth('admin')->check())
-                        @forelse(auth('admin')->user()->unreadNotifications as $notification)
+                        {{-- newest first, at most 5; the full list lives on the requests page --}}
+                        @forelse(auth('admin')->user()->unreadNotifications->take(5) as $notification)
                             <!--begin::Item-->
                             <div class="d-flex flex-stack py-4">
                                 <!--begin::Section-->

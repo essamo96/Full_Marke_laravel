@@ -26,6 +26,11 @@
         <a href="{{ route('students.active-devices') }}" class="btn btn-flex btn-warning h-40px fs-7 fw-bold me-2" title="الطلاب المتصلون الآن والأجهزة المرتبطة بحساباتهم">
             <i class="bi bi-wifi"></i> الطلاب المتصلون الآن
         </a>
+        @can('admin.students.delete')
+        <a href="{{ route('students.deleted') }}" class="btn btn-flex btn-light-danger h-40px fs-7 fw-bold me-2" title="الطلاب المحذوفون (استرجاع أو حذف نهائي)">
+            <i class="bi bi-archive"></i> الطلاب المحذوفون
+        </a>
+        @endcan
         @can('admin.students.add')
         <a href="{{ route('students.add') }}" class="btn btn-flex btn-primary h-40px fs-7 fw-bold">
             <i class="bi bi-plus-lg"></i>@lang('app.add')

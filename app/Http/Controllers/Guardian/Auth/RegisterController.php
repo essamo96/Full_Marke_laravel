@@ -41,6 +41,9 @@ class RegisterController extends Controller
             'address' => 'nullable|string',
             'password' => 'required|string|min:8|confirmed',
             'terms' => 'required|accepted',
+        ], [
+            'terms.required' => 'يجب الموافقة على شروط وأحكام الانتساب وسياسة الاستخدام لإنشاء الحساب.',
+            'terms.accepted' => 'يجب الموافقة على شروط وأحكام الانتساب وسياسة الاستخدام لإنشاء الحساب.',
         ]);
 
         $guardian = Guardian::create([

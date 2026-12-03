@@ -22,7 +22,7 @@
 
       @php
         $headerTeacher = auth('teacher')->user();
-        $headerUnreadNotifications = $headerTeacher ? $headerTeacher->unreadNotifications()->latest()->limit(10)->get() : collect();
+        $headerUnreadNotifications = $headerTeacher ? $headerTeacher->unreadNotifications()->latest()->limit(5)->get() : collect();
         $headerUnreadCount = $headerTeacher ? $headerTeacher->unreadNotifications()->count() : 0;
         $headerTeacherPhoto = $headerTeacher && $headerTeacher->photo ? asset('storage/'.$headerTeacher->photo) : asset('site/images/img/logo_backup.png');
       @endphp

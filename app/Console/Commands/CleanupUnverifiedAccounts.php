@@ -30,9 +30,11 @@ class CleanupUnverifiedAccounts extends Command
     {
         $cutoffDate = Carbon::now()->subHours(48);
 
-        $deletedCount = Student::whereNull('email_verified_at')
+        // Remove for good: a plain delete() would only archive them (soft deletes).
+        $deletedCount = Student::withTrashed()
+            ->whereNull('email_verified_at')
             ->where('created_at', '<', $cutoffDate)
-            ->delete();
+            ->forceDelete();
 
         if ($deletedCount > 0) {
             $this->info("Deleted {$deletedCount} unverified student accounts.");

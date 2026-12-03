@@ -97,6 +97,12 @@
                                                 :url="route('students.video-access-logs')"
                                                 :active="isset($active_menu) && $active_menu == 'students_video_logs'" />
                                         @endcan
+                                        @can('admin.students.delete')
+                                            <x-admin.sidebar-item
+                                                :title="$lang === 'ar' ? 'الطلاب المحذوفون' : 'Deleted students'"
+                                                :url="route('students.deleted')"
+                                                :active="isset($active_menu) && $active_menu == 'students_deleted'" />
+                                        @endcan
                                     @endif
                                 @endforeach
                                 

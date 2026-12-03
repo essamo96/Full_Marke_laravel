@@ -22,7 +22,7 @@
 
       @php
         $headerStudent = auth('student')->user();
-        $headerUnreadNotifications = $headerStudent ? $headerStudent->unreadNotifications()->latest()->limit(10)->get() : collect();
+        $headerUnreadNotifications = $headerStudent ? $headerStudent->unreadNotifications()->latest()->limit(5)->get() : collect();
         $headerUnreadCount = $headerStudent ? $headerStudent->unreadNotifications()->count() : 0;
         $headerRegistrations = $headerStudent
             ? \App\Models\Registration::with('subject')

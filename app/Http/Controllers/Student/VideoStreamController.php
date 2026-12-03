@@ -130,10 +130,11 @@ class VideoStreamController extends Controller
             $denials->deny(StudentAccessError::DEV_UNKNOWN, 'الجهاز غير معرّف — أعد تسجيل الدخول.', $student, $resource);
         }
 
+        $lockOn = StudentDeviceLock::enabledFor($student);
         $allowedDevices = $student->locked_device_ids;
         // Mid-session first visit before login stamped a device should still
         // match; if the account already has locks, require membership.
-        if (! empty($allowedDevices) && ! in_array($deviceId, $allowedDevices, true)) {
+        if ($lockOn && ! empty($allowedDevices) && ! in_array($deviceId, $allowedDevices, true)) {
             $denials->deny(StudentAccessError::DEV_NOT_ALLOWED, 'هذا الجهاز غير مصرّح له بتشغيل الفيديو.', $student, $resource);
         }
 
@@ -164,7 +165,8 @@ class VideoStreamController extends Controller
             ->orderBy('created_at')
             ->get();
 
-        $overflow = $activeOther->count() - ($maxDevices - 1);
+        // With the device lock OFF other devices may keep watching at the same time.
+        $overflow = $lockOn ? $activeOther->count() - ($maxDevices - 1) : 0;
         if ($overflow > 0) {
             $activeOther->take($overflow)->each(function (VideoAccessLog $log) {
                 $log->update(['ended_at' => now()]);
@@ -224,7 +226,7 @@ class VideoStreamController extends Controller
     public function stream(Request $request, SubjectResource $resource)
     {
         $this->assertPlayableSession($request, $resource);
-        $this->ensureResourceFileExists($resource);
+        $this->ensureResourceFileExists($resource, needsOriginal: true);
 
         $path = Storage::disk('protected_videos')->path($resource->url);
 
@@ -449,7 +451,7 @@ class VideoStreamController extends Controller
         }
 
         abort_unless($resource->url, 404);
-        $this->ensureResourceFileExists($resource);
+        $this->ensureResourceFileExists($resource, needsOriginal: true);
 
         return Storage::disk('protected_videos')->download(
             $resource->url,

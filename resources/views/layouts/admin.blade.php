@@ -287,6 +287,7 @@
                     </div>
                 `;
                 listEl.insertAdjacentHTML('afterbegin', itemHtml);
+                while (listEl.children.length > 5) listEl.lastElementChild.remove();
             }
 
             // Display floating sweet alert notification

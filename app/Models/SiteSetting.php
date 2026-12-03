@@ -46,6 +46,25 @@ class SiteSetting extends Model
     }
 
     /**
+     * One value from the settings record's `options` (memoised for the request,
+     * since the device-lock middleware asks on every student request).
+     */
+    public static function option(string $key, mixed $default = null): mixed
+    {
+        $options = once(function () {
+            try {
+                return (array) (static::find(1)?->options ?? []);
+            } catch (\Throwable) {
+                return [];
+            }
+        });
+
+        return array_key_exists($key, $options) && $options[$key] !== null && $options[$key] !== ''
+            ? $options[$key]
+            : $default;
+    }
+
+    /**
      * The site has exactly one settings record (id = 1). Falls back to an
      * unsaved instance with sensible defaults when none exists yet.
      */

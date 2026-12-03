@@ -4,6 +4,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Device lock ON / OFF (default)
+    |--------------------------------------------------------------------------
+    |
+    | Used until an admin flips the switch on the "connected students" screen
+    | (stored in site settings), and per student via students.device_lock.
+    |
+    */
+    'lock_enabled' => (bool) env('STUDENT_DEVICE_LOCK', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Device replacements
     |--------------------------------------------------------------------------
     |

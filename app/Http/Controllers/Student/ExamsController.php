@@ -29,28 +29,57 @@ class ExamsController extends Controller
 
         $grantedExamIds = $examGrants->grantedExamIdsForStudent((int) $student->id);
 
+        // Exams this student already sat stay listed with their result even after
+        // the exam is closed or the student left that group.
+        $takenExamIds = Grade::query()
+            ->where('student_id', $student->id)
+            ->pluck('exam_id')
+            ->filter()
+            ->unique()
+            ->values();
+
         $exams = Exam::query()
-            ->where('status', 'published')
-            ->where(function ($q) use ($groupIds, $grantedExamIds) {
-                $q->forGroups($groupIds);
-                if ($grantedExamIds->isNotEmpty()) {
-                    $q->orWhereIn('exams.id', $grantedExamIds);
+            ->where(function ($q) use ($groupIds, $grantedExamIds, $takenExamIds) {
+                $q->where(function ($visible) use ($groupIds, $grantedExamIds) {
+                    // "completed" = closed by the teacher: still listed (read-only), never takeable.
+                    $visible->whereIn('status', ['published', 'completed'])
+                        ->where(function ($scope) use ($groupIds, $grantedExamIds) {
+                            $scope->forGroups($groupIds);
+                            if ($grantedExamIds->isNotEmpty()) {
+                                $scope->orWhereIn('exams.id', $grantedExamIds);
+                            }
+                        })
+                        ->where(function ($audience) {
+                            $audience->whereNull('audience')
+                                ->orWhereIn('audience', ['students', 'both']);
+                        });
+                });
+                if ($takenExamIds->isNotEmpty()) {
+                    $q->orWhereIn('exams.id', $takenExamIds);
                 }
             })
-            ->where(function ($q) {
-                $q->whereNull('audience')
-                    ->orWhereIn('audience', ['students', 'both']);
-            })
+            ->where('status', '!=', 'draft')
             ->with(['subject', 'group', 'groups', 'grades' => function ($query) use ($student) {
                 $query->where('student_id', $student->id);
             }])
             ->latest()
             ->get()
             // excluded_student_ids can hold ints or numeric strings, so compare in PHP instead of via JSON containment
-            ->reject(fn (Exam $exam) => $exam->isStudentExcluded((int) $student->id))
+            ->reject(fn (Exam $exam) => $exam->grades->isEmpty() && $exam->isStudentExcluded((int) $student->id))
             ->values();
 
-        return view('student.exams.index', compact('exams', 'groupIds'));
+        // Current = can still be taken or starts later; previous = submitted, closed or past its end time.
+        $now = now();
+        [$pastExams, $currentExams] = $exams->partition(fn (Exam $exam) => $exam->grades->isNotEmpty()
+            || $exam->status === 'completed'
+            || ($exam->end_time && $now->gt($exam->end_time)));
+
+        $pastExams = $pastExams
+            ->sortByDesc(fn (Exam $exam) => optional($exam->grades->first())->created_at ?? $exam->end_time ?? $exam->created_at)
+            ->values();
+        $currentExams = $currentExams->values();
+
+        return view('student.exams.index', compact('exams', 'groupIds', 'currentExams', 'pastExams'));
     }
 
     public function take(Exam $exam, StudentExamGrantService $examGrants, ExamDraftService $drafts)

@@ -86,10 +86,43 @@ final class ResourceFileStore
         return $resource->url && ! $resource->isExternalLink() && $this->disk()->exists($resource->url);
     }
 
-    /** A stored-file resource whose bytes are gone from the disk (links are never "missing"). */
+    /**
+     * A stored-file resource students can no longer open (links are never "missing").
+     *
+     * A video whose original MP4 was pruned on purpose (library:prune-originals, or
+     * keep_original=false) is NOT missing while its HLS package is complete: that
+     * package is what the player streams. Only the raw-MP4 endpoints need the original;
+     * they check {@see originalMissing()}.
+     */
     public function isMissing(SubjectResource $resource): bool
     {
+        if (! $this->originalMissing($resource)) {
+            return false;
+        }
+
+        return ! $this->servedByHls($resource);
+    }
+
+    /** The uploaded bytes themselves (the MP4 for a video) are gone from the disk. */
+    public function originalMissing(SubjectResource $resource): bool
+    {
         return $resource->url && ! $resource->isExternalLink() && ! $this->disk()->exists($resource->url);
+    }
+
+    /** A video that still plays from a complete HLS package (master, every rendition, key). */
+    public function servedByHls(SubjectResource $resource): bool
+    {
+        if (! $resource->isVideo() || ! $resource->hasHls()) {
+            return false;
+        }
+
+        try {
+            $hls = app(HlsArtifactStore::class);
+
+            return $hls->outputLooksComplete($hls->paths()->uuidFromResource($resource));
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /** Remove the stored file of a resource (links have nothing to remove). */

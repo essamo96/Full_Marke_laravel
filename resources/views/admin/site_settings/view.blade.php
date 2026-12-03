@@ -106,6 +106,16 @@
                             <label class="fs-5 fw-semibold mb-2">{{ \App\Helpers\translate('Currency') }}</label>
                             <input type="text" class="form-control form-control-solid" name="currency" value="{{ old('currency', $info->options['currency'] ?? 'JOD') }}" placeholder="e.g. JOD, USD">
                         </div>
+                        <div class="col-md-6 fv-row mb-3">
+                            <label class="fs-5 fw-semibold mb-2" for="support_whatsapp">رقم واتساب الدعم الفني</label>
+                            <input type="text" id="support_whatsapp" dir="ltr" inputmode="tel"
+                                   class="form-control form-control-solid @error('support_whatsapp') is-invalid @enderror"
+                                   name="support_whatsapp"
+                                   value="{{ old('support_whatsapp', $info->options['support_whatsapp'] ?? '') }}"
+                                   placeholder="+{{ preg_replace('/\D+/', '', (string) config('portal.support_whatsapp')) }}">
+                            @error('support_whatsapp')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <div class="form-text">بالصيغة الدولية مع رمز الدولة. يُستخدم في زر الواتساب في بوابة الطالب وصفحة التواصل والبريد. اتركه فارغاً لاستخدام الرقم الافتراضي.</div>
+                        </div>
                     </div>
                 </div>
 

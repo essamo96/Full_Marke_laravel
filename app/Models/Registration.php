@@ -54,9 +54,19 @@ class Registration extends Model
         return max(0, (float)($this->fee_snapshot ?? 0) - (float)($this->amount_paid ?? 0));
     }
 
+    /**
+     * Rosters (group lists, attendance, teacher pages) show only students who
+     * are not archived. History screens (payments, finance, grades) keep using
+     * the plain relation, which still resolves archived students.
+     */
+    public function scopeWithActiveStudent($query)
+    {
+        return $query->whereHas('student', fn ($q) => $q->whereNull('students.deleted_at'));
+    }
+
     public function student(): BelongsTo
     {
-        return $this->belongsTo(Student::class);
+        return $this->belongsTo(Student::class)->withTrashed();
     }
 
     public function group(): BelongsTo

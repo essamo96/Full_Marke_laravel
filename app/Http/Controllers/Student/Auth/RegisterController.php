@@ -96,6 +96,18 @@ class RegisterController extends Controller
 
     public function register(Request $request, \App\Actions\SendVerificationCodeAction $sendCodeAction)
     {
+        // An archived (deleted by admin) verified account keeps its email: tell the
+        // student to contact support instead of the misleading "please sign in".
+        $archived = $request->filled('email') && Student::onlyTrashed()
+            ->where('email', $request->input('email'))
+            ->whereNotNull('email_verified_at')
+            ->exists();
+        if ($archived) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'email' => 'هذا البريد مرتبط بحساب مؤرشف لدى الإدارة. تواصل مع الدعم الفني لاسترجاعه.',
+            ]);
+        }
+
         $data = $request->validate([
             'fullnameAr' => 'required|string|max:255',
             'fullnameEn' => 'required|string|max:255',
@@ -116,6 +128,8 @@ class RegisterController extends Controller
             'terms' => 'required|accepted',
         ], [
             'email.unique' => 'An account with this email already exists. Please sign in.',
+            'terms.required' => 'يجب الموافقة على شروط وأحكام الانتساب وسياسة الاستخدام لإنشاء الحساب.',
+            'terms.accepted' => 'يجب الموافقة على شروط وأحكام الانتساب وسياسة الاستخدام لإنشاء الحساب.',
         ]);
 
         $attributes = [
@@ -137,10 +151,15 @@ class RegisterController extends Controller
 
         // Resume an abandoned, unverified registration instead of creating a
         // duplicate row for the same email address.
-        $student = Student::where('email', $data['email'])->whereNull('email_verified_at')->first();
+        // An unverified row archived by an admin is resumed too (the unique email
+        // index would otherwise reject a fresh row).
+        $student = Student::withTrashed()->where('email', $data['email'])->whereNull('email_verified_at')->first();
         $isResume = (bool) $student;
 
         if ($student) {
+            if ($student->trashed()) {
+                $student->restore();
+            }
             $student->update($attributes);
             EmailVerificationCode::where('student_id', $student->id)->delete();
         } else {
