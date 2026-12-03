@@ -170,7 +170,8 @@ class TelegramBotTest extends TestCase
             $text = (string) $request['text'];
 
             return ($request['protect_content'] === true || $request['protect_content'] === 1)
-                && str_contains($text, '<b>أكاديمية العلامة الكاملة</b>')
+                && str_contains($text, 'أهلاً بك في بوت الأكاديمية التعليمي')
+                && str_contains($text, 'سياسة الاستخدام والتسجيل')
                 && str_contains($text, 'الرقم الوطني');
         });
     }

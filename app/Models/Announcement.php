@@ -97,23 +97,33 @@ class Announcement extends Model
         return $policies->isNotEmpty() ? $policies : static::defaultPolicies();
     }
 
-    /** The academy's standard usage rules, as unsaved models (same text the install migration seeds). */
-    public static function defaultPolicies(): Collection
+    /**
+     * Canonical usage rules shown on registration and seeded/updated by migrations.
+     *
+     * @return list<array{0:string,1:string,2:string,3:string,4:string}>
+     */
+    public static function seededUsagePolicies(): array
     {
-        $rules = [
-            ['لا يحق لأي طالب استرداد الرسوم بعد الدفع.', 'No refund of fees after payment.',
-             'جميع الرسوم المدفوعة غير قابلة للاسترداد بعد إتمام عملية الدفع.', 'danger', 'fa-ban'],
-            ['في حال انسحاب الطالب يتم اقتطاع نصف المبلغ المدفوع.', 'Withdrawal deducts half of the amount paid.',
-             'عند انسحاب الطالب من المادة أو البرنامج يُقتطع ما نسبته 50% من المبلغ المدفوع.', 'warning', 'fa-scale-balanced'],
+        return [
+            ['الأكاديمية غير مسؤولة عن ضعف الإنترنت أو مشاكل الشبكة لدى جهة الطالب.', 'The academy is not responsible for the student\'s internet or network issues.',
+             'ضعف الاتصال أو انقطاع الشبكة من جهة الطالب لا يُعد سبباً لتعويض المحاضرات أو استرجاع الرسوم، وعلى الطالب تأمين اتصال مناسب لمتابعة الدروس.', 'info', 'fa-wifi'],
+            ['عند التسجيل لا يحق للطالب استرجاع المبلغ المستلم.', 'Fees are non-refundable after registration.',
+             'جميع الرسوم المدفوعة عند التسجيل غير قابلة للاسترداد.', 'danger', 'fa-ban'],
+            ['يترتب على الانسحاب خصم 50% من المبلغ، ولا يحق للمشترك الانسحاب بعد مرور الأسبوع الأول.', 'Withdrawal deducts 50% and is not allowed after the first week.',
+             'عند الانسحاب خلال الأسبوع الأول يُقتطع 50% من المبلغ المدفوع. بعد مرور الأسبوع الأول لا يحق للمشترك الانسحاب.', 'warning', 'fa-scale-balanced'],
+            ['يوجد اختبار بين كل وحدة وأخرى لابد من حله.', 'A unit test must be submitted between units.',
+             'في حال عدم تسليم الاختبار يتحمل الطالب أي تأخير ولا تتحمل الأكاديمية مسؤولية ذلك.', 'warning', 'fa-clipboard-check'],
             ['أي عملية تصوير أو تهريب للفيديوهات تعرّض الطالب للمساءلة القانونية.', 'Recording or leaking videos leads to legal accountability.',
              'المحتوى التعليمي محمي بحقوق الملكية، وأي تصوير للشاشة أو نشر أو مشاركة للفيديوهات يعرّض صاحبه للمساءلة القانونية وإيقاف الحساب.', 'danger', 'fa-video-slash'],
-            ['يُفضَّل الاتصال بشبكة إنترنت بسرعة 4 ميجا فما فوق.', 'A connection of 4 Mbps or faster is recommended.',
-             'لضمان تشغيل المحاضرات بجودة عالية ودون انقطاع.', 'info', 'fa-wifi'],
             ['لا يُنصح بحذف بيانات المتصفح الذي تم تسجيل الدخول منه.', 'Avoid clearing the data of the browser you signed in from.',
              'حسابك مرتبط بالجهاز والمتصفح المستخدم، وحذف بياناته قد يتطلب إعادة التحقق من الجهاز.', 'warning', 'fa-shield-halved'],
         ];
+    }
 
-        return collect($rules)->map(fn (array $r, int $i) => new static([
+    /** The academy's standard usage rules, as unsaved models (same text the install migration seeds). */
+    public static function defaultPolicies(): Collection
+    {
+        return collect(static::seededUsagePolicies())->map(fn (array $r, int $i) => new static([
             'title_ar' => $r[0], 'title_en' => $r[1], 'body_ar' => $r[2],
             'category' => 'policy', 'tone' => $r[3], 'icon' => $r[4],
             'audience' => 'students', 'show_on_register' => true, 'sort' => $i + 1, 'status' => true,

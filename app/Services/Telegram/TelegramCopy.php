@@ -2,6 +2,7 @@
 
 namespace App\Services\Telegram;
 
+use App\Models\Announcement;
 use App\Models\EducationalUnit;
 use App\Models\Group;
 use App\Models\Student;
@@ -10,17 +11,164 @@ use Illuminate\Support\Collection;
 
 class TelegramCopy
 {
+    private const MESSAGE_MAX = 3900;
+
+    /**
+     * Font Awesome names used in admin/announcements → Telegram emoji.
+     *
+     * @var array<string, string>
+     */
+    private const ICON_EMOJI = [
+        'fa-bullhorn' => '📢',
+        'fa-circle-info' => 'ℹ️',
+        'fa-triangle-exclamation' => '⚠️',
+        'fa-circle-exclamation' => '❗',
+        'fa-circle-check' => '✅',
+        'fa-ban' => '🚫',
+        'fa-scale-balanced' => '⚖️',
+        'fa-video-slash' => '🎥',
+        'fa-wifi' => '🌐',
+        'fa-shield-halved' => '🛡️',
+        'fa-money-bill-wave' => '💰',
+        'fa-calendar-days' => '📅',
+        'fa-graduation-cap' => '🎓',
+        'fa-clock' => '⏰',
+        'fa-gavel' => '⚖️',
+        'fa-lock' => '🔒',
+        'fa-star' => '⭐',
+        'fa-clipboard-check' => '📝',
+        'fa-file-pen' => '📝',
+        'fa-ban-slash' => '🚫',
+    ];
+
     public static function e(string $text): string
     {
         return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    public static function welcome(): string
+    public static function welcome(?Collection $policies = null): string
+    {
+        return self::fit(self::welcomePolicies($policies), self::identifierPrompt());
+    }
+
+    public static function askPassword(?Collection $policies = null): string
+    {
+        return self::fit(self::welcomePolicies($policies), implode("\n", [
+            '<b>تأكيد الهوية</b>',
+            '',
+            'تم العثور على حسابك.',
+            'أرسل <b>كلمة المرور</b> الآن في رسالة واحدة.',
+            '',
+            '<i>لحمايتك: تُحذف رسالة كلمة المرور فوراً من هذه المحادثة ولا تُحفظ لدى البوت.</i>',
+        ]));
+    }
+
+    /**
+     * @param  Collection<int, Announcement>|null  $policies
+     */
+    public static function welcomePolicies(?Collection $policies = null): string
+    {
+        $policies ??= Announcement::forRegisterOrDefaults();
+
+        $header = implode("\n", [
+            '🎓 <b>أهلاً بك في بوت الأكاديمية التعليمي!</b>',
+            'نسعد بمرافقتك في رحلتك الدراسية ومتابعة دروسك ومرفقاتك أولاً بأول.',
+            '',
+            '📋 <b>سياسة الاستخدام والتسجيل:</b>',
+        ]);
+        $footer = '✅ استمرارك في استخدام البوت يعني موافقتك على الشروط أعلاه.';
+
+        $cards = self::policyCards($policies, withBody: true);
+        $text = implode("\n\n", array_filter([$header, $cards, $footer]));
+
+        if (mb_strlen($text) <= self::MESSAGE_MAX) {
+            return $text;
+        }
+
+        $cards = self::policyCards($policies, withBody: false);
+
+        return implode("\n\n", array_filter([$header, $cards, $footer]));
+    }
+
+    /**
+     * @param  Collection<int, Announcement>  $policies
+     */
+    public static function policyCards(Collection $policies, bool $withBody = true): string
+    {
+        $lines = [];
+
+        foreach ($policies->values() as $i => $item) {
+            if (! $item instanceof Announcement) {
+                continue;
+            }
+
+            $emoji = self::emojiFor($item);
+            $title = self::plain((string) $item->title_ar);
+            if ($title === '') {
+                continue;
+            }
+
+            $n = $i + 1;
+            $block = $emoji.' <b>'.$n.'. '.self::e($title).'</b>';
+            $body = $withBody ? self::plain((string) ($item->body_ar ?: '')) : '';
+            if ($body !== '' && $body !== $title) {
+                $block .= "\n".$body;
+            }
+
+            $lines[] = $block;
+        }
+
+        return implode("\n\n", $lines);
+    }
+
+    public static function emojiFor(Announcement $item): string
+    {
+        $icon = strtolower(trim((string) $item->icon));
+        $icon = preg_replace('/^(fa-solid|fa-regular|fa-brands|fas|far|fab|fa)\s+/', '', $icon) ?? $icon;
+        if ($icon !== '' && ! str_starts_with($icon, 'fa-')) {
+            $icon = 'fa-'.$icon;
+        }
+
+        if ($icon !== '' && isset(self::ICON_EMOJI[$icon])) {
+            return self::ICON_EMOJI[$icon];
+        }
+
+        $toneIcon = Announcement::TONE_ICONS[$item->tone] ?? '';
+        if ($toneIcon !== '' && isset(self::ICON_EMOJI[$toneIcon])) {
+            return self::ICON_EMOJI[$toneIcon];
+        }
+
+        return match ($item->tone) {
+            'danger' => '🚫',
+            'warning' => '⚠️',
+            'success' => '✅',
+            default => 'ℹ️',
+        };
+    }
+
+    public static function plain(string $text): string
+    {
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = preg_replace('/[ \t]+/u', ' ', $text) ?? $text;
+        $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
+
+        return trim($text);
+    }
+
+    private static function fit(string ...$blocks): string
+    {
+        $text = implode("\n\n", array_filter($blocks, fn ($block) => $block !== ''));
+        if (mb_strlen($text) <= self::MESSAGE_MAX) {
+            return $text;
+        }
+
+        return mb_substr($text, 0, self::MESSAGE_MAX - 1).'…';
+    }
+
+    public static function identifierPrompt(): string
     {
         return implode("\n", [
-            '<b>أكاديمية العلامة الكاملة</b>',
-            '',
-            'مرحباً بك في بوابة الطالب عبر تيليجرام.',
+            '<b>تسجيل الدخول</b>',
             '',
             'للتحقّق من حسابك أرسل <b>واحدة</b> من البيانات التالية في رسالة واحدة:',
             '• البريد الإلكتروني',
@@ -28,18 +176,6 @@ class TelegramCopy
             '• الرقم الوطني',
             '',
             '<i>بعد التحقّق سيُطلب منك كلمة المرور.</i>',
-        ]);
-    }
-
-    public static function askPassword(): string
-    {
-        return implode("\n", [
-            '<b>تأكيد الهوية</b>',
-            '',
-            'تم العثور على حسابك.',
-            'أرسل <b>كلمة المرور</b> الآن في رسالة واحدة.',
-            '',
-            '<i>لحمايتك: تُحذف رسالة كلمة المرور فوراً من هذه المحادثة ولا تُحفظ لدى البوت.</i>',
         ]);
     }
 
