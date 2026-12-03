@@ -7,13 +7,17 @@ use App\Models\Group;
 use App\Models\Student;
 use App\Models\SubjectResource;
 use App\Models\TelegramAccount;
+use App\Support\Library\VideoUploadRules;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class TelegramBotService
 {
-    public const CHAT_VIDEO_MAX_BYTES = 52428800;
+    public static function chatVideoMaxBytes(): int
+    {
+        return VideoUploadRules::mp4MaxBytes();
+    }
 
     public function __construct(
         private readonly TelegramClient $client,
@@ -469,7 +473,8 @@ class TelegramBotService
 
         $absolute = Storage::disk('protected_videos')->path((string) $resource->url);
         $size = is_file($absolute) ? (int) filesize($absolute) : 0;
-        if ($size < 1 || $size > self::CHAT_VIDEO_MAX_BYTES) {
+        $filename = $resource->original_filename ?: basename((string) $resource->url);
+        if ($size < 1 || $size > self::chatVideoMaxBytes() || ! str_ends_with(strtolower($filename), '.mp4')) {
             $this->client->sendMessage(
                 $chatId,
                 TelegramCopy::videoTooLargeForChat(),
@@ -477,11 +482,6 @@ class TelegramBotService
             );
 
             return;
-        }
-
-        $filename = $resource->original_filename ?: basename((string) $resource->url);
-        if (! str_ends_with(strtolower($filename), '.mp4')) {
-            $filename = pathinfo($filename, PATHINFO_FILENAME).'.mp4';
         }
 
         try {

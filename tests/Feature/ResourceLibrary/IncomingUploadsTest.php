@@ -105,7 +105,50 @@ class IncomingUploadsTest extends TestCase
         $this->actingAs($s['teacher'], 'teacher')
             ->post($this->t('upload-chunk'), $this->chunk('huge.mp4', 50 * 1024 * 1024), ['Accept' => 'application/json'])
             ->assertStatus(422)
-            ->assertJsonPath('errors.file.0', 'حجم الملف أكبر من الحد المسموح (10 MB).');
+            ->assertJsonPath('errors.file.0', 'حجم الفيديو (50 MB) أكبر من الحد المسموح (10 MB).');
+
+        $this->assertSame([], Storage::disk('protected_videos')->files('incoming'));
+    }
+
+    public function test_mp4_mode_rejects_oversize_and_non_mp4_on_the_first_chunk(): void
+    {
+        $s = $this->scenario();
+        config([
+            'telegram.chat_video_max_bytes' => 48 * 1024 * 1024,
+            'resource_library.upload.max_mp4_video_bytes' => 48 * 1024 * 1024,
+        ]);
+
+        $oversize = $this->chunk('clip.mp4', 49 * 1024 * 1024);
+        $oversize['storage_mode'] = 'mp4';
+        $this->actingAs($s['teacher'], 'teacher')
+            ->post($this->t('upload-chunk'), $oversize, ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.file.0', 'حجم الفيديو (49 MB) أكبر من الحد المسموح (48 MB).');
+
+        $wrong = $this->chunk('clip.mov', 2048);
+        $wrong['storage_mode'] = 'mp4';
+        $wrong['resumableFilename'] = 'clip.mov';
+        $wrong['file'] = new UploadedFile($wrong['file']->getPathname(), 'clip.mov', 'video/quicktime', null, true);
+
+        $this->actingAs($s['teacher'], 'teacher')
+            ->post($this->t('upload-chunk'), $wrong, ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonFragment(['وضع MP4 يقبل ملفات ‎.mp4 فقط (صيغة video/mp4).']);
+
+        $this->assertSame([], Storage::disk('protected_videos')->files('incoming'));
+    }
+
+    public function test_encrypted_mode_rejects_disallowed_extension_before_any_bytes_are_stored(): void
+    {
+        $s = $this->scenario();
+        $payload = $this->chunk('clip.avi', 2048);
+        $payload['storage_mode'] = 'encrypted';
+        $payload['resumableFilename'] = 'clip.avi';
+        $payload['file'] = new UploadedFile($payload['file']->getPathname(), 'clip.avi', 'video/x-msvideo', null, true);
+
+        $this->actingAs($s['teacher'], 'teacher')
+            ->post($this->t('upload-chunk'), $payload, ['Accept' => 'application/json'])
+            ->assertStatus(422);
 
         $this->assertSame([], Storage::disk('protected_videos')->files('incoming'));
     }

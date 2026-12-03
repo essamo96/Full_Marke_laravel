@@ -5,6 +5,7 @@ namespace App\Services\Video;
 use App\Enums\HlsStatus;
 use App\Jobs\ProcessLessonVideo;
 use App\Models\SubjectResource;
+use App\Support\Library\VideoUploadRules;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -123,7 +124,8 @@ class HlsTranscodeDispatcher
     {
         return $this->enabled()
             && $resource->isVideo()
-            && $resource->storageMode() !== SubjectResource::STORAGE_MP4;
+            && $resource->storageMode() !== SubjectResource::STORAGE_MP4
+            && VideoUploadRules::allowsEncryptedQueue($resource);
     }
 
     private function statusOf(SubjectResource $resource): HlsStatus

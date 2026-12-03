@@ -7,15 +7,36 @@
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>{{ $resource->title }}</title>
     <style>
-        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0b0b0e; color: #fff; font-family: Tajawal, system-ui, sans-serif; overflow: hidden; }
-        #playerRoot { position: absolute; inset: 0; }
-        #playerError { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            min-height: 100dvh;
+            background: #0b0b0e;
+            color: #fff;
+            font-family: Tajawal, system-ui, sans-serif;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #playerShell {
+            position: relative;
+            width: min(100%, 960px, calc(100dvh * 16 / 9));
+            aspect-ratio: 16 / 9;
+            background: #000;
+        }
+        #playerRoot, #playerError { position: absolute; inset: 0; }
+        #playerError { display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; }
         #playerError.show { display: flex; }
     </style>
 </head>
 <body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
-    <div id="playerRoot"></div>
-    <div id="playerError"></div>
+    <div id="playerShell">
+        <div id="playerRoot"></div>
+        <div id="playerError"></div>
+    </div>
     @if(($context ?? 'mini') === 'browser')
         <p style="display:none" id="playerHardeningNote">المشاهدة عبر رابط موقّت مع علامة مائية. التحميل والنسخ يُقيَّدان من المنصة؛ تصوير الشاشة وأدوات النظام خارج السيطرة.</p>
     @endif
@@ -24,6 +45,16 @@
     <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
     <script>
         (function () {
+            try {
+                if (window.Telegram && Telegram.WebApp) {
+                    Telegram.WebApp.ready();
+                    Telegram.WebApp.expand();
+                    if (typeof Telegram.WebApp.disableVerticalSwipes === 'function') {
+                        Telegram.WebApp.disableVerticalSwipes();
+                    }
+                }
+            } catch (e) { /* Mini App host only */ }
+
             document.addEventListener('keydown', function (e) {
                 if (e.key === 'F12' || e.keyCode === 123) e.preventDefault();
                 if (e.ctrlKey && e.shiftKey && ['I', 'J', 'C'].indexOf(e.key.toUpperCase()) !== -1) e.preventDefault();

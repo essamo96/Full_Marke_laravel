@@ -153,7 +153,9 @@ class TelegramBotTest extends TestCase
             $flat = json_encode($request['reply_markup'] ?? []);
 
             return str_contains((string) $flat, 'web_app')
-                && str_contains((string) $flat, '/telegram/player/')
+                && str_contains((string) $flat, '/telegram/watch/')
+                && ! str_contains((string) $flat, '/telegram/player/')
+                && strlen((string) $flat) < 3600
                 && ! str_contains((string) $flat, (string) $resource->url);
         });
     }
@@ -268,7 +270,7 @@ class TelegramBotTest extends TestCase
             $flat = json_encode($request['reply_markup'] ?? []);
 
             return str_contains($text, 'بث مشفّر')
-                && (str_contains((string) $flat, 'web_app') || str_contains((string) $flat, '/telegram/browser/'));
+                && (str_contains((string) $flat, 'web_app') || str_contains((string) $flat, '/telegram/web/'));
         });
     }
 

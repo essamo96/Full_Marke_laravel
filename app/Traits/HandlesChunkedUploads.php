@@ -2,7 +2,9 @@
 
 namespace App\Traits;
 
+use App\Services\ResourceLibrary\LibraryException;
 use App\Support\Library\UploadLimits;
+use App\Support\Library\VideoUploadRules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File as FileFacade;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +24,14 @@ trait HandlesChunkedUploads
      */
     public function receiveChunkedUpload(Request $request)
     {
+        try {
+            VideoUploadRules::assertFromChunk($request);
+        } catch (LibraryException $e) {
+            throw ValidationException::withMessages([
+                'file' => $e->getMessage(),
+            ]);
+        }
+
         $maxBytes = UploadLimits::maxFileBytes();
 
         // refuse a too-big file on its first chunk, not after gigabytes went through
@@ -31,11 +41,13 @@ trait HandlesChunkedUploads
             ]);
         }
 
+        $videoExtensions = implode(',', VideoUploadRules::allVideoExtensions());
+
         // Note: this validates one chunk at a time, not the whole file — a mid-file
         // chunk's raw bytes won't carry the format's magic header, so we check the
         // (client-supplied) extension only and never content-sniff with `mimes`.
         $request->validate([
-            'file' => 'required|file|extensions:pdf,doc,docx,ppt,pptx,xls,xlsx,mp4,mov,avi,webm,mkv',
+            'file' => 'required|file|extensions:pdf,doc,docx,ppt,pptx,xls,xlsx,'.$videoExtensions,
         ], [
             // PHP drops a part bigger than upload_max_filesize: the file then "failed to upload"
             'file.required' => 'لم يصل جزء الملف إلى السيرفر؛ حجم الجزء أكبر من حدود السيرفر ('.UploadLimits::human(UploadLimits::serverRequestBytes()).'). حدّث الصفحة وأعد الرفع.',

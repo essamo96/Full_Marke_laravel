@@ -38,4 +38,10 @@ return [
 
     'allow_download' => filter_var(env('TELEGRAM_ALLOW_DOWNLOAD', false), FILTER_VALIDATE_BOOLEAN),
 
+    /*
+    | Max size for sendVideo / MP4 chat delivery. Telegram's Bot API cap is 50 MB;
+    | stay a little under it so the request does not fail after the upload.
+    */
+    'chat_video_max_bytes' => (int) env('TELEGRAM_CHAT_VIDEO_MAX_BYTES', 48 * 1024 * 1024),
+
 ];

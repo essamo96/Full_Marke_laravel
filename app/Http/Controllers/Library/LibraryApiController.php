@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Library;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Library\SaveLibraryResourceRequest;
 use App\Models\EducationalLesson;
 use App\Models\EducationalUnit;
 use App\Models\ResourceAuditLog;
@@ -22,11 +23,11 @@ use App\Services\ResourceLibrary\ResourceExplainer;
 use App\Services\ResourceLibrary\VisibilityManager;
 use App\Services\StudentContentGate;
 use App\Services\Video\HlsTranscodeDispatcher;
+use App\Support\Library\VideoUploadRules;
 use App\Support\RouteKey;
 use App\Traits\HandlesChunkedUploads;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 
 /**
  * The JSON API of the resource library - ONE implementation, mounted twice:
@@ -238,19 +239,12 @@ abstract class LibraryApiController extends Controller
     }
 
     /** New resource: one upload, shown in any number of places, to the chosen audience. */
-    public function storeResource(Request $request, string $subject): JsonResponse
+    public function storeResource(SaveLibraryResourceRequest $request, string $subject): JsonResponse
     {
         $actor = $this->actor();
         $subject = $this->targets->subject($actor, $subject);
 
-        $data = $request->validate(array_merge($this->resourceRules(), $this->audienceRules(), [
-            'targets' => 'nullable|array',
-            'targets.*.type' => 'required|string|in:lesson,unit,general',
-            'targets.*.key' => 'nullable|string',
-            'excluded_student_ids' => 'nullable|array',
-            'excluded_student_ids.*' => 'integer',
-        ]));
-        $this->assertMp4StorageMode($data);
+        $data = $request->validated();
 
         $result = $this->content->createResource(
             $actor,
@@ -273,7 +267,10 @@ abstract class LibraryApiController extends Controller
 
         if ($target instanceof SubjectResource) {
             $data = $request->validate($this->resourceRules(updating: true));
-            $this->assertMp4StorageMode($data, $target);
+            VideoUploadRules::assertFromResourcePayload(
+                $data + ['type' => $target->type, 'storage_mode' => $data['storage_mode'] ?? $target->storage_mode],
+                $request->file('file'),
+            );
             $result = $this->content->updateResource($actor, $target, $data, $request->file('file'));
 
             return response()->json(['success' => true, 'message' => $result->message]);
@@ -450,25 +447,6 @@ abstract class LibraryApiController extends Controller
     private function audienceFrom(array $data): array
     {
         return ['mode' => $data['audience_mode'] ?? 'inherit', 'group_ids' => $data['group_ids'] ?? []];
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    private function assertMp4StorageMode(array $data, ?SubjectResource $resource = null): void
-    {
-        $type = $data['type'] ?? $resource?->type;
-        $mode = $data['storage_mode'] ?? $resource?->storage_mode ?? SubjectResource::STORAGE_ENCRYPTED;
-        if ($type !== 'video' || $mode !== SubjectResource::STORAGE_MP4) {
-            return;
-        }
-
-        $name = strtolower((string) ($data['original_filename'] ?? $data['uploaded_path'] ?? ''));
-        if ($name !== '' && ! str_ends_with($name, '.mp4')) {
-            throw ValidationException::withMessages([
-                'storage_mode' => 'وضع MP4 يتطلب ملف فيديو بصيغة mp4.',
-            ]);
-        }
     }
 
     /** @return array<string, mixed> */

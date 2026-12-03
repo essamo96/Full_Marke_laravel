@@ -57,7 +57,7 @@ class AuthenticateTelegramBrowser
      */
     private function payload(Request $request): ?array
     {
-        $fromQuery = app(TelegramSignedToken::class)->parse($request->query('t'));
+        $fromQuery = app(TelegramSignedToken::class)->fromRequest($request);
         if ($fromQuery && ($fromQuery['p'] ?? '') === 'browser') {
             return $fromQuery;
         }

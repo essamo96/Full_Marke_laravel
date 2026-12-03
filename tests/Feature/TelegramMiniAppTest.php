@@ -36,6 +36,8 @@ class TelegramMiniAppTest extends TestCase
             'resource' => $resource,
             't' => 'invalid-token',
         ]))->assertForbidden();
+
+        $this->get(route('telegram.watch', ['code' => str_repeat('ab', 16)]))->assertForbidden();
     }
 
     public function test_signed_player_url_requires_a_linked_paid_student(): void
@@ -54,11 +56,21 @@ class TelegramMiniAppTest extends TestCase
 
         $url = app(TelegramKeyboard::class)->signedUrl($student, 1001, $resource, true);
 
-        $this->get($this->relativeUrl($url))
+        $html = $this->get($this->relativeUrl($url))
             ->assertOk()
             ->assertSee($resource->title, false)
             ->assertSee('mountSecureMediaPlayer', false)
-            ->assertDontSee((string) $resource->url, false);
+            ->assertDontSee((string) $resource->url, false)
+            ->getContent();
+
+        $this->assertStringContainsString('/telegram/watch/', $url);
+        $this->assertStringContainsString('t=', $html);
+        $this->assertStringContainsString('telegram/videos/', $html);
+
+        $code = basename(parse_url($url, PHP_URL_PATH) ?: '');
+        $this->postJson(route('telegram.video.start', ['resource' => $resource, 't' => $code]))
+            ->assertOk()
+            ->assertJsonPath('success', true);
     }
 
     public function test_signed_url_for_another_student_is_rejected(): void

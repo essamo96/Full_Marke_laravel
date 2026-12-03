@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\EducationalUnit;
 use App\Models\Group;
+use App\Models\Student;
 use App\Models\SubjectResource;
 use App\Services\Telegram\TelegramKeyboard;
 use Tests\TestCase;
@@ -61,6 +62,32 @@ class TelegramKeyboardTest extends TestCase
         $this->assertStringNotContainsString('/telegram/player/', $flat);
         $this->assertStringNotContainsString('resources/secret-', $flat);
         $this->assertTrue(TelegramKeyboard::fitsTelegram($markup));
+    }
+
+    public function test_mini_app_and_browser_buttons_stay_under_telegram_url_and_markup_caps(): void
+    {
+        $student = new Student;
+        $student->id = 7;
+        $resource = new SubjectResource;
+        $resource->id = 99;
+        $resource->type = 'video';
+        $resource->url = 'resources/secret.mp4';
+        $resource->title = 'محاضرة';
+
+        $keyboard = app(TelegramKeyboard::class);
+        $mini = $keyboard->miniAppButton($student, 1001, $resource);
+        $url = $mini['inline_keyboard'][0][0]['web_app']['url'];
+
+        $this->assertStringContainsString('/telegram/watch/', $url);
+        $this->assertStringNotContainsString('/telegram/player/', $url);
+        $this->assertLessThanOrEqual(1024, strlen($url));
+        $this->assertTrue(TelegramKeyboard::fitsTelegram($mini));
+
+        $fallback = $keyboard->fallbackOpen($student, 1001, $resource);
+        $this->assertStringContainsString('/telegram/watch/', $fallback['inline_keyboard'][0][0]['web_app']['url']);
+        $this->assertStringContainsString('/telegram/web/', $fallback['inline_keyboard'][1][0]['url']);
+        $this->assertTrue(TelegramKeyboard::fitsTelegram($fallback));
+        $this->assertLessThan(800, TelegramKeyboard::byteLength($fallback));
     }
 
     public function test_truncate_keeps_short_labels_and_ellipsizes_long_ones(): void

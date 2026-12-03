@@ -64,7 +64,7 @@ class AuthenticateTelegramMiniApp
 
     private function studentFromToken(Request $request): ?Student
     {
-        $parsed = app(TelegramSignedToken::class)->parse($request->query('t'));
+        $parsed = app(TelegramSignedToken::class)->fromRequest($request);
         if (! $parsed) {
             return null;
         }
@@ -75,11 +75,15 @@ class AuthenticateTelegramMiniApp
         }
 
         $expectedPurpose = match ($request->route()?->getName()) {
-            'telegram.player' => 'player',
-            'telegram.attachment' => 'attachment',
+            'telegram.player', 'telegram.watch' => 'player',
+            'telegram.attachment', 'telegram.file-view', 'telegram.file' => 'attachment',
             default => null,
         };
         if ($expectedPurpose && $parsed['p'] !== $expectedPurpose) {
+            return null;
+        }
+
+        if (! $expectedPurpose && $parsed['p'] === 'browser') {
             return null;
         }
 

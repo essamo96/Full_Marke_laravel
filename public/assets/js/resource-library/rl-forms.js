@@ -338,7 +338,7 @@
               '<label class="rl-flex mb-0"><input type="radio" name="storage_mode" value="encrypted"> <span>مشفّر (HLS + علامة مائية)</span></label>' +
               '<label class="rl-flex mb-0"><input type="radio" name="storage_mode" value="mp4"> <span>ملف MP4 للتسليم داخل تيليجرام</span></label>' +
             '</div>' +
-            '<div class="rl-help">المشفّر للمشغّل المحمي. MP4 يُبقى كما هو لإرساله في المحادثة، ولن يحذفه تنظيف الأصول.</div>' +
+            '<div class="rl-help">المشفّر للمشغّل المحمي (mp4 / mov / mkv / webm). MP4 يُرسل داخل تيليجرام بشرط أن يكون ‎.mp4 وضمن حد الحجم، ولن يحذفه تنظيف الأصول.</div>' +
           '</div>' +
           '<div class="col-12"><label class="rl-label">وصف مختصر</label><textarea class="rl-textarea" name="description" rows="2" maxlength="1000"></textarea></div>' +
           '<div class="col-12 rl-flex"><label class="rl-switch"><input type="checkbox" name="allow_download"><i></i></label><span>السماح للطلاب بتحميل الملف</span></div>' +
@@ -376,13 +376,13 @@
     // ---- source (file / video / link)
     // `owned`: the parked file was uploaded by this form, so closing the form without saving deletes it.
     // An adopted upload (options.upload, from the "uploaded files" panel) is left alone.
-    const upload = { path: null, name: null, busy: false, resumable: null, file: null, owned: false, keepalive: null };
+    const upload = { path: null, name: null, size: 0, busy: false, resumable: null, file: null, owned: false, keepalive: null };
     const adopted = options.upload || null;
     let saved = false;
 
     function discardParked() {
       if (upload.path && upload.owned) RL.del('upload-chunk', { path: upload.path }).catch(function () { /* the nightly cleanup gets it */ });
-      upload.path = null; upload.name = null; upload.owned = false;
+      upload.path = null; upload.name = null; upload.size = 0; upload.owned = false;
     }
 
     function stopKeepalive() {
@@ -397,13 +397,13 @@
 
       let html = '';
       if (adopted && type === adopted.type) {
-        upload.path = adopted.path; upload.name = adopted.name;
+        upload.path = adopted.path; upload.name = adopted.name; upload.size = adopted.size || 0;
         html = '<label class="rl-label">الملف</label><div class="rl-note mb-0"><i class="bi bi-file-earmark-check"></i><div>ملف مرفوع سابقاً: <b>' + esc(adopted.name || adopted.path) + '</b>' +
           (adopted.size ? ' (' + RL.formatBytes(adopted.size) + ')' : '') + ' — سيُستعمل كما هو دون إعادة رفع.</div></div>';
       } else if (type === 'video') {
         html = '<label class="rl-label">' + (editing ? 'استبدال الفيديو (اختياري)' : 'ملف الفيديو') + '</label>' +
-          '<div class="rl-flex"><input type="file" class="d-none" data-file accept="video/mp4,video/*"><button type="button" class="rl-btn" data-browse><i class="bi bi-film"></i> اختر ملف الفيديو</button><span class="rl-help mb-0" data-fname></span></div>' +
-          '<div class="rl-upload-bar d-none" data-bar><div class="rl-upload-fill"></div></div><div class="rl-help">يُرفع على أجزاء (قابل للاستئناف) ويُحفظ مرة واحدة فقط. لوضع MP4 ارفع ملف ‎.mp4.</div>';
+          '<div class="rl-flex"><input type="file" class="d-none" data-file accept="' + videoAccept() + '"><button type="button" class="rl-btn" data-browse><i class="bi bi-film"></i> اختر ملف الفيديو</button><span class="rl-help mb-0" data-fname></span></div>' +
+          '<div class="rl-upload-bar d-none" data-bar><div class="rl-upload-fill"></div></div><div class="rl-help" data-video-help>' + videoLimitHelp() + '</div>';
       } else if (type === 'document' || type === 'image') {
         html = '<label class="rl-label">' + (editing ? 'استبدال الملف (اختياري)' : (type === 'image' ? 'الصورة' : 'الملف')) + '</label>' +
           '<input type="file" class="rl-input" data-file accept="' + (type === 'image' ? '.jpg,.jpeg,.png,.webp,.gif' : '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx') + '">' +
@@ -438,15 +438,63 @@
       }
     }
 
+    function selectedStorageMode() {
+      return (storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value) || 'encrypted';
+    }
+
+    function videoAccept() {
+      const limits = RL.config.upload || {};
+      const mode = selectedStorageMode();
+      const exts = mode === 'mp4' ? (limits.mp4_extensions || ['mp4']) : (limits.encrypted_extensions || ['mp4', 'mov', 'mkv', 'webm']);
+      const mime = mode === 'mp4' ? 'video/mp4,' : '';
+      return mime + exts.map(function (ext) { return '.' + ext; }).join(',');
+    }
+
+    function videoLimitHelp() {
+      const limits = RL.config.upload || {};
+      const mode = selectedStorageMode();
+      if (mode === 'mp4') {
+        return 'وضع MP4: ملف ‎.mp4 فقط وبحد أقصى ' + RL.formatBytes(limits.max_mp4_bytes || limits.max_video_bytes) + ' قبل الرفع.';
+      }
+      const exts = (limits.encrypted_extensions || ['mp4', 'mov', 'mkv', 'webm']).join(' / ');
+      return 'المشفّر (' + exts + '): حد ' + RL.formatBytes(limits.max_encrypted_bytes || limits.max_video_bytes) + ' قبل التحويل.';
+    }
+
+    function videoUploadError(file) {
+      const limits = RL.config.upload || {};
+      const mode = selectedStorageMode();
+      const name = String(file && file.name ? file.name : '').toLowerCase();
+      const ext = name.split('.').pop() || '';
+      const allowed = mode === 'mp4'
+        ? (limits.mp4_extensions || ['mp4'])
+        : (limits.encrypted_extensions || ['mp4', 'mov', 'mkv', 'webm']);
+      if (allowed.indexOf(ext) === -1) {
+        return mode === 'mp4'
+          ? 'وضع MP4 يقبل ملفات ‎.mp4 فقط (صيغة video/mp4).'
+          : 'صيغة الفيديو غير مدعومة. الصيغ المسموحة: ' + allowed.join(', ') + '.';
+      }
+      if (mode === 'mp4' && file.type && file.type !== 'video/mp4' && file.type !== 'application/octet-stream') {
+        return 'وضع MP4 يقبل ملفات ‎.mp4 فقط (صيغة video/mp4).';
+      }
+      const max = mode === 'mp4'
+        ? (limits.max_mp4_bytes || limits.max_video_bytes)
+        : (limits.max_encrypted_bytes || limits.max_video_bytes);
+      if (max && file.size > max) {
+        return 'حجم الفيديو (' + RL.formatBytes(file.size) + ') أكبر من الحد المسموح (' + RL.formatBytes(max) + ').';
+      }
+      return null;
+    }
+
     function startVideoUpload(file) {
       if (typeof window.Resumable !== 'function') return RL.toast({ message: 'أداة الرفع المجزّأ غير محمّلة، حدّث الصفحة.', type: 'error' });
 
+      const blocked = videoUploadError(file);
+      if (blocked) return RL.toast({ message: blocked, type: 'error', duration: 7000 });
+
       const limits = RL.config.upload || {};
-      if (limits.max_video_bytes && file.size > limits.max_video_bytes) {
-        return RL.toast({ message: 'حجم الفيديو (' + RL.formatBytes(file.size) + ') أكبر من الحد المسموح (' + RL.formatBytes(limits.max_video_bytes) + ').', type: 'error', duration: 7000 });
-      }
 
       discardParked();
+      upload.size = file.size;
       upload.busy = true;
       sourceHost.querySelector('[data-fname]').textContent = file.name;
       const bar = sourceHost.querySelector('[data-bar]');
@@ -466,7 +514,7 @@
         // too big / refused / rejected file: retrying the same chunk cannot help
         permanentErrors: [400, 403, 404, 413, 415, 422, 500, 501],
         // read the token on every chunk: it is renewed while the upload runs
-        query: function () { return { _token: RL.config.csrf }; },
+        query: function () { return { _token: RL.config.csrf, storage_mode: selectedStorageMode() }; },
         headers: function () { return { 'X-CSRF-TOKEN': RL.config.csrf, 'Accept': 'application/json' }; },
       });
       upload.resumable = r;
@@ -492,6 +540,7 @@
         stopKeepalive();
         upload.path = data.path || null;
         upload.name = data.original_filename || file.name;
+        upload.size = file.size;
         upload.owned = !!upload.path;
         upload.busy = false;
         fill.style.width = '100%';
@@ -512,6 +561,22 @@
       r.addFile(file);
     }
 
+    if (storageHost) {
+      storageHost.querySelectorAll('[name="storage_mode"]').forEach(function (el) {
+        el.addEventListener('change', function () {
+          const fileInput = sourceHost.querySelector('[data-file]');
+          if (fileInput) fileInput.setAttribute('accept', videoAccept());
+          const help = sourceHost.querySelector('[data-video-help]');
+          if (help) help.textContent = videoLimitHelp();
+          const check = upload.file || (upload.name ? { name: upload.name, size: upload.size || 0, type: '' } : null);
+          if (check) {
+            const err = videoUploadError(check);
+            if (err) RL.toast({ message: err, type: 'error', duration: 7000 });
+          }
+        });
+      });
+    }
+
     typeEl.addEventListener('change', function () { type = typeEl.value; renderSource(); });
     if (adopted && !editing) { type = adopted.type; typeEl.value = adopted.type; }
     if (adopted && !titleEl.value) titleEl.value = (adopted.name || '').replace(/\.[^/.]+$/, '');
@@ -522,6 +587,11 @@
       const title = titleEl.value.trim();
       if (!title) { titleEl.focus(); return RL.toast({ message: 'اكتب عنواناً للمورد.', type: 'info' }); }
       if (upload.busy) return RL.toast({ message: 'انتظر حتى ينتهي رفع الفيديو.', type: 'info' });
+      if (type === 'video') {
+        const pending = upload.file || (upload.name ? { name: upload.name, size: upload.size || (adopted && adopted.size) || 0, type: upload.file ? upload.file.type : '' } : null);
+        const blocked = pending ? videoUploadError(pending) : null;
+        if (blocked) return RL.toast({ message: blocked, type: 'error', duration: 7000 });
+      }
 
       const form = new FormData();
       form.append('title', title);

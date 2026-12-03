@@ -2,6 +2,8 @@
 
 namespace App\Support\Library;
 
+use App\Models\SubjectResource;
+
 /**
  * Sizes of the chunked uploader, reconciled with what this PHP really accepts.
  *
@@ -30,10 +32,10 @@ final class UploadLimits
         return max(self::MIN_CHUNK_BYTES, min($configured, $server - self::MARGIN_BYTES));
     }
 
-    /** Largest file (sum of every chunk) the uploader accepts. */
+    /** Largest encrypted/HLS file (sum of every chunk) the uploader accepts. */
     public static function maxFileBytes(): int
     {
-        return max(1, (int) config('resource_library.upload.max_video_bytes'));
+        return VideoUploadRules::encryptedMaxBytes();
     }
 
     /** The smallest of upload_max_filesize / post_max_size, null when both are unlimited. */
@@ -53,6 +55,10 @@ final class UploadLimits
         return [
             'chunk_bytes' => self::chunkBytes(),
             'max_video_bytes' => self::maxFileBytes(),
+            'max_mp4_bytes' => VideoUploadRules::mp4MaxBytes(),
+            'max_encrypted_bytes' => VideoUploadRules::encryptedMaxBytes(),
+            'mp4_extensions' => VideoUploadRules::extensionsFor(SubjectResource::STORAGE_MP4),
+            'encrypted_extensions' => VideoUploadRules::extensionsFor(SubjectResource::STORAGE_ENCRYPTED),
             'keepalive_seconds' => max(30, (int) config('resource_library.upload.keepalive_seconds')),
         ];
     }

@@ -9,6 +9,7 @@ use App\Models\ResourcePlacement;
 use App\Models\Subject;
 use App\Models\SubjectResource;
 use App\Services\Video\HlsTranscodeDispatcher;
+use App\Support\Library\VideoUploadRules;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +64,8 @@ final class ContentManager
         }
 
         $resolved = $this->resolveAudience($actor, $subject, $audience, $targets);
+
+        VideoUploadRules::assertFromResourcePayload($data, $file);
 
         $source = $this->files->ingest(
             $data['type'],
@@ -134,6 +137,25 @@ final class ContentManager
         $oldFileToDelete = null;
         $replacing = ! empty($data['uploaded_path']) || $file
             || (in_array($resource->type, ['link', 'zoom'], true) && ! empty($data['url']) && $data['url'] !== $resource->url);
+
+        if ($resource->isVideo()) {
+            VideoUploadRules::assertFromResourcePayload([
+                'type' => 'video',
+                'storage_mode' => $data['storage_mode'] ?? $resource->storage_mode,
+                'uploaded_path' => $data['uploaded_path'] ?? null,
+                'original_filename' => $data['original_filename'] ?? $resource->original_filename,
+                'url' => $replacing ? ($data['url'] ?? null) : null,
+            ], $file);
+
+            if (! $replacing && array_key_exists('storage_mode', $data)) {
+                VideoUploadRules::assert(
+                    $this->storageModeFrom($data, 'video'),
+                    (int) $resource->size_bytes,
+                    (string) ($resource->original_filename ?: $resource->url),
+                    $resource->mime_type,
+                );
+            }
+        }
 
         if ($replacing) {
             $source = $this->files->ingest(

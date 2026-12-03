@@ -185,27 +185,26 @@ class TelegramKeyboard
 
     public function signedUrl(Student $student, int $chatId, SubjectResource $resource, bool $video): string
     {
-        $name = $video ? 'telegram.player' : 'telegram.attachment';
-        $token = app(TelegramSignedToken::class)->mint(
+        $code = app(TelegramSignedToken::class)->mint(
             (int) $student->id,
             $chatId,
             $resource,
             $video ? 'player' : 'attachment',
         );
 
-        return route($name, ['resource' => $resource, 't' => $token]);
+        return route($video ? 'telegram.watch' : 'telegram.file-view', ['code' => $code]);
     }
 
     public function browserUrl(Student $student, int $chatId, SubjectResource $resource): string
     {
-        $token = app(TelegramSignedToken::class)->mint(
+        $code = app(TelegramSignedToken::class)->mint(
             (int) $student->id,
             $chatId,
             $resource,
             'browser',
         );
 
-        return route('telegram.browser', ['resource' => $resource, 't' => $token]);
+        return route('telegram.web', ['code' => $code]);
     }
 
     public function opensPlayer(SubjectResource $resource): bool

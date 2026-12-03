@@ -423,10 +423,14 @@ class TelegramCopy
 
     public static function videoTooLargeForChat(): string
     {
+        $max = \App\Support\Library\UploadLimits::human(
+            \App\Support\Library\VideoUploadRules::mp4MaxBytes()
+        );
+
         return implode("\n", [
-            '<b>حجم الفيديو أكبر من حد تيليجرام</b>',
+            '<b>حجم الفيديو أكبر من حد الإرسال داخل المحادثة ('.$max.')</b>',
             '',
-            'لا يمكن إرسال الملف داخل المحادثة. افتحه من التطبيق المصغّر أو المتصفح.',
+            'ارفع ملف ‎.mp4 ضمن هذا الحد، أو افتحه من التطبيق المصغّر أو المتصفح.',
         ]);
     }
 

@@ -17,6 +17,7 @@ use App\Services\Video\HlsTranscodeException;
 use App\Services\Video\HlsTranscodeLock;
 use App\Services\Video\MediaBinaries;
 use App\Services\Video\VideoProbe;
+use App\Support\Library\VideoUploadRules;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -69,6 +70,15 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
     ): void {
         $resource = SubjectResource::query()->find($this->resourceId);
         if (! $resource || ! $resource->isVideo() || $resource->isExternalLink() || $resource->storageMode() === SubjectResource::STORAGE_MP4) {
+            return;
+        }
+
+        if (! VideoUploadRules::allowsEncryptedQueue($resource)) {
+            $resource->forceFill([
+                'hls_status' => HlsStatus::Failed,
+                'hls_error' => 'حجم أو صيغة الملف خارج حد التحويل المشفر.',
+            ])->save();
+
             return;
         }
 

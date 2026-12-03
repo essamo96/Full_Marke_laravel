@@ -190,6 +190,24 @@ class LibraryContentApiTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors(['name_ar']);
     }
 
+    public function test_store_rejects_mp4_mode_with_the_wrong_extension_before_ingest(): void
+    {
+        $s = $this->scenario();
+        Storage::disk('protected_videos')->put('incoming/clip.mov', 'bytes');
+
+        $this->asTeacher($s)->postJson($this->t('resources.store', ['subject' => $s['subject']->getRouteKey()]), [
+            'title' => 'خطأ الصيغة',
+            'type' => 'video',
+            'uploaded_path' => 'incoming/clip.mov',
+            'original_filename' => 'clip.mov',
+            'storage_mode' => 'mp4',
+            'targets' => [['type' => 'lesson', 'key' => $s['lesson1']->getRouteKey()]],
+        ])->assertStatus(422)->assertJsonValidationErrors(['storage_mode']);
+
+        Storage::disk('protected_videos')->assertExists('incoming/clip.mov');
+        $this->assertNull(SubjectResource::where('title', 'خطأ الصيغة')->first());
+    }
+
     public function test_deleting_a_lesson_through_the_api_can_be_undone(): void
     {
         $s = $this->scenario();

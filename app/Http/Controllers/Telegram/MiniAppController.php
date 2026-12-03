@@ -8,6 +8,7 @@ use App\Models\DocumentAccessLog;
 use App\Models\SubjectResource;
 use App\Services\Telegram\TelegramAccess;
 use App\Services\Telegram\TelegramSettings;
+use App\Services\Telegram\TelegramSignedToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -20,24 +21,34 @@ class MiniAppController extends Controller
     public function __construct(
         private readonly TelegramAccess $access,
         private readonly TelegramSettings $settings,
+        private readonly TelegramSignedToken $tokens,
     ) {}
+
+    public function watch(Request $request, string $code)
+    {
+        $resource = $this->resourceFromToken($code, 'player');
+
+        return $this->renderPlayer($resource, $this->miniPlayerUrls($resource, $code));
+    }
 
     public function player(Request $request, SubjectResource $resource)
     {
-        return $this->renderPlayer($resource, [
-            'probeUrl' => route('telegram.probe'),
-            'resolveUrl' => route('telegram.resources.resolve', $resource),
-            'startUrl' => route('telegram.video.start', $resource),
-            'context' => 'mini',
-        ]);
+        return $this->renderPlayer($resource, $this->miniPlayerUrls($resource, $this->tokens->rawFromRequest($request)));
+    }
+
+    public function browserByCode(Request $request, string $code)
+    {
+        return $this->browser($request, $this->resourceFromToken($code, 'browser'));
     }
 
     public function browser(Request $request, SubjectResource $resource)
     {
+        $token = $this->tokens->rawFromRequest($request);
+
         return $this->renderPlayer($resource, [
-            'probeUrl' => route('telegram.browser.probe'),
-            'resolveUrl' => route('student.resources.resolve', $resource),
-            'startUrl' => route('student.video.start', $resource),
+            'probeUrl' => $this->withPlayToken(route('telegram.browser.probe'), $token),
+            'resolveUrl' => $this->withPlayToken(route('student.resources.resolve', $resource), $token),
+            'startUrl' => $this->withPlayToken(route('student.video.start', $resource), $token),
             'context' => 'browser',
         ]);
     }
@@ -72,19 +83,24 @@ class MiniAppController extends Controller
         ]);
     }
 
+    public function fileView(Request $request, string $code)
+    {
+        return $this->attachment($request, $this->resourceFromToken($code, 'attachment'));
+    }
+
     public function attachment(Request $request, SubjectResource $resource)
     {
         $student = $this->authorizedStudent($resource);
         abort_if($resource->isVideo(), 404);
 
-        $fileUrl = route('telegram.file', $resource);
+        $token = $this->tokens->rawFromRequest($request);
         $kind = $resource->isImage() ? 'image' : (strtolower((string) pathinfo((string) $resource->url, PATHINFO_EXTENSION)) === 'pdf' ? 'pdf' : 'file');
 
         return view('telegram.attachment', [
             'resource' => $resource,
             'student' => $student,
             'watermark' => $this->access->watermarkLabel($student),
-            'fileUrl' => $fileUrl,
+            'fileUrl' => $this->withPlayToken(route('telegram.file', $resource), $token),
             'kind' => $kind,
         ]);
     }
@@ -144,6 +160,40 @@ class MiniAppController extends Controller
             'X-Content-Type-Options' => 'nosniff',
             'Content-Length' => (string) $bytes,
         ]);
+    }
+
+    /**
+     * @return array{probeUrl: string, resolveUrl: string, startUrl: string, context: string}
+     */
+    private function miniPlayerUrls(SubjectResource $resource, string $token): array
+    {
+        return [
+            'probeUrl' => $this->withPlayToken(route('telegram.probe'), $token),
+            'resolveUrl' => $this->withPlayToken(route('telegram.resources.resolve', $resource), $token),
+            'startUrl' => $this->withPlayToken(route('telegram.video.start', $resource), $token),
+            'context' => 'mini',
+        ];
+    }
+
+    private function withPlayToken(string $url, string $token): string
+    {
+        $token = trim($token);
+        if ($token === '') {
+            return $url;
+        }
+
+        return $url.(str_contains($url, '?') ? '&' : '?').'t='.rawurlencode($token);
+    }
+
+    private function resourceFromToken(string $code, string $purpose): SubjectResource
+    {
+        $parsed = $this->tokens->parse($code);
+        abort_unless($parsed && $parsed['p'] === $purpose, 403, 'انتهت صلاحية رابط التشغيل. اطلب الرابط من جديد عبر البوت.');
+
+        $resource = SubjectResource::query()->find($parsed['rid']);
+        abort_unless($resource, 404);
+
+        return $resource;
     }
 
     private function authorizedStudent(SubjectResource $resource)

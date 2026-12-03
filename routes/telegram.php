@@ -14,11 +14,20 @@ Route::middleware(['site.locale', 'telegram.browser', 'student.verified', 'stude
     ->prefix('telegram')
     ->name('telegram.')
     ->group(function () {
+        Route::get('web/{code}', [MiniAppController::class, 'browserByCode'])
+            ->where('code', '[a-f0-9]{32}')
+            ->name('web');
         Route::get('browser/{resource}', [MiniAppController::class, 'browser'])->name('browser');
         Route::get('browser-probe', [MiniAppController::class, 'browserProbe'])->name('browser.probe');
     });
 
 Route::middleware(['site.locale', 'telegram.mini-app'])->prefix('telegram')->name('telegram.')->group(function () {
+    Route::get('watch/{code}', [MiniAppController::class, 'watch'])
+        ->where('code', '[a-f0-9]{32}')
+        ->name('watch');
+    Route::get('file-view/{code}', [MiniAppController::class, 'fileView'])
+        ->where('code', '[a-f0-9]{32}')
+        ->name('file-view');
     Route::get('player/{resource}', [MiniAppController::class, 'player'])->name('player');
     Route::get('attachment/{resource}', [MiniAppController::class, 'attachment'])->name('attachment');
     Route::get('file/{resource}', [MiniAppController::class, 'file'])->name('file');

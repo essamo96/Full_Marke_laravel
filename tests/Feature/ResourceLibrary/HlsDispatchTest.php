@@ -73,6 +73,68 @@ class HlsDispatchTest extends TestCase
         Bus::assertNotDispatched(ProcessLessonVideo::class);
     }
 
+    public function test_mp4_mode_rejects_oversize_files_before_ingest(): void
+    {
+        $s = $this->scenario();
+        config([
+            'telegram.chat_video_max_bytes' => 10,
+            'resource_library.upload.max_mp4_video_bytes' => 10,
+        ]);
+        Storage::disk('protected_videos')->put('incoming/clip.mp4', 'sixteen-byte-file');
+
+        try {
+            $this->content()->createResource(
+                $s['actorAdmin'],
+                $s['subject'],
+                [
+                    'title' => 'ضخم',
+                    'type' => 'video',
+                    'uploaded_path' => 'incoming/clip.mp4',
+                    'original_filename' => 'clip.mp4',
+                    'storage_mode' => 'mp4',
+                ],
+                [$s['lesson1']],
+            );
+            $this->fail('oversized MP4 must be rejected before ingest');
+        } catch (\App\Services\ResourceLibrary\LibraryException $e) {
+            $this->assertSame('video_too_large', $e->errorCode);
+        }
+
+        Bus::assertNotDispatched(ProcessLessonVideo::class);
+        Storage::disk('protected_videos')->assertExists('incoming/clip.mp4');
+    }
+
+    public function test_encrypted_mode_rejects_oversize_files_before_hls_queue(): void
+    {
+        $s = $this->scenario();
+        config([
+            'resource_library.upload.max_encrypted_video_bytes' => 10,
+            'resource_library.upload.max_video_bytes' => 10,
+        ]);
+        Storage::disk('protected_videos')->put('incoming/clip.mp4', 'sixteen-byte-file');
+
+        try {
+            $this->content()->createResource(
+                $s['actorAdmin'],
+                $s['subject'],
+                [
+                    'title' => 'ضخم HLS',
+                    'type' => 'video',
+                    'uploaded_path' => 'incoming/clip.mp4',
+                    'original_filename' => 'clip.mp4',
+                    'storage_mode' => 'encrypted',
+                ],
+                [$s['lesson1']],
+            );
+            $this->fail('oversized encrypted video must be rejected before the HLS queue');
+        } catch (\App\Services\ResourceLibrary\LibraryException $e) {
+            $this->assertSame('video_too_large', $e->errorCode);
+        }
+
+        Bus::assertNotDispatched(ProcessLessonVideo::class);
+        Storage::disk('protected_videos')->assertExists('incoming/clip.mp4');
+    }
+
     public function test_an_external_video_link_is_not_transcoded(): void
     {
         $s = $this->scenario();

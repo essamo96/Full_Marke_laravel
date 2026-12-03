@@ -8,8 +8,10 @@ use App\Models\DocumentAccessLog;
 use App\Models\Registration;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
+use App\Http\Middleware\AuthenticateTelegramMiniApp;
 use App\Services\StudentAccessDenialService;
 use App\Services\Telegram\TelegramSettings;
+use App\Services\Telegram\TelegramSignedToken;
 use App\Services\Video\HlsArtifactStore;
 use App\Services\Video\HlsPlaylistRewriter;
 use App\Support\StudentAccessError;
@@ -128,6 +130,17 @@ class VideoStreamController extends Controller
         $denials = app(StudentAccessDenialService::class);
 
         if ($deviceId === '') {
+            $chatId = (int) data_get($request->session()->get(AuthenticateTelegramMiniApp::SESSION_KEY), 'chat_id');
+            if ($chatId < 1) {
+                $chatId = (int) (app(TelegramSignedToken::class)->fromRequest($request)['cid'] ?? 0);
+            }
+            if ($chatId > 0) {
+                $deviceId = 'tg-'.$chatId;
+                StudentDeviceLock::remember($request, $deviceId);
+            }
+        }
+
+        if ($deviceId === '') {
             $denials->deny(StudentAccessError::DEV_UNKNOWN, 'الجهاز غير معرّف — أعد تسجيل الدخول.', $student, $resource);
         }
 
@@ -195,6 +208,7 @@ class VideoStreamController extends Controller
         $store = app(HlsArtifactStore::class);
         $useHls = $resource->hasHls() && $store->masterExists($store->paths()->uuidFromResource($resource));
         $routePrefix = $this->videoRoutePrefix($request);
+        $playQuery = $this->playQuery($request, $token);
 
         $payload = [
             'success' => true,
@@ -202,14 +216,14 @@ class VideoStreamController extends Controller
             'session_token' => $token,
             'expires_at' => $expiresAt->toIso8601String(),
             'expires_in' => max(0, $expiresAt->getTimestamp() - now()->getTimestamp()),
-            'stream_url' => route($routePrefix.'.video.stream', ['resource' => $resource]).'?st='.$token,
-            'heartbeat_url' => route($routePrefix.'.video.heartbeat', ['resource' => $resource]).'?st='.$token,
+            'stream_url' => route($routePrefix.'.video.stream', ['resource' => $resource]).$playQuery,
+            'heartbeat_url' => route($routePrefix.'.video.heartbeat', ['resource' => $resource]).$playQuery,
             'heartbeat_interval' => (int) config('resource_library.video.heartbeat_interval_seconds', 120),
             'can_save' => $this->canSaveOffline($request, $student, $resource, $useHls, $routePrefix),
         ];
 
         if ($useHls) {
-            $payload['master_url'] = route($routePrefix.'.video.hls.master', ['resource' => $resource]).'?st='.$token;
+            $payload['master_url'] = route($routePrefix.'.video.hls.master', ['resource' => $resource]).$playQuery;
             // Lets a lecture saved in "التنزيلات" open its stored rendition directly
             // (one round trip less, and no switching away from the local copy).
             $payload['variant_urls'] = collect($store->paths()->allowedRenditions())
@@ -217,7 +231,7 @@ class VideoStreamController extends Controller
                     $rendition => route($routePrefix.'.video.hls.variant', [
                         'resource' => $resource,
                         'rendition' => $rendition,
-                    ]).'?st='.$token,
+                    ]).$playQuery,
                 ])
                 ->all();
         }
@@ -280,12 +294,13 @@ class VideoStreamController extends Controller
 
         $token = (string) $request->query('st');
         $routePrefix = $this->videoRoutePrefix($request);
+        $playQuery = $this->playQuery($request, $token);
         $body = $rewriter->rewriteMaster(
             $store->disk()->get($relative),
             fn (string $rendition) => route($routePrefix.'.video.hls.variant', [
                 'resource' => $resource,
                 'rendition' => $rendition,
-            ]).'?st='.$token,
+            ]).$playQuery,
         );
 
         return response($body, 200, [
@@ -308,14 +323,15 @@ class VideoStreamController extends Controller
 
         $token = (string) $request->query('st');
         $routePrefix = $this->videoRoutePrefix($request);
-        $keyUrl = route($routePrefix.'.video.hls.key', ['resource' => $resource]).'?st='.$token;
+        $playQuery = $this->playQuery($request, $token);
+        $keyUrl = route($routePrefix.'.video.hls.key', ['resource' => $resource]).$playQuery;
         $body = $rewriter->rewriteVariant(
             $store->disk()->get($relative),
             fn (string $segment) => route($routePrefix.'.video.hls.segment', [
                 'resource' => $resource,
                 'rendition' => $rendition,
                 'segment' => $segment,
-            ]).'?st='.$token,
+            ]).$playQuery,
             $keyUrl,
         );
 
@@ -575,6 +591,17 @@ class VideoStreamController extends Controller
     private function videoRoutePrefix(Request $request): string
     {
         return $request->routeIs('telegram.*') ? 'telegram' : 'student';
+    }
+
+    private function playQuery(Request $request, string $sessionToken): string
+    {
+        $query = 'st='.$sessionToken;
+        $playToken = app(TelegramSignedToken::class)->rawFromRequest($request);
+        if ($playToken !== '') {
+            $query .= '&t='.rawurlencode($playToken);
+        }
+
+        return '?'.$query;
     }
 
     private function canSaveOffline(Request $request, $student, SubjectResource $resource, bool $useHls, string $routePrefix): bool

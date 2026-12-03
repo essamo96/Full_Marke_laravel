@@ -71,7 +71,11 @@ return [
     */
     'upload' => [
         'chunk_bytes' => (int) env('LIBRARY_UPLOAD_CHUNK_BYTES', 5 * 1024 * 1024),
-        'max_video_bytes' => (int) env('LIBRARY_MAX_VIDEO_BYTES', 4 * 1024 * 1024 * 1024),
+        'max_video_bytes' => (int) env('LIBRARY_MAX_VIDEO_BYTES', 500 * 1024 * 1024),
+        'max_encrypted_video_bytes' => (int) env('LIBRARY_MAX_ENCRYPTED_VIDEO_BYTES', 500 * 1024 * 1024),
+        'max_mp4_video_bytes' => (int) env('LIBRARY_MAX_MP4_VIDEO_BYTES', 48 * 1024 * 1024),
+        'mp4_extensions' => ['mp4'],
+        'encrypted_extensions' => ['mp4', 'mov', 'mkv', 'webm'],
         'orphan_grace_hours' => (int) env('LIBRARY_ORPHAN_GRACE_HOURS', 168),
         'keepalive_seconds' => 300,
     ],
