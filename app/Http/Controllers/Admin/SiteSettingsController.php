@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Requests\Admin\SiteSettingRequest;
 use App\Models\SiteSetting;
+use App\Services\Telegram\TelegramSettings;
 use App\Support\SupportContact;
 
 class SiteSettingsController extends AdminController
@@ -76,6 +77,7 @@ class SiteSettingsController extends AdminController
             'currency' => $request->input('currency', 'JOD'),
             SupportContact::SETTING_KEY => SupportContact::normalize($request->input('support_whatsapp')) ?: null,
         ];
+        $options = TelegramSettings::mergeFromRequest($options, $request);
         // Merge so keys this form doesn't manage (e.g. the device-lock switch) survive a save.
         $validated['options'] = array_merge((array) ($record->options ?? []), $options);
         unset($validated['support_whatsapp']);

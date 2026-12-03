@@ -68,7 +68,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         HlsMasterPlaylistWriter $masterWriter,
     ): void {
         $resource = SubjectResource::query()->find($this->resourceId);
-        if (! $resource || ! $resource->isVideo() || $resource->isExternalLink()) {
+        if (! $resource || ! $resource->isVideo() || $resource->isExternalLink() || $resource->storageMode() === SubjectResource::STORAGE_MP4) {
             return;
         }
 

@@ -504,6 +504,9 @@
   /** HLS pipeline: weak-network 480p, then high, AES in the background. */
   RL.hlsChip = function (r) {
     if (!r || r.type !== 'video' || r.is_external) return '';
+    if (r.storage_mode === 'mp4') {
+      return '<span class="rl-chip" title="ملف MP4 للتسليم داخل المحادثة — لن يُحوَّل إلى HLS ولن يُحذف عند تنظيف الأصول">MP4</span>';
+    }
     const status = r.hls_status || 'none';
     const p = Math.max(0, Math.min(100, parseInt(r.hls_progress, 10) || 0));
     if (status === 'ready') {

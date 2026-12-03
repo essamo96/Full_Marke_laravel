@@ -26,4 +26,16 @@ return [
 
     'http_connect_timeout' => 3,
 
+    'send_video_timeout' => (int) env('TELEGRAM_SEND_VIDEO_TIMEOUT', 120),
+
+    /*
+    | Default video open/delivery mode when the admin has not saved a site option.
+    | mini_app | external_browser | chat | choice
+    */
+    'video_open_mode' => env('TELEGRAM_VIDEO_OPEN_MODE', 'mini_app'),
+
+    'protect_content' => filter_var(env('TELEGRAM_PROTECT_CONTENT', true), FILTER_VALIDATE_BOOLEAN),
+
+    'allow_download' => filter_var(env('TELEGRAM_ALLOW_DOWNLOAD', false), FILTER_VALIDATE_BOOLEAN),
+
 ];

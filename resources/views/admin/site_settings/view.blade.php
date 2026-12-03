@@ -117,6 +117,40 @@
                             <div class="form-text">بالصيغة الدولية مع رمز الدولة. يُستخدم في زر الواتساب في بوابة الطالب وصفحة التواصل والبريد. اتركه فارغاً لاستخدام الرقم الافتراضي.</div>
                         </div>
                     </div>
+
+                    <div class="row mb-5">
+                        <div class="col-12 mb-3">
+                            <h4 class="text-primary">بوت تيليجرام</h4>
+                            <hr>
+                        </div>
+                        <div class="col-md-6 fv-row mb-3">
+                            <label class="fs-5 fw-semibold mb-2" for="telegram_video_open_mode">طريقة فتح الفيديو</label>
+                            @php
+                                $tgMode = old('telegram_video_open_mode', $options['telegram_video_open_mode'] ?? config('telegram.video_open_mode', 'mini_app'));
+                            @endphp
+                            <select id="telegram_video_open_mode" name="telegram_video_open_mode" class="form-select form-select-solid">
+                                <option value="mini_app" @selected($tgMode === 'mini_app')>التطبيق المصغّر داخل تيليجرام</option>
+                                <option value="external_browser" @selected($tgMode === 'external_browser')>المتصفح الخارجي (رابط موقّت + قفل الجهاز)</option>
+                                <option value="chat" @selected($tgMode === 'chat')>إرسال الفيديو داخل المحادثة (MP4)</option>
+                                <option value="choice" @selected($tgMode === 'choice')>يختار الطالب عند الفتح</option>
+                            </select>
+                            <div class="form-text">وضع المحادثة يحتاج فيديو مرفوعاً كملف MP4. الفيديو المشفّر يفتح من المصغّر أو المتصفح.</div>
+                        </div>
+                        <div class="col-md-3 fv-row mb-3">
+                            <label class="form-check form-switch form-check-custom form-check-solid">
+                                <input class="form-check-input" name="telegram_protect_content" type="checkbox" value="1" {{ old('telegram_protect_content', $options['telegram_protect_content'] ?? config('telegram.protect_content', true)) ? 'checked' : '' }}>
+                                <span class="form-check-label fw-semibold text-muted">منع التوجيه والحفظ من المحادثة</span>
+                            </label>
+                            <div class="form-text">يمرَّر <code>protect_content</code> لرسائل البوت والفيديو.</div>
+                        </div>
+                        <div class="col-md-3 fv-row mb-3">
+                            <label class="form-check form-switch form-check-custom form-check-solid">
+                                <input class="form-check-input" name="telegram_allow_download" type="checkbox" value="1" {{ old('telegram_allow_download', $options['telegram_allow_download'] ?? config('telegram.allow_download', false)) ? 'checked' : '' }}>
+                                <span class="form-check-label fw-semibold text-muted">السماح بالتحميل من تيليجرام</span>
+                            </label>
+                            <div class="form-text">لا يمنع تصوير الشاشة أو أدوات النظام. يعمل مع خيار التحميل على المرفق نفسه.</div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Language Tabs -->

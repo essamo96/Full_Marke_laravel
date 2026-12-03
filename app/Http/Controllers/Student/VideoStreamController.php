@@ -9,6 +9,7 @@ use App\Models\Registration;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
 use App\Services\StudentAccessDenialService;
+use App\Services\Telegram\TelegramSettings;
 use App\Services\Video\HlsArtifactStore;
 use App\Services\Video\HlsPlaylistRewriter;
 use App\Support\StudentAccessError;
@@ -204,7 +205,7 @@ class VideoStreamController extends Controller
             'stream_url' => route($routePrefix.'.video.stream', ['resource' => $resource]).'?st='.$token,
             'heartbeat_url' => route($routePrefix.'.video.heartbeat', ['resource' => $resource]).'?st='.$token,
             'heartbeat_interval' => (int) config('resource_library.video.heartbeat_interval_seconds', 120),
-            'can_save' => $useHls && $routePrefix !== 'telegram' && $this->studentMaySaveOffline($student, $resource),
+            'can_save' => $this->canSaveOffline($request, $student, $resource, $useHls, $routePrefix),
         ];
 
         if ($useHls) {
@@ -574,6 +575,23 @@ class VideoStreamController extends Controller
     private function videoRoutePrefix(Request $request): string
     {
         return $request->routeIs('telegram.*') ? 'telegram' : 'student';
+    }
+
+    private function canSaveOffline(Request $request, $student, SubjectResource $resource, bool $useHls, string $routePrefix): bool
+    {
+        if (! $useHls || ! $this->studentMaySaveOffline($student, $resource)) {
+            return false;
+        }
+
+        if ($routePrefix === 'telegram') {
+            return false;
+        }
+
+        if ($request->session()->get('telegram_external')) {
+            return app(TelegramSettings::class)->allowDownload() && $resource->allow_download;
+        }
+
+        return true;
     }
 
     /**

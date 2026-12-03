@@ -5,16 +5,21 @@ namespace App\Services\Telegram;
 use App\Models\EducationalUnit;
 use App\Models\Group;
 use App\Models\Student;
+use App\Models\SubjectResource;
 use App\Models\TelegramAccount;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class TelegramBotService
 {
+    public const CHAT_VIDEO_MAX_BYTES = 52428800;
+
     public function __construct(
         private readonly TelegramClient $client,
         private readonly TelegramAccess $access,
         private readonly TelegramKeyboard $keyboard,
+        private readonly TelegramSettings $settings,
     ) {}
 
     /**
@@ -76,13 +81,13 @@ class TelegramBotService
         if ($account->isLinked()) {
             $student = $account->student;
             if ($student && $this->guardPaid($account, $student)) {
-                $this->showGroups($account, $student, 'اختر مجموعتك:');
+                $this->showGroups($account, $student, 1);
             }
 
             return;
         }
 
-        $this->client->sendMessage($chatId, 'ابدأ بتسجيل الدخول عبر /start');
+        $this->client->sendMessage($chatId, TelegramCopy::startLoginHint());
     }
 
     /**
@@ -96,11 +101,18 @@ class TelegramBotService
         $fromId = (int) data_get($callback, 'from.id');
         $messageId = (int) data_get($callback, 'message.message_id');
 
-        if ($callbackId !== '') {
+        if ($callbackId !== '' && $data !== 'noop') {
             try {
                 $this->client->answerCallbackQuery($callbackId);
             } catch (Throwable) {
             }
+        } elseif ($callbackId !== '') {
+            try {
+                $this->client->answerCallbackQuery($callbackId);
+            } catch (Throwable) {
+            }
+
+            return;
         }
 
         if ($chatId === 0) {
@@ -121,25 +133,55 @@ class TelegramBotService
         }
 
         if ($data === 'bg') {
-            $this->showGroups($account, $student, 'اختر مجموعتك:', $messageId);
+            $this->showGroups($account, $student, 1, $messageId);
+
+            return;
+        }
+
+        if (preg_match('/^gp:(\d+)$/', $data, $m)) {
+            $this->showGroups($account, $student, (int) $m[1], $messageId);
 
             return;
         }
 
         if (preg_match('/^g:(\d+)$/', $data, $m)) {
-            $this->showUnits($account, $student, (int) $m[1], $messageId);
+            $this->showUnits($account, $student, (int) $m[1], 1, $messageId);
+
+            return;
+        }
+
+        if (preg_match('/^up:(\d+):(\d+)$/', $data, $m)) {
+            $this->showUnits($account, $student, (int) $m[1], (int) $m[2], $messageId);
 
             return;
         }
 
         if (preg_match('/^bu:(\d+)$/', $data, $m)) {
-            $this->showUnits($account, $student, (int) $m[1], $messageId);
+            $this->showUnits($account, $student, (int) $m[1], 1, $messageId);
 
             return;
         }
 
         if (preg_match('/^u:(\d+):(\d+)$/', $data, $m)) {
-            $this->showMaterials($account, $student, (int) $m[1], (int) $m[2], $messageId);
+            $this->showMaterials($account, $student, (int) $m[1], (int) $m[2], 1, $messageId);
+
+            return;
+        }
+
+        if (preg_match('/^ap:(\d+):(\d+):(\d+)$/', $data, $m)) {
+            $this->showMaterials($account, $student, (int) $m[1], (int) $m[2], (int) $m[3], $messageId);
+
+            return;
+        }
+
+        if (preg_match('/^o:(\d+)$/', $data, $m)) {
+            $this->openItem($account, $student, (int) $m[1]);
+
+            return;
+        }
+
+        if (preg_match('/^om:(\d+):(mini|ext|chat)$/', $data, $m)) {
+            $this->deliver($account, $student, (int) $m[1], $m[2]);
         }
     }
 
@@ -147,7 +189,7 @@ class TelegramBotService
     {
         $student = $account->student;
         if ($student && $this->guardPaid($account, $student)) {
-            $this->showGroups($account, $student, "مرحباً {$student->full_name_ar}\nاختر مجموعتك:");
+            $this->showGroups($account, $student, 1);
 
             return;
         }
@@ -159,17 +201,14 @@ class TelegramBotService
             'temp_identifier' => null,
         ])->save();
 
-        $this->client->sendMessage(
-            $account->telegram_chat_id,
-            "مرحباً بك في أكاديمية العلامة الكاملة.\nأرسل بريدك الإلكتروني أو رقم هاتفك أو الرقم الوطني للتحقق من حساب الطالب."
-        );
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::welcome());
     }
 
     private function receiveIdentifier(TelegramAccount $account, string $identifier): void
     {
         $student = $this->access->findStudentByIdentifier($identifier);
         if (! $student) {
-            $this->client->sendMessage($account->telegram_chat_id, 'لم يُعثر على حساب بهذه البيانات. أعد إرسال البريد أو رقم الهاتف.');
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::identifierNotFound());
 
             return;
         }
@@ -179,7 +218,7 @@ class TelegramBotService
             'temp_identifier' => $identifier,
         ])->save();
 
-        $this->client->sendMessage($account->telegram_chat_id, 'أرسل كلمة المرور الآن. سيتم حذف الرسالة فوراً من المحادثة.');
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::askPassword());
     }
 
     private function receivePassword(TelegramAccount $account, string $password, int $messageId): void
@@ -191,7 +230,7 @@ class TelegramBotService
         $limitKey = 'telegram-login:'.$account->telegram_chat_id;
         if (RateLimiter::tooManyAttempts($limitKey, 5)) {
             $seconds = RateLimiter::availableIn($limitKey);
-            $this->client->sendMessage($account->telegram_chat_id, 'محاولات كثيرة. انتظر '.ceil($seconds / 60).' دقيقة ثم أعد /start.');
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::tooManyAttempts($seconds));
             $account->clearLoginState();
 
             return;
@@ -204,7 +243,7 @@ class TelegramBotService
                 'state' => TelegramAccount::STATE_AWAIT_IDENTIFIER,
                 'temp_identifier' => null,
             ])->save();
-            $this->client->sendMessage($account->telegram_chat_id, 'بيانات الدخول غير صحيحة. أرسل البريد أو رقم الهاتف من جديد.');
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::badCredentials());
 
             return;
         }
@@ -214,20 +253,21 @@ class TelegramBotService
         $blocked = $this->access->accountIsUsable($student);
         if ($blocked) {
             $account->clearLoginState();
-            $this->client->sendMessage($account->telegram_chat_id, $blocked);
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::e($blocked));
 
             return;
         }
 
         if (! $this->access->hasPaidAccess($student)) {
             $account->clearLoginState();
-            $this->client->sendMessage($account->telegram_chat_id, $this->access->unpaidMessage($student->load('registrations')));
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::unpaid($student->load('registrations')));
 
             return;
         }
 
         $this->link($account, $student);
-        $this->showGroups($account, $student, "تم الربط بنجاح. مرحباً {$student->full_name_ar}\nاختر مجموعتك:");
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::linkedHello($student));
+        $this->showGroups($account, $student, 1);
     }
 
     private function link(TelegramAccount $account, Student $student): void
@@ -240,7 +280,7 @@ class TelegramBotService
                 $chatId = $other->telegram_chat_id;
                 $other->unlink();
                 try {
-                    $this->client->sendMessage($chatId, 'تم فك ربط هذا الحساب لأن الطالب سجّل الدخول من محادثة أخرى.');
+                    $this->client->sendMessage($chatId, TelegramCopy::linkedOtherChat());
                 } catch (Throwable) {
                 }
             });
@@ -256,7 +296,7 @@ class TelegramBotService
     private function logout(TelegramAccount $account): void
     {
         $account->unlink();
-        $this->client->sendMessage($account->telegram_chat_id, 'تم فك الربط. أرسل /start لتسجيل الدخول مرة أخرى.');
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::loggedOut());
     }
 
     private function guardPaid(TelegramAccount $account, Student $student): bool
@@ -264,14 +304,14 @@ class TelegramBotService
         $blocked = $this->access->accountIsUsable($student);
         if ($blocked) {
             $account->unlink();
-            $this->client->sendMessage($account->telegram_chat_id, $blocked);
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::e($blocked));
 
             return false;
         }
 
         if (! $this->access->hasPaidAccess($student)) {
             $account->unlink();
-            $this->client->sendMessage($account->telegram_chat_id, $this->access->unpaidMessage($student->load('registrations')));
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::unpaid($student->load('registrations')));
 
             return false;
         }
@@ -279,70 +319,185 @@ class TelegramBotService
         return true;
     }
 
-    private function showGroups(TelegramAccount $account, Student $student, string $text, int $messageId = 0): void
+    private function showGroups(TelegramAccount $account, Student $student, int $page = 1, int $messageId = 0): void
     {
         $groups = $this->access->eligibleGroups($student);
         if ($groups->isEmpty()) {
-            $this->reply($account, 'لا توجد مجموعات مفعّلة مرتبطة بحسابك حالياً.', $messageId);
+            $this->reply($account, TelegramCopy::noGroups(), $messageId);
 
             return;
         }
 
-        $this->reply($account, $text, $messageId, $this->keyboard->groups($groups));
+        [$slice, $page, $pages] = TelegramKeyboard::paginate($groups, $page);
+        $this->reply(
+            $account,
+            TelegramCopy::groups($student, $slice, $page, $pages),
+            $messageId,
+            $this->keyboard->groups($groups, $page)
+        );
     }
 
-    private function showUnits(TelegramAccount $account, Student $student, int $groupId, int $messageId = 0): void
+    private function showUnits(TelegramAccount $account, Student $student, int $groupId, int $page = 1, int $messageId = 0): void
     {
         $group = Group::query()->find($groupId);
         if (! $group || ! $this->access->registrationForGroup($student, $group)) {
-            $this->reply($account, 'هذه المجموعة غير متاحة لك.', $messageId);
+            $this->reply($account, TelegramCopy::groupUnavailable(), $messageId);
 
             return;
         }
 
         $units = $this->access->unitsForGroup($student, $group);
-        if ($units->isEmpty()) {
-            $this->reply(
-                $account,
-                'لا توجد وحدات أو مرفقات ظاهرة في هذه المجموعة حالياً.',
-                $messageId,
-                $this->keyboard->units($group, collect())
-            );
+        [$slice, $page, $pages] = TelegramKeyboard::paginate($units, $page);
 
-            return;
-        }
-
-        $this->reply($account, 'وحدات مجموعة «'.$group->name.'»:', $messageId, $this->keyboard->units($group, $units));
+        $this->reply(
+            $account,
+            TelegramCopy::units($group, $slice, $page, $pages),
+            $messageId,
+            $this->keyboard->units($group, $units, $page)
+        );
     }
 
-    private function showMaterials(TelegramAccount $account, Student $student, int $groupId, int $unitId, int $messageId = 0): void
+    private function showMaterials(TelegramAccount $account, Student $student, int $groupId, int $unitId, int $page = 1, int $messageId = 0): void
     {
         $group = Group::query()->find($groupId);
         $unit = EducationalUnit::query()->find($unitId);
         if (! $group || ! $unit || ! $this->access->registrationForGroup($student, $group)) {
-            $this->reply($account, 'هذا المحتوى غير متاح لك.', $messageId);
+            $this->reply($account, TelegramCopy::contentUnavailable(), $messageId);
 
             return;
         }
 
         $materials = $this->access->materialsForUnit($student, $group, $unit);
         if ($materials->isEmpty()) {
-            $this->reply(
-                $account,
-                'لا توجد مرفقات في هذه الوحدة.',
-                $messageId,
-                $this->keyboard->units($group, $this->access->unitsForGroup($student, $group))
+            $this->showUnits($account, $student, $groupId, 1, $messageId);
+
+            return;
+        }
+
+        [$slice, $page, $pages] = TelegramKeyboard::paginate($materials, $page);
+        $this->reply(
+            $account,
+            TelegramCopy::materials($unit, $slice, $page, $pages),
+            $messageId,
+            $this->keyboard->materials($group, $unit, $materials, $page)
+        );
+    }
+
+    private function openItem(TelegramAccount $account, Student $student, int $resourceId): void
+    {
+        $resource = SubjectResource::query()->find($resourceId);
+        if (! $resource || ! $this->access->canAccessResource($student, $resource)) {
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::contentUnavailable());
+
+            return;
+        }
+
+        if (! $resource->isVideo() && ! $this->keyboard->opensPlayer($resource)) {
+            $this->deliver($account, $student, $resourceId, 'mini');
+
+            return;
+        }
+
+        $mode = $this->settings->videoOpenMode();
+        $mapped = match ($mode) {
+            TelegramSettings::OPEN_EXTERNAL => 'ext',
+            TelegramSettings::OPEN_CHAT => 'chat',
+            TelegramSettings::OPEN_CHOICE => 'choice',
+            default => 'mini',
+        };
+
+        if ($mapped === 'choice') {
+            $this->client->sendMessage(
+                $account->telegram_chat_id,
+                TelegramCopy::openChoice($resource),
+                ['reply_markup' => $this->keyboard->openModes($resource, ['mini', 'ext', 'chat'])]
             );
 
             return;
         }
 
-        $this->reply(
-            $account,
-            'مرفقات وحدة «'.$unit->name.'» — الفيديو يفتح داخل تطبيق مصغّر محمي:',
-            $messageId,
-            $this->keyboard->materials($student, (int) $account->telegram_chat_id, $group, $materials)
+        $this->deliver($account, $student, $resourceId, $mapped);
+    }
+
+    private function deliver(TelegramAccount $account, Student $student, int $resourceId, string $mode): void
+    {
+        $resource = SubjectResource::query()->find($resourceId);
+        if (! $resource || ! $this->access->canAccessResource($student, $resource)) {
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::contentUnavailable());
+
+            return;
+        }
+
+        $chatId = (int) $account->telegram_chat_id;
+
+        if ($mode === 'chat') {
+            $this->sendChatVideo($account, $student, $resource);
+
+            return;
+        }
+
+        if ($mode === 'ext') {
+            $this->client->sendMessage(
+                $chatId,
+                TelegramCopy::openBrowser($resource),
+                ['reply_markup' => $this->keyboard->browserButton($student, $chatId, $resource)]
+            );
+
+            return;
+        }
+
+        $this->client->sendMessage(
+            $chatId,
+            TelegramCopy::openMiniApp($resource),
+            ['reply_markup' => $this->keyboard->miniAppButton($student, $chatId, $resource)]
         );
+    }
+
+    private function sendChatVideo(TelegramAccount $account, Student $student, SubjectResource $resource): void
+    {
+        $chatId = (int) $account->telegram_chat_id;
+
+        if (! $resource->hasSendableMp4()) {
+            $this->client->sendMessage(
+                $chatId,
+                TelegramCopy::noMp4ForChat($resource),
+                ['reply_markup' => $this->keyboard->fallbackOpen($student, $chatId, $resource)]
+            );
+
+            return;
+        }
+
+        $absolute = Storage::disk('protected_videos')->path((string) $resource->url);
+        $size = is_file($absolute) ? (int) filesize($absolute) : 0;
+        if ($size < 1 || $size > self::CHAT_VIDEO_MAX_BYTES) {
+            $this->client->sendMessage(
+                $chatId,
+                TelegramCopy::videoTooLargeForChat(),
+                ['reply_markup' => $this->keyboard->fallbackOpen($student, $chatId, $resource)]
+            );
+
+            return;
+        }
+
+        $filename = $resource->original_filename ?: basename((string) $resource->url);
+        if (! str_ends_with(strtolower($filename), '.mp4')) {
+            $filename = pathinfo($filename, PATHINFO_FILENAME).'.mp4';
+        }
+
+        try {
+            $this->client->sendVideo(
+                $chatId,
+                $absolute,
+                $filename,
+                TelegramCopy::chatCaption($resource),
+            );
+        } catch (Throwable) {
+            $this->client->sendMessage(
+                $chatId,
+                TelegramCopy::sendVideoFailed(),
+                ['reply_markup' => $this->keyboard->fallbackOpen($student, $chatId, $resource)]
+            );
+        }
     }
 
     /**

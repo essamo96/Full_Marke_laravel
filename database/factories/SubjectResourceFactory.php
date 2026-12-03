@@ -27,6 +27,7 @@ class SubjectResourceFactory extends Factory
             'sort_order' => $this->faker->numberBetween(1, 50),
             'processing_status' => 'ready',
             'allow_download' => false,
+            'storage_mode' => 'encrypted',
             'is_shared' => false,
             'original_filename' => 'video.mp4',
         ];

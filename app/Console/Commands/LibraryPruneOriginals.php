@@ -35,6 +35,10 @@ class LibraryPruneOriginals extends Command
         $query = SubjectResource::query()
             ->where('type', 'video')
             ->where('hls_status', HlsStatus::Ready->value)
+            ->where(function ($q) {
+                $q->where('storage_mode', SubjectResource::STORAGE_ENCRYPTED)
+                    ->orWhereNull('storage_mode');
+            })
             ->whereNotNull('url')
             ->where('url', 'not like', 'http%')
             ->when($this->option('id'), fn ($q, $id) => $q->whereKey($id));
@@ -46,6 +50,13 @@ class LibraryPruneOriginals extends Command
         $bytes = 0;
 
         foreach ($rows as $resource) {
+            if ($resource->keepsOriginalForChat()) {
+                $this->line("  skip #{$resource->id}: MP4 kept for chat delivery");
+                $skipped++;
+
+                continue;
+            }
+
             $uuid = $artifacts->paths()->uuidFromResource($resource);
             if (! $artifacts->outputLooksComplete($uuid)) {
                 $this->warn("  skip #{$resource->id} {$resource->title}: HLS package incomplete");

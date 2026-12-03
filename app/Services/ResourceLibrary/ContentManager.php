@@ -80,6 +80,7 @@ final class ContentManager
                 'category' => $data['type'],
                 'description' => $data['description'] ?? null,
                 'allow_download' => (bool) ($data['allow_download'] ?? false),
+                'storage_mode' => $this->storageModeFrom($data, $data['type'] ?? null),
                 'processing_status' => 'ready',
                 'is_active' => true,
                 'is_shared' => $resolved['shared'],
@@ -126,6 +127,10 @@ final class ContentManager
             'allow_download' => (bool) ($data['allow_download'] ?? $resource->allow_download),
         ];
 
+        if ($resource->isVideo() && array_key_exists('storage_mode', $data)) {
+            $attributes['storage_mode'] = $this->storageModeFrom($data, 'video');
+        }
+
         $oldFileToDelete = null;
         $replacing = ! empty($data['uploaded_path']) || $file
             || (in_array($resource->type, ['link', 'zoom'], true) && ! empty($data['url']) && $data['url'] !== $resource->url);
@@ -154,8 +159,11 @@ final class ContentManager
 
         $this->journal->note($actor, 'resource.update', "تعديل «{$resource->title}»", (int) $resource->subject_id, $resource);
 
+        $fresh = $resource->fresh();
         if ($oldFileToDelete) {
-            $this->hls->queueReplacement($resource->fresh());
+            $this->hls->queueReplacement($fresh);
+        } elseif ($fresh && $fresh->isVideo() && $fresh->storageMode() === SubjectResource::STORAGE_ENCRYPTED && ! $fresh->hasHls()) {
+            $this->hls->queue($fresh);
         }
 
         return new LibraryResult("تم تحديث «{$resource->title}».", null, ['resource' => $resource->fresh()]);
@@ -502,6 +510,17 @@ final class ContentManager
         }
 
         return $everything();
+    }
+
+    private function storageModeFrom(array $data, ?string $type): string
+    {
+        if ($type !== 'video') {
+            return SubjectResource::STORAGE_ENCRYPTED;
+        }
+
+        return ($data['storage_mode'] ?? SubjectResource::STORAGE_ENCRYPTED) === SubjectResource::STORAGE_MP4
+            ? SubjectResource::STORAGE_MP4
+            : SubjectResource::STORAGE_ENCRYPTED;
     }
 
     private function assertSubject(LibraryActor $actor, int $subjectId): void

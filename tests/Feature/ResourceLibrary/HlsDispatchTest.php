@@ -49,6 +49,30 @@ class HlsDispatchTest extends TestCase
         Bus::assertDispatched(ProcessLessonVideo::class, fn (ProcessLessonVideo $job) => $job->resourceId === $resource->id);
     }
 
+    public function test_mp4_storage_mode_does_not_queue_hls(): void
+    {
+        $s = $this->scenario();
+        Storage::disk('protected_videos')->put('incoming/clip.mp4', 'fake-video-bytes');
+
+        $resource = $this->content()->createResource(
+            $s['actorAdmin'],
+            $s['subject'],
+            [
+                'title' => 'محاضرة MP4',
+                'type' => 'video',
+                'uploaded_path' => 'incoming/clip.mp4',
+                'original_filename' => 'clip.mp4',
+                'storage_mode' => 'mp4',
+            ],
+            [$s['lesson1']],
+        )->data['resource'];
+
+        $this->assertSame('mp4', $resource->storage_mode);
+        $this->assertSame('ready', $resource->processing_status);
+        $this->assertNotSame(\App\Enums\HlsStatus::Queued, $resource->hls_status);
+        Bus::assertNotDispatched(ProcessLessonVideo::class);
+    }
+
     public function test_an_external_video_link_is_not_transcoded(): void
     {
         $s = $this->scenario();
@@ -146,6 +170,25 @@ class HlsDispatchTest extends TestCase
         $this->assertSame(HlsStatus::Queued, $resource->hls_status);
         $this->assertNull($resource->hls_error);
         Bus::assertDispatched(ProcessLessonVideo::class, fn (ProcessLessonVideo $job) => $job->resourceId === $resource->id);
+    }
+
+    public function test_prune_originals_skips_videos_stored_as_mp4(): void
+    {
+        $s = $this->scenario();
+        $path = 'resources/keep-for-chat.mp4';
+        Storage::disk('protected_videos')->put($path, 'keep-bytes');
+
+        $resource = $this->makeResource($s, $s['lesson1'], [], [
+            'type' => 'video',
+            'url' => $path,
+            'storage_mode' => 'mp4',
+            'hls_status' => HlsStatus::Ready,
+            'hls_path' => 'resources/keep-for-chat/hls/master.m3u8',
+        ]);
+
+        $this->artisan('library:prune-originals', ['--id' => $resource->id])->assertSuccessful();
+
+        Storage::disk('protected_videos')->assertExists($path);
     }
 
     public function test_creating_into_general_still_queues_hls(): void

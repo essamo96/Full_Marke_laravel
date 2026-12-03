@@ -16,6 +16,9 @@
 <body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
     <div id="playerRoot"></div>
     <div id="playerError"></div>
+    @if(($context ?? 'mini') === 'browser')
+        <p style="display:none" id="playerHardeningNote">المشاهدة عبر رابط موقّت مع علامة مائية. التحميل والنسخ يُقيَّدان من المنصة؛ تصوير الشاشة وأدوات النظام خارج السيطرة.</p>
+    @endif
     <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
     <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
     <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>

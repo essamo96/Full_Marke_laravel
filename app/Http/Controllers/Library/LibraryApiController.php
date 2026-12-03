@@ -26,6 +26,7 @@ use App\Support\RouteKey;
 use App\Traits\HandlesChunkedUploads;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The JSON API of the resource library - ONE implementation, mounted twice:
@@ -249,6 +250,7 @@ abstract class LibraryApiController extends Controller
             'excluded_student_ids' => 'nullable|array',
             'excluded_student_ids.*' => 'integer',
         ]));
+        $this->assertMp4StorageMode($data);
 
         $result = $this->content->createResource(
             $actor,
@@ -271,6 +273,7 @@ abstract class LibraryApiController extends Controller
 
         if ($target instanceof SubjectResource) {
             $data = $request->validate($this->resourceRules(updating: true));
+            $this->assertMp4StorageMode($data, $target);
             $result = $this->content->updateResource($actor, $target, $data, $request->file('file'));
 
             return response()->json(['success' => true, 'message' => $result->message]);
@@ -326,6 +329,9 @@ abstract class LibraryApiController extends Controller
         }
         if (! $resource->isVideo()) {
             throw LibraryException::invalid('هذا المورد ليس فيديو مرفوعاً.');
+        }
+        if ($resource->storageMode() === SubjectResource::STORAGE_MP4) {
+            throw LibraryException::invalid('هذا الفيديو محفوظ كملف MP4 دون تحويل مشفّر.');
         }
         if (! $dispatcher->enabled()) {
             throw LibraryException::invalid('تحويل البث المتدرج غير مفعّل على هذا الخادم.');
@@ -446,6 +452,25 @@ abstract class LibraryApiController extends Controller
         return ['mode' => $data['audience_mode'] ?? 'inherit', 'group_ids' => $data['group_ids'] ?? []];
     }
 
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function assertMp4StorageMode(array $data, ?SubjectResource $resource = null): void
+    {
+        $type = $data['type'] ?? $resource?->type;
+        $mode = $data['storage_mode'] ?? $resource?->storage_mode ?? SubjectResource::STORAGE_ENCRYPTED;
+        if ($type !== 'video' || $mode !== SubjectResource::STORAGE_MP4) {
+            return;
+        }
+
+        $name = strtolower((string) ($data['original_filename'] ?? $data['uploaded_path'] ?? ''));
+        if ($name !== '' && ! str_ends_with($name, '.mp4')) {
+            throw ValidationException::withMessages([
+                'storage_mode' => 'وضع MP4 يتطلب ملف فيديو بصيغة mp4.',
+            ]);
+        }
+    }
+
     /** @return array<string, mixed> */
     private function resourceRules(bool $updating = false): array
     {
@@ -458,6 +483,7 @@ abstract class LibraryApiController extends Controller
             'original_filename' => 'nullable|string|max:255',
             'description' => 'nullable|string|max:1000',
             'allow_download' => 'nullable|boolean',
+            'storage_mode' => 'nullable|in:encrypted,mp4',
         ];
     }
 

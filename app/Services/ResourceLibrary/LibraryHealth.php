@@ -105,7 +105,7 @@ final class LibraryHealth
     /** @return array<string, mixed>|null */
     private function hlsNone(Collection $resources, Collection $states): ?array
     {
-        $bad = $resources->filter(fn ($r) => $r->isVideo() && $this->hlsStatusOf($r) === HlsStatus::None);
+        $bad = $resources->filter(fn ($r) => $r->isVideo() && ! $r->keepsOriginalForChat() && $this->hlsStatusOf($r) === HlsStatus::None);
 
         return $this->issue('hls_none', self::INFO, 'فيديوهات بلا بث متدرج (HLS)',
             'هذه الفيديوهات تُعرض كملف MP4 واحد. حوّلها بالأمر library:transcode-hls حتى تعمل نسختا توفير البيانات والجودة العالية.',

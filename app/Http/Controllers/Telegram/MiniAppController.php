@@ -7,6 +7,7 @@ use App\Http\Controllers\Student\Concerns\AuthorizesStudentResourceAccess;
 use App\Models\DocumentAccessLog;
 use App\Models\SubjectResource;
 use App\Services\Telegram\TelegramAccess;
+use App\Services\Telegram\TelegramSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -16,9 +17,40 @@ class MiniAppController extends Controller
 {
     use AuthorizesStudentResourceAccess;
 
-    public function __construct(private readonly TelegramAccess $access) {}
+    public function __construct(
+        private readonly TelegramAccess $access,
+        private readonly TelegramSettings $settings,
+    ) {}
 
     public function player(Request $request, SubjectResource $resource)
+    {
+        return $this->renderPlayer($resource, [
+            'probeUrl' => route('telegram.probe'),
+            'resolveUrl' => route('telegram.resources.resolve', $resource),
+            'startUrl' => route('telegram.video.start', $resource),
+            'context' => 'mini',
+        ]);
+    }
+
+    public function browser(Request $request, SubjectResource $resource)
+    {
+        return $this->renderPlayer($resource, [
+            'probeUrl' => route('telegram.browser.probe'),
+            'resolveUrl' => route('student.resources.resolve', $resource),
+            'startUrl' => route('student.video.start', $resource),
+            'context' => 'browser',
+        ]);
+    }
+
+    public function browserProbe(): Response
+    {
+        return $this->probe();
+    }
+
+    /**
+     * @param  array{probeUrl: string, resolveUrl: string, startUrl: string, context: string}  $urls
+     */
+    private function renderPlayer(SubjectResource $resource, array $urls)
     {
         $student = $this->authorizedStudent($resource);
         $payload = $this->resolveMediaPayload($resource);
@@ -30,11 +62,13 @@ class MiniAppController extends Controller
             'student' => $student,
             'payload' => $payload,
             'watermark' => $this->access->watermarkLabel($student),
-            'probeUrl' => route('telegram.probe'),
+            'probeUrl' => $urls['probeUrl'],
             'slowMbps' => (float) config('telegram.slow_mbps', 0.7),
             'fastMbps' => (float) config('telegram.fast_mbps', 2.5),
-            'resolveUrl' => route('telegram.resources.resolve', $resource),
-            'startUrl' => route('telegram.video.start', $resource),
+            'resolveUrl' => $urls['resolveUrl'],
+            'startUrl' => $urls['startUrl'],
+            'context' => $urls['context'],
+            'allowDownload' => $this->settings->allowDownload() && $resource->allow_download,
         ]);
     }
 
@@ -84,11 +118,15 @@ class MiniAppController extends Controller
             default => 'application/octet-stream',
         };
 
+        $filename = $resource->original_filename ?: basename((string) $resource->url);
+        $allowDownload = $this->settings->allowDownload() && $resource->allow_download;
         $headers = [
             'Content-Type' => $contentType,
             'Cache-Control' => 'no-store, private',
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => 'inline; filename="'.($resource->original_filename ?: basename((string) $resource->url)).'"',
+            'Content-Disposition' => $allowDownload
+                ? 'inline; filename="'.$filename.'"'
+                : 'inline; filename="view"',
             'X-Frame-Options' => 'SAMEORIGIN',
         ];
 

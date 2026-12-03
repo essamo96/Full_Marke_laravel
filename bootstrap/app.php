@@ -46,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'student.referrer-policy' => \App\Http\Middleware\SetStudentReferrerPolicy::class,
             'telegram.webhook' => \App\Http\Middleware\VerifyTelegramWebhookSecret::class,
             'telegram.mini-app' => \App\Http\Middleware\AuthenticateTelegramMiniApp::class,
+            'telegram.browser' => \App\Http\Middleware\AuthenticateTelegramBrowser::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [

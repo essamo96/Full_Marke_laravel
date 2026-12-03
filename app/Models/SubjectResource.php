@@ -6,6 +6,7 @@ use App\Enums\HlsStatus;
 use App\Support\Library\StudentVisibility;
 use App\Traits\EncryptsRouteKey;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -33,7 +34,7 @@ class SubjectResource extends Model
         'subject_id', 'educational_lesson_id', 'category', 'title', 'type', 'url', 'description', 'is_active', 'sort_order',
         'processing_status', 'hls_path', 'encryption_key_path', 'duration_seconds', 'original_filename', 'processing_error',
         'hls_status', 'hls_progress', 'hls_error', 'hls_renditions', 'hls_ready_at',
-        'allow_download', 'is_shared',
+        'allow_download', 'is_shared', 'storage_mode',
         'size_bytes', 'mime_type', 'content_hash',
         'created_by_type', 'created_by_id',
         'deactivated_at', 'deactivated_by_type', 'deactivated_by_id',
@@ -187,9 +188,34 @@ class SubjectResource extends Model
 
     // ----------------------------------------------------------------- helpers
 
+    public const STORAGE_ENCRYPTED = 'encrypted';
+
+    public const STORAGE_MP4 = 'mp4';
+
     public function isVideo(): bool
     {
         return $this->type === 'video' && ! preg_match('#^https?://#i', (string) $this->url);
+    }
+
+    public function storageMode(): string
+    {
+        return ($this->storage_mode ?? self::STORAGE_ENCRYPTED) === self::STORAGE_MP4
+            ? self::STORAGE_MP4
+            : self::STORAGE_ENCRYPTED;
+    }
+
+    public function keepsOriginalForChat(): bool
+    {
+        return $this->storageMode() === self::STORAGE_MP4;
+    }
+
+    public function hasSendableMp4(): bool
+    {
+        if (! $this->isVideo() || $this->isExternalLink() || ! $this->url) {
+            return false;
+        }
+
+        return Storage::disk('protected_videos')->exists($this->url);
     }
 
     public function isReady(): bool

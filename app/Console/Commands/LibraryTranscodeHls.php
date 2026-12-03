@@ -190,6 +190,12 @@ class LibraryTranscodeHls extends Command
             return false;
         }
 
+        if ($resource->storageMode() === SubjectResource::STORAGE_MP4) {
+            $this->warn("  skip #{$resource->id}: stored as MP4 (no HLS)");
+
+            return false;
+        }
+
         if (! $files->exists($resource)) {
             $this->warn("  skip #{$resource->id}: file missing");
 

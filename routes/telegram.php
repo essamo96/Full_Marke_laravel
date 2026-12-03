@@ -10,6 +10,14 @@ Route::post('api/telegram/webhook', WebhookController::class)
     ->middleware(['telegram.webhook', 'throttle:60,1'])
     ->name('telegram.webhook');
 
+Route::middleware(['site.locale', 'telegram.browser', 'student.verified', 'student.device-lock'])
+    ->prefix('telegram')
+    ->name('telegram.')
+    ->group(function () {
+        Route::get('browser/{resource}', [MiniAppController::class, 'browser'])->name('browser');
+        Route::get('browser-probe', [MiniAppController::class, 'browserProbe'])->name('browser.probe');
+    });
+
 Route::middleware(['site.locale', 'telegram.mini-app'])->prefix('telegram')->name('telegram.')->group(function () {
     Route::get('player/{resource}', [MiniAppController::class, 'player'])->name('player');
     Route::get('attachment/{resource}', [MiniAppController::class, 'attachment'])->name('attachment');

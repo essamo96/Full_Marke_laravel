@@ -6,6 +6,7 @@ use App\Models\Student;
 use App\Models\TelegramAccount;
 use App\Services\Telegram\TelegramAccess;
 use App\Services\Telegram\TelegramKeyboard;
+use App\Services\Telegram\TelegramSignedToken;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\BuildsLibraryScenario;
@@ -113,6 +114,59 @@ class TelegramMiniAppTest extends TestCase
     public function test_bandwidth_probe_requires_mini_app_session(): void
     {
         $this->get(route('telegram.probe'))->assertForbidden();
+    }
+
+    public function test_external_browser_url_requires_student_login_and_rejects_other_students(): void
+    {
+        $s = $this->scenario();
+        $owner = $this->verified($s['students']['A']);
+        $other = $this->verified($s['students']['B']);
+        $resource = $this->placedVideo($s);
+        Storage::disk('protected_videos')->put($resource->url, 'bytes');
+        $owner->forceFill(['device_lock' => false])->save();
+        $other->forceFill(['device_lock' => false])->save();
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $owner->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->browserUrl($owner, 1001, $resource);
+
+        $this->get($this->relativeUrl($url))
+            ->assertRedirect(route('student.login'));
+
+        $this->actingAs($other, 'student')->get($this->relativeUrl($url))->assertForbidden();
+
+        $this->actingAs($owner, 'student')
+            ->get($this->relativeUrl($url))
+            ->assertOk()
+            ->assertSee($resource->title, false)
+            ->assertSee('mountSecureMediaPlayer', false)
+            ->assertDontSee((string) $resource->url, false);
+    }
+
+    public function test_mini_app_token_cannot_open_the_browser_route(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $resource = $this->placedVideo($s);
+        $student->forceFill(['device_lock' => false])->save();
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $miniToken = app(TelegramSignedToken::class)->mint((int) $student->id, 1001, $resource, 'player');
+
+        $this->actingAs($student, 'student')
+            ->get(route('telegram.browser', ['resource' => $resource, 't' => $miniToken]))
+            ->assertForbidden();
     }
 
     public function test_paid_access_helper_rejects_pending_fees(): void

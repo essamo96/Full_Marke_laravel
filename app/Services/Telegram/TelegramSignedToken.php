@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Crypt;
 class TelegramSignedToken
 {
     /**
-     * @param  'player'|'attachment'  $purpose
+     * @param  'player'|'attachment'|'browser'  $purpose
      */
     public function mint(int $studentId, int $chatId, SubjectResource $resource, string $purpose): string
     {
@@ -54,7 +54,7 @@ class TelegramSignedToken
             return null;
         }
 
-        if (! in_array($purpose, ['player', 'attachment'], true)) {
+        if (! in_array($purpose, ['player', 'attachment', 'browser'], true)) {
             return null;
         }
 

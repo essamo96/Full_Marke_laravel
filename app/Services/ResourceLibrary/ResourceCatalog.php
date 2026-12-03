@@ -360,6 +360,7 @@ final class ResourceCatalog
             'url' => $resource->isExternalLink() ? $resource->url : null,
             'description' => $resource->description,
             'allow_download' => (bool) $resource->allow_download,
+            'storage_mode' => $resource->storageMode(),
             'processing_status' => $resource->processing_status,
             'hls_status' => $resource->hls_status instanceof HlsStatus
                 ? $resource->hls_status->value

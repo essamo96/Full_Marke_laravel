@@ -28,4 +28,17 @@ class TelegramSignedTokenTest extends TestCase
         $this->travel(2)->hours();
         $this->assertNull($tokens->parse($token));
     }
+
+    public function test_browser_purpose_round_trips(): void
+    {
+        $resource = new SubjectResource;
+        $resource->id = 7;
+
+        $token = app(TelegramSignedToken::class)->mint(3, 88, $resource, 'browser');
+        $parsed = app(TelegramSignedToken::class)->parse($token);
+
+        $this->assertSame('browser', $parsed['p']);
+        $this->assertSame(3, $parsed['sid']);
+        $this->assertSame(88, $parsed['cid']);
+    }
 }

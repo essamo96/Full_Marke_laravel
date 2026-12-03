@@ -70,7 +70,22 @@ class HlsTranscodeDispatcher
      */
     public function queueReplacement(SubjectResource $resource): void
     {
-        if (! $resource->isVideo()) {
+        if (! $resource->isVideo() || $resource->storageMode() === SubjectResource::STORAGE_MP4) {
+            if ($resource->isVideo() && $resource->storageMode() === SubjectResource::STORAGE_MP4) {
+                try {
+                    $this->persist($resource, [
+                        'hls_status' => HlsStatus::None,
+                        'hls_progress' => 0,
+                        'hls_error' => null,
+                        'hls_path' => null,
+                        'encryption_key_path' => null,
+                        'hls_renditions' => null,
+                        'hls_ready_at' => null,
+                    ]);
+                } catch (Throwable) {
+                }
+            }
+
             return;
         }
 
@@ -106,7 +121,9 @@ class HlsTranscodeDispatcher
 
     private function shouldQueue(SubjectResource $resource): bool
     {
-        return $this->enabled() && $resource->isVideo();
+        return $this->enabled()
+            && $resource->isVideo()
+            && $resource->storageMode() !== SubjectResource::STORAGE_MP4;
     }
 
     private function statusOf(SubjectResource $resource): HlsStatus

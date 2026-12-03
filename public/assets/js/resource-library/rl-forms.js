@@ -332,6 +332,14 @@
           '<div class="col-md-4"><label class="rl-label">النوع</label><select class="rl-select w-100" name="type"' + (editing ? ' disabled' : '') + '>' +
             TYPES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === type ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></div>' +
           '<div class="col-12" data-source></div>' +
+          '<div class="col-12 d-none" data-storage-mode>' +
+            '<label class="rl-label">طريقة حفظ الفيديو</label>' +
+            '<div class="rl-flex flex-wrap gap-3">' +
+              '<label class="rl-flex mb-0"><input type="radio" name="storage_mode" value="encrypted"> <span>مشفّر (HLS + علامة مائية)</span></label>' +
+              '<label class="rl-flex mb-0"><input type="radio" name="storage_mode" value="mp4"> <span>ملف MP4 للتسليم داخل تيليجرام</span></label>' +
+            '</div>' +
+            '<div class="rl-help">المشفّر للمشغّل المحمي. MP4 يُبقى كما هو لإرساله في المحادثة، ولن يحذفه تنظيف الأصول.</div>' +
+          '</div>' +
           '<div class="col-12"><label class="rl-label">وصف مختصر</label><textarea class="rl-textarea" name="description" rows="2" maxlength="1000"></textarea></div>' +
           '<div class="col-12 rl-flex"><label class="rl-switch"><input type="checkbox" name="allow_download"><i></i></label><span>السماح للطلاب بتحميل الملف</span></div>' +
           (editing ? '' :
@@ -347,6 +355,7 @@
     const descEl = body.querySelector('[name="description"]');
     const dlEl = body.querySelector('[name="allow_download"]');
     const sourceHost = body.querySelector('[data-source]');
+    const storageHost = body.querySelector('[data-storage-mode]');
     const saveBtn = modal.el.querySelector('[data-save]');
 
     titleEl.value = resource ? resource.title : '';
@@ -393,8 +402,8 @@
           (adopted.size ? ' (' + RL.formatBytes(adopted.size) + ')' : '') + ' — سيُستعمل كما هو دون إعادة رفع.</div></div>';
       } else if (type === 'video') {
         html = '<label class="rl-label">' + (editing ? 'استبدال الفيديو (اختياري)' : 'ملف الفيديو') + '</label>' +
-          '<div class="rl-flex"><input type="file" class="d-none" data-file accept="video/*"><button type="button" class="rl-btn" data-browse><i class="bi bi-film"></i> اختر ملف الفيديو</button><span class="rl-help mb-0" data-fname></span></div>' +
-          '<div class="rl-upload-bar d-none" data-bar><div class="rl-upload-fill"></div></div><div class="rl-help">يُرفع على أجزاء (قابل للاستئناف) ويُحفظ مرة واحدة فقط.</div>';
+          '<div class="rl-flex"><input type="file" class="d-none" data-file accept="video/mp4,video/*"><button type="button" class="rl-btn" data-browse><i class="bi bi-film"></i> اختر ملف الفيديو</button><span class="rl-help mb-0" data-fname></span></div>' +
+          '<div class="rl-upload-bar d-none" data-bar><div class="rl-upload-fill"></div></div><div class="rl-help">يُرفع على أجزاء (قابل للاستئناف) ويُحفظ مرة واحدة فقط. لوضع MP4 ارفع ملف ‎.mp4.</div>';
       } else if (type === 'document' || type === 'image') {
         html = '<label class="rl-label">' + (editing ? 'استبدال الملف (اختياري)' : (type === 'image' ? 'الصورة' : 'الملف')) + '</label>' +
           '<input type="file" class="rl-input" data-file accept="' + (type === 'image' ? '.jpg,.jpeg,.png,.webp,.gif' : '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx') + '">' +
@@ -407,6 +416,13 @@
           (resource.is_active === false ? '، وبعدها أعد تشغيل المورد للطلاب.' : '.') + ' تبقى أماكن العرض والمجموعات والاستثناءات كما هي.</div></div>' + html;
       }
       sourceHost.innerHTML = html;
+      if (storageHost) {
+        storageHost.classList.toggle('d-none', type !== 'video');
+        const selected = resource && resource.storage_mode === 'mp4' ? 'mp4' : 'encrypted';
+        storageHost.querySelectorAll('[name="storage_mode"]').forEach(function (el) {
+          el.checked = el.value === selected;
+        });
+      }
       wireSource();
     }
 
@@ -480,7 +496,10 @@
         upload.busy = false;
         fill.style.width = '100%';
         saveBtn.disabled = false;
-        monitor.done('تم الرفع — اضغط حفظ ليبدأ التحويل (480p للإنترنت الضعيف) والتشفير في الخلفية');
+        const mp4Mode = storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value === 'mp4';
+        monitor.done(mp4Mode
+          ? 'تم الرفع — اضغط حفظ ليُحفظ كملف MP4 دون تحويل HLS'
+          : 'تم الرفع — اضغط حفظ ليبدأ التحويل (480p للإنترنت الضعيف) والتشفير في الخلفية');
       });
       r.on('fileError', function (f, response) {
         let data = {};
@@ -508,6 +527,10 @@
       form.append('title', title);
       form.append('description', descEl.value.trim());
       form.append('allow_download', dlEl.checked ? 1 : 0);
+      if (type === 'video' && storageHost) {
+        const modeEl = storageHost.querySelector('[name="storage_mode"]:checked');
+        form.append('storage_mode', modeEl ? modeEl.value : 'encrypted');
+      }
 
       if (!editing) {
         form.append('type', type);
@@ -540,7 +563,10 @@
       xhrSend(editing ? 'PUT' : 'POST', path, form, upload.file ? monitor.update : null, function (xhr) { xhrRef = xhr; }).then(function (res) {
         saved = true;
         if (type === 'video' && (upload.path || upload.file)) {
-          monitor.queued('بدأ التحويل في الخلفية: نسخة 480p للإنترنت الضعيف ثم الجودة العالية مع تشفير AES-128');
+          const mp4Mode = storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value === 'mp4';
+          monitor.queued(mp4Mode
+            ? 'حُفظ الفيديو كملف MP4 — جاهز للتسليم داخل بوت تيليجرام دون تحويل HLS'
+            : 'بدأ التحويل في الخلفية: نسخة 480p للإنترنت الضعيف ثم الجودة العالية مع تشفير AES-128');
         } else if (upload.file) {
           monitor.done();
         }

@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Registration;
 use App\Models\Student;
+use App\Models\SubjectResource;
 use App\Models\TelegramAccount;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
@@ -26,6 +28,7 @@ class TelegramBotTest extends TestCase
         Http::fake([
             'https://api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 9]], 200),
         ]);
+        Storage::fake('protected_videos');
     }
 
     public function test_webhook_rejects_missing_or_wrong_secret(): void
@@ -135,12 +138,77 @@ class TelegramBotTest extends TestCase
 
         $this->pushUpdate($this->callback('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
         Http::assertSent(function ($request) use ($resource) {
+            $text = (string) ($request['text'] ?? '');
+            $flat = json_encode($request['reply_markup'] ?? []);
+
+            return str_contains($text, 'محاضرة الجبر')
+                && str_contains((string) $flat, 'o:'.$resource->id)
+                && ! str_contains((string) $flat, 'web_app')
+                && ! str_contains((string) $flat, '/telegram/player/')
+                && ! str_contains((string) $flat, (string) $resource->url);
+        });
+
+        $this->pushUpdate($this->callback('o:'.$resource->id))->assertOk();
+        Http::assertSent(function ($request) use ($resource) {
             $flat = json_encode($request['reply_markup'] ?? []);
 
             return str_contains((string) $flat, 'web_app')
-                && str_contains((string) $flat, 'محاضرة الجبر')
                 && str_contains((string) $flat, '/telegram/player/')
                 && ! str_contains((string) $flat, (string) $resource->url);
+        });
+    }
+
+    public function test_send_message_sets_protect_content_and_login_copy_is_html(): void
+    {
+        $this->pushUpdate($this->message('/start'))->assertOk();
+
+        Http::assertSent(function ($request) {
+            if (! str_contains($request->url(), 'sendMessage')) {
+                return false;
+            }
+
+            $text = (string) $request['text'];
+
+            return ($request['protect_content'] === true || $request['protect_content'] === 1)
+                && str_contains($text, '<b>أكاديمية العلامة الكاملة</b>')
+                && str_contains($text, 'الرقم الوطني');
+        });
+    }
+
+    public function test_material_list_paginates_without_embedding_urls(): void
+    {
+        $s = $this->scenario();
+        $student = $s['students']['A'];
+        $student->forceFill(['email_verified_at' => now(), 'status' => 1])->save();
+
+        for ($i = 1; $i <= 20; $i++) {
+            $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+                'title' => 'مرفق طويل العنوان جداً رقم '.$i.' '.str_repeat('درس ', 8),
+                'type' => 'document',
+                'url' => 'resources/secret-file-'.$i.'.pdf',
+                'processing_status' => 'ready',
+            ]);
+        }
+
+        \App\Models\TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'telegram_user_id' => 77,
+            'student_id' => $student->id,
+            'state' => \App\Models\TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $this->pushUpdate($this->callback('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
+        $groupId = $s['groupA']->id;
+        $unitId = $s['unit']->id;
+        Http::assertSent(function ($request) use ($groupId, $unitId) {
+            $flat = json_encode($request['reply_markup'] ?? []);
+            $bytes = strlen((string) $flat);
+
+            return str_contains((string) $flat, 'ap:'.$groupId.':'.$unitId.':2')
+                && ! str_contains((string) $flat, 'web_app')
+                && ! str_contains((string) $flat, 'resources/secret-file-')
+                && $bytes < 3600;
         });
     }
 
@@ -156,6 +224,51 @@ class TelegramBotTest extends TestCase
 
         $this->pushUpdate($this->message('/logout'))->assertOk();
         $this->assertNull(TelegramAccount::query()->where('telegram_chat_id', 1001)->value('student_id'));
+    }
+
+    public function test_chat_delivery_sends_mp4_and_explains_when_only_encrypted_stream_exists(): void
+    {
+        $s = $this->scenario();
+        $student = $s['students']['A'];
+        $student->forceFill(['email_verified_at' => now(), 'status' => 1])->save();
+
+        $mp4 = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'title' => 'محاضرة MP4',
+            'type' => 'video',
+            'url' => 'resources/chat-video.mp4',
+            'original_filename' => 'chat-video.mp4',
+            'processing_status' => 'ready',
+            'storage_mode' => SubjectResource::STORAGE_MP4,
+        ]);
+        Storage::disk('protected_videos')->put($mp4->url, 'fake-mp4-bytes');
+
+        $encrypted = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'title' => 'محاضرة مشفرة',
+            'type' => 'video',
+            'url' => 'resources/missing-original.mp4',
+            'processing_status' => 'ready',
+            'storage_mode' => SubjectResource::STORAGE_ENCRYPTED,
+        ]);
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'telegram_user_id' => 77,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $this->pushUpdate($this->callback('om:'.$mp4->id.':chat'))->assertOk();
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendVideo'));
+
+        $this->pushUpdate($this->callback('om:'.$encrypted->id.':chat'))->assertOk();
+        Http::assertSent(function ($request) {
+            $text = (string) ($request['text'] ?? '');
+            $flat = json_encode($request['reply_markup'] ?? []);
+
+            return str_contains($text, 'بث مشفّر')
+                && (str_contains((string) $flat, 'web_app') || str_contains((string) $flat, '/telegram/browser/'));
+        });
     }
 
     /**
