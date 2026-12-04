@@ -1297,6 +1297,9 @@
   }
 
   function engineDrive(root, opts, ui, embedUrl) {
+    if (opts.context === 'browser' && (opts.openUrl || embedUrl)) {
+      return engineExternal(root, opts, ui, opts.openUrl || embedUrl);
+    }
     var iframe = document.createElement('iframe');
     iframe.src = embedUrl;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -1334,13 +1337,27 @@
   function engineExternal(root, opts, ui, openUrl) {
     ui.loader.finish();
     ui.controls.destroy();
+    var inTelegram = !!(window.Telegram && window.Telegram.WebApp);
+    var privateBrowser = opts.context === 'browser' || inTelegram;
     var box = document.createElement('div');
     box.className = 'smp-external';
-    box.innerHTML = '<p>هذا الرابط يُفتح خارجيًا بعد التحقق من صلاحيتك.</p><button type="button">فتح الرابط الآمن</button>';
+    box.innerHTML = '<p>هذا الرابط يُفتح بعد التحقق من صلاحيتك.</p><button type="button">فتح الرابط الآمن</button>';
     root.appendChild(box);
-    box.querySelector('button').addEventListener('click', function () {
-      window.open(openUrl, '_blank', 'noopener,noreferrer');
-    });
+    function go() {
+      if (!openUrl) return;
+      try {
+        if (privateBrowser) {
+          window.location.assign(openUrl);
+          return;
+        }
+        var popup = window.open(openUrl, '_blank', 'noopener,noreferrer');
+        if (!popup) window.location.assign(openUrl);
+      } catch (e) {
+        window.location.assign(openUrl);
+      }
+    }
+    box.querySelector('button').addEventListener('click', go);
+    if (privateBrowser) go();
     return Promise.resolve({
       togglePlay: function () {},
       toggleMute: function () { return false; },

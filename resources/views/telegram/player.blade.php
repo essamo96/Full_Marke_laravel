@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    @if(!empty($sessionPingUrl))
+        <meta name="telegram-session-ping" content="{{ $sessionPingUrl }}">
+    @endif
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>{{ $resource->title }}</title>
     <style>
@@ -42,6 +45,8 @@
     @endif
     <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
     <script src="{{ asset_ver('assets/vendor/hls/hls.min.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/telegram-device.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/telegram-session.js') }}"></script>
     <script src="{{ asset_ver('assets/js/student-secure-media-player.js') }}"></script>
     <script>
         (function () {
@@ -67,6 +72,8 @@
             var fastMbps = @json($fastMbps);
             var startUrl = @json($startUrl);
             var resolveUrl = @json($resolveUrl);
+            var bindUrl = @json($bindUrl ?? '');
+            var playerContext = @json($context ?? 'mini');
 
             function connectionHint() {
                 try {
@@ -118,6 +125,7 @@
                     openUrl: payload.open_url || null,
                     resolveUrl: resolveUrl,
                     startUrl: startUrl,
+                    context: playerContext,
                     initialQuality: initialQuality,
                     studentName: @json($watermark),
                     studentPhotoUrl: @json($student->photo_url),
@@ -126,7 +134,16 @@
                 });
             }
 
-            probeSpeed().then(mount).catch(function () { mount('auto'); });
+            var start = function () {
+                probeSpeed().then(mount).catch(function () { mount('auto'); });
+            };
+            if (window.bindTelegramDevice && bindUrl) {
+                window.bindTelegramDevice(bindUrl).then(start).catch(function (err) {
+                    showError((err && err.message) || 'هذا الحساب مرتبط بجهاز آخر.');
+                });
+            } else {
+                start();
+            }
         })();
     </script>
 </body>

@@ -209,8 +209,7 @@ class TelegramKeyboard
 
     public function opensPlayer(SubjectResource $resource): bool
     {
-        return $resource->isVideo()
-            || (bool) preg_match('#youtu(?:be\.com|\.be)|drive\.google\.com|docs\.google\.com#i', (string) $resource->url);
+        return $resource->isVideo() || $resource->isExternalLink();
     }
 
     public static function truncate(string $text, int $max = self::LABEL_MAX): string

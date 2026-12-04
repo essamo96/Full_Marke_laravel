@@ -89,6 +89,7 @@ trait AuthorizesStudentResourceAccess
             return [
                 'kind' => 'youtube',
                 'youtube_id' => $videoId,
+                'open_url' => $url,
             ];
         }
 
@@ -98,6 +99,7 @@ trait AuthorizesStudentResourceAccess
             return [
                 'kind' => 'drive',
                 'embed_url' => 'https://drive.google.com/file/d/'.$m[1].'/preview',
+                'open_url' => $url,
             ];
         }
 
@@ -112,6 +114,7 @@ trait AuthorizesStudentResourceAccess
             return [
                 'kind' => 'drive',
                 'embed_url' => $embed,
+                'open_url' => $url,
             ];
         }
 
@@ -119,6 +122,7 @@ trait AuthorizesStudentResourceAccess
             return [
                 'kind' => 'drive',
                 'embed_url' => 'https://drive.google.com/embeddedfolderview?id='.$m[1].'#list',
+                'open_url' => $url,
             ];
         }
 

@@ -84,6 +84,8 @@ Route::prefix('student')->name('student.')->middleware('student.referrer-policy'
 
         Route::get('exams', [ExamsController::class, 'index'])->name('exams.index');
         Route::get('exams/{exam}/take', [ExamsController::class, 'take'])->name('exams.take');
+        Route::get('exams/{exam}/telegram-challenge', [ExamsController::class, 'telegramChallenge'])->name('exams.telegram-challenge');
+        Route::post('exams/{exam}/telegram-challenge', [ExamsController::class, 'verifyTelegramChallenge'])->name('exams.telegram-challenge.verify');
         Route::post('exams/{exam}/submit', [ExamsController::class, 'submit'])->name('exams.submit');
         // Autosave of the in-progress answers (also starts / re-syncs the server-side countdown).
         Route::post('exams/{exam}/draft', [ExamsController::class, 'saveDraft'])->middleware('throttle:exam-draft')->name('exams.draft');

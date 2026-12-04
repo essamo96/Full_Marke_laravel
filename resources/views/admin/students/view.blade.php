@@ -26,6 +26,9 @@
         <a href="{{ route('students.active-devices') }}" class="btn btn-flex btn-warning h-40px fs-7 fw-bold me-2" title="الطلاب المتصلون الآن والأجهزة المرتبطة بحساباتهم">
             <i class="bi bi-wifi"></i> الطلاب المتصلون الآن
         </a>
+        <a href="{{ route('students.telegram-security') }}" class="btn btn-flex btn-light-danger h-40px fs-7 fw-bold me-2" title="مراقبة مشاركة حسابات تيليجرام">
+            <i class="bi bi-shield-exclamation"></i> مراقبة تيليجرام
+        </a>
         @can('admin.students.delete')
         <a href="{{ route('students.deleted') }}" class="btn btn-flex btn-light-danger h-40px fs-7 fw-bold me-2" title="الطلاب المحذوفون (استرجاع أو حذف نهائي)">
             <i class="bi bi-archive"></i> الطلاب المحذوفون

@@ -8,6 +8,8 @@ use App\Models\Student;
 use App\Models\SubjectResource;
 use App\Models\TelegramAccount;
 use App\Support\Library\VideoUploadRules;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -24,6 +26,8 @@ class TelegramBotService
         private readonly TelegramAccess $access,
         private readonly TelegramKeyboard $keyboard,
         private readonly TelegramSettings $settings,
+        private readonly TelegramDeviceService $devices,
+        private readonly TelegramSessionMonitor $sessions,
     ) {}
 
     /**
@@ -57,6 +61,7 @@ class TelegramBotService
         }
 
         $account = $this->account($chatId, $fromId ?: null);
+        $this->sessions->observeWebhook($account, is_array($message['from'] ?? null) ? $message['from'] : [], $text, request());
 
         if ($text === '/start' || str_starts_with($text, '/start ')) {
             $this->start($account);
@@ -65,7 +70,25 @@ class TelegramBotService
         }
 
         if ($text === '/logout') {
-            $this->logout($account);
+            $this->beginLogout($account);
+
+            return;
+        }
+
+        if ($text === '/mydevices') {
+            $this->showDevices($account);
+
+            return;
+        }
+
+        if ($text === '/security_status') {
+            $this->showSecurityStatus($account);
+
+            return;
+        }
+
+        if ($account->state === TelegramAccount::STATE_AWAIT_LOGOUT_OTP) {
+            $this->confirmLogout($account, $text, $messageId);
 
             return;
         }
@@ -124,10 +147,16 @@ class TelegramBotService
         }
 
         $account = $this->account($chatId, $fromId ?: null);
+        $this->sessions->observeWebhook(
+            $account,
+            is_array($callback['from'] ?? null) ? $callback['from'] : [],
+            (string) ($callback['data'] ?? 'callback'),
+            request()
+        );
         $student = $account->student;
 
         if ($data === 'lo') {
-            $this->logout($account);
+            $this->beginLogout($account);
 
             return;
         }
@@ -232,7 +261,9 @@ class TelegramBotService
         }
 
         $limitKey = 'telegram-login:'.$account->telegram_chat_id;
-        if (RateLimiter::tooManyAttempts($limitKey, 5)) {
+        $max = max(1, (int) config('telegram.logout_otp_max_attempts', 3));
+        $decay = max(60, (int) config('telegram.logout_otp_decay_seconds', 600));
+        if (RateLimiter::tooManyAttempts($limitKey, $max)) {
             $seconds = RateLimiter::availableIn($limitKey);
             $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::tooManyAttempts($seconds));
             $account->clearLoginState();
@@ -242,7 +273,7 @@ class TelegramBotService
 
         $student = $this->access->findStudentByIdentifier((string) $account->temp_identifier);
         if (! $student || ! $this->access->credentialsMatch($student, $password)) {
-            RateLimiter::hit($limitKey, 900);
+            RateLimiter::hit($limitKey, $decay);
             $account->forceFill([
                 'state' => TelegramAccount::STATE_AWAIT_IDENTIFIER,
                 'temp_identifier' => null,
@@ -269,25 +300,30 @@ class TelegramBotService
             return;
         }
 
-        $this->link($account, $student);
+        if (! $this->link($account, $student)) {
+            return;
+        }
+
         $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::linkedHello($student));
         $this->showGroups($account, $student, 1);
     }
 
-    private function link(TelegramAccount $account, Student $student): void
+    private function link(TelegramAccount $account, Student $student): bool
     {
-        TelegramAccount::query()
+        $taken = TelegramAccount::query()
             ->where('student_id', $student->id)
             ->where('id', '!=', $account->id)
-            ->get()
-            ->each(function (TelegramAccount $other) {
-                $chatId = $other->telegram_chat_id;
-                $other->unlink();
-                try {
-                    $this->client->sendMessage($chatId, TelegramCopy::linkedOtherChat());
-                } catch (Throwable) {
-                }
-            });
+            ->exists();
+
+        $foreignTelegram = $student->telegram_user_id
+            && (int) $student->telegram_user_id !== (int) $account->telegram_user_id;
+
+        if ($taken || $foreignTelegram) {
+            $account->clearLoginState();
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::telegramAlreadyLinked());
+
+            return false;
+        }
 
         $account->forceFill([
             'student_id' => $student->id,
@@ -295,12 +331,88 @@ class TelegramBotService
             'temp_identifier' => null,
             'linked_at' => now(),
         ])->save();
+
+        if (! $student->telegram_user_id && $account->telegram_user_id) {
+            $student->forceFill(['telegram_user_id' => $account->telegram_user_id])->save();
+        }
+
+        return true;
     }
 
-    private function logout(TelegramAccount $account): void
+    private function beginLogout(TelegramAccount $account): void
     {
+        if (! $account->isLinked()) {
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::loggedOut());
+
+            return;
+        }
+
+        $limitKey = 'telegram-logout-otp:'.$account->telegram_chat_id;
+        $max = max(1, (int) config('telegram.logout_otp_max_attempts', 3));
+        $decay = max(60, (int) config('telegram.logout_otp_decay_seconds', 600));
+        if (RateLimiter::tooManyAttempts($limitKey, $max)) {
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::tooManyAttempts(RateLimiter::availableIn($limitKey)));
+
+            return;
+        }
+
+        RateLimiter::hit($limitKey, $decay);
+        $code = (string) random_int(100000, 999999);
+        $minutes = max(1, (int) config('telegram.logout_otp_minutes', 2));
+        Cache::put($this->logoutOtpKey($account), Hash::make($code), now()->addMinutes($minutes));
+
+        $account->forceFill(['state' => TelegramAccount::STATE_AWAIT_LOGOUT_OTP])->save();
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::logoutOtpPrompt($minutes));
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::logoutOtpCode($code));
+    }
+
+    private function confirmLogout(TelegramAccount $account, string $code, int $messageId): void
+    {
+        if ($messageId > 0) {
+            $this->client->deleteMessage($account->telegram_chat_id, $messageId);
+        }
+
+        $cached = Cache::get($this->logoutOtpKey($account));
+        if (! is_string($cached) || ! Hash::check(trim($code), $cached)) {
+            $account->forceFill(['state' => TelegramAccount::STATE_IDLE])->save();
+            $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::logoutOtpInvalid());
+
+            return;
+        }
+
+        Cache::forget($this->logoutOtpKey($account));
+        $student = $account->student;
+        if ($student) {
+            $this->devices->unbindForLogout($student);
+        }
         $account->unlink();
         $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::loggedOut());
+    }
+
+    private function showDevices(TelegramAccount $account): void
+    {
+        $student = $account->student;
+        if (! $student || ! $this->guardPaid($account, $student)) {
+            return;
+        }
+
+        $device = $this->devices->activeDevice($student);
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::myDevices($device));
+    }
+
+    private function showSecurityStatus(TelegramAccount $account): void
+    {
+        $student = $account->student;
+        if (! $student || ! $this->guardPaid($account, $student)) {
+            return;
+        }
+
+        $this->client->sendMessage($account->telegram_chat_id, TelegramCopy::securityStatus($account->fresh() ?? $account));
+    }
+
+    private function logoutOtpKey(TelegramAccount $account): string
+    {
+        return 'tg:logout-otp:'.$account->telegram_chat_id;
     }
 
     private function guardPaid(TelegramAccount $account, Student $student): bool

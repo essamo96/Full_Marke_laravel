@@ -9,8 +9,13 @@ use App\Models\ExamAttempt;
 use App\Models\Grade;
 use App\Services\ExamDraftService;
 use App\Services\StudentExamGrantService;
+use App\Services\Telegram\TelegramCopy;
+use App\Services\Telegram\TelegramClient;
+use App\Services\Telegram\TelegramSessionMonitor;
+use App\Services\Telegram\TelegramSessionRiskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -87,6 +92,10 @@ class ExamsController extends Controller
         $student = auth('student')->user();
 
         $this->authorizeExamAccess($exam, $student, $examGrants);
+        app(TelegramSessionMonitor::class)->observeExamStart($student, request());
+        if ($this->telegramChallengePending($student)) {
+            return redirect()->route('student.exams.telegram-challenge', $exam);
+        }
 
         $existingGrade = Grade::where('student_id', $student->id)
             ->where('exam_id', $exam->id)
@@ -409,5 +418,65 @@ class ExamsController extends Controller
             403,
             'ليس لديك صلاحية للوصول إلى هذا الامتحان.'
         );
+    }
+
+    public function telegramChallenge(Exam $exam, StudentExamGrantService $examGrants)
+    {
+        $student = auth('student')->user();
+        $this->authorizeExamAccess($exam, $student, $examGrants);
+        if (! $this->telegramChallengePending($student)) {
+            return redirect()->route('student.exams.take', $exam);
+        }
+
+        $this->sendTelegramChallengeCode($student);
+
+        return view('student.exams.telegram-challenge', compact('exam', 'student'));
+    }
+
+    public function verifyTelegramChallenge(Request $request, Exam $exam, StudentExamGrantService $examGrants)
+    {
+        $student = auth('student')->user();
+        $this->authorizeExamAccess($exam, $student, $examGrants);
+        $request->validate(['code' => 'required|string']);
+        $cached = Cache::get('tg:exam-otp:'.$student->id);
+        if (! is_string($cached) || ! Hash::check(trim((string) $request->input('code')), $cached)) {
+            return back()->withErrors(['code' => 'رمز غير صالح أو منتهٍ.']);
+        }
+
+        Cache::forget('tg:exam-otp:'.$student->id);
+        $request->session()->put('telegram_sensitive_ok', now()->timestamp);
+
+        return redirect()->route('student.exams.take', $exam);
+    }
+
+    private function telegramChallengePending($student): bool
+    {
+        if (request()->session()->get('telegram_sensitive_ok')) {
+            return false;
+        }
+        $account = $student->telegramAccount;
+        if (! $account) {
+            return false;
+        }
+
+        return app(TelegramSessionRiskService::class)->needsSensitiveChallenge($account);
+    }
+
+    private function sendTelegramChallengeCode($student): void
+    {
+        $account = $student->telegramAccount;
+        if (! $account || Cache::has('tg:exam-otp:'.$student->id)) {
+            return;
+        }
+
+        $code = (string) random_int(100000, 999999);
+        Cache::put('tg:exam-otp:'.$student->id, Hash::make($code), now()->addMinutes(2));
+        try {
+            app(TelegramClient::class)->sendMessage(
+                $account->telegram_chat_id,
+                TelegramCopy::logoutOtpPrompt(2)."\n".TelegramCopy::logoutOtpCode($code)
+            );
+        } catch (\Throwable) {
+        }
     }
 }

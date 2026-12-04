@@ -90,6 +90,24 @@ class TelegramKeyboardTest extends TestCase
         $this->assertLessThan(800, TelegramKeyboard::byteLength($fallback));
     }
 
+    public function test_external_links_open_the_player_not_the_file_viewer(): void
+    {
+        $student = new Student;
+        $student->id = 7;
+        $resource = new SubjectResource;
+        $resource->id = 88;
+        $resource->type = 'link';
+        $resource->url = 'https://docs.google.com/document/d/abc123xyz/edit';
+        $resource->title = 'واجب';
+
+        $keyboard = app(TelegramKeyboard::class);
+        $this->assertTrue($keyboard->opensPlayer($resource));
+
+        $mini = $keyboard->miniAppButton($student, 1001, $resource);
+        $this->assertStringContainsString('/telegram/watch/', $mini['inline_keyboard'][0][0]['web_app']['url']);
+        $this->assertStringNotContainsString('/telegram/file-view/', $mini['inline_keyboard'][0][0]['web_app']['url']);
+    }
+
     public function test_truncate_keeps_short_labels_and_ellipsizes_long_ones(): void
     {
         $this->assertSame('قصير', TelegramKeyboard::truncate('قصير'));

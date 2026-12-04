@@ -67,6 +67,11 @@ class VideoStreamController extends Controller
 
         $ttl = min($ttl, self::TOKEN_MAX_TTL_SECONDS);
 
+        // روابط تيليجرام الموقّعة: 10 دقائق ومربوطة بالجهاز/الشبكة في assertPlayableSession.
+        if (request()->routeIs('telegram.*')) {
+            $ttl = min($ttl, 10 * 60);
+        }
+
         return now()->addSeconds($ttl);
     }
 
@@ -529,6 +534,19 @@ class VideoStreamController extends Controller
             $denials->deny(
                 StudentAccessError::DEV_SESSION_MISMATCH,
                 'رابط التشغيل مربوط بجهاز آخر ولا يمكن استخدامه هنا.',
+                $student,
+                $resource
+            );
+        }
+
+        if ($request->routeIs('telegram.*')
+            && $log->ip_address
+            && $request->ip()
+            && $log->ip_address !== $request->ip()
+        ) {
+            $denials->deny(
+                StudentAccessError::DEV_SESSION_MISMATCH,
+                'رابط التشغيل مربوط بشبكة أخرى ولا يمكن استخدامه هنا.',
                 $student,
                 $resource
             );

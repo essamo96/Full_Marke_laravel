@@ -107,7 +107,8 @@
             </table>
         </div>
 
-        <div class="mt-5">
+        <div class="mt-5 d-flex flex-wrap gap-2">
+            <a href="{{ route('students.telegram-security.show', Crypt::encrypt($student->id)) }}" class="btn btn-light-danger">سجل جلسات تيليجرام</a>
             <a href="{{ route('students.view') }}" class="btn btn-secondary">رجوع</a>
         </div>
     </div>

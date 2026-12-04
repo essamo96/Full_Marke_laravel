@@ -41,6 +41,10 @@ class TelegramAccess
 
     public function accountIsUsable(Student $student): ?string
     {
+        if ($student->device_blocked_at) {
+            return 'هذا الحساب موقوف بسبب محاولات دخول من أجهزة أخرى. تواصل مع الإدارة.';
+        }
+
         if (! $student->status) {
             return 'حسابك موقوف حالياً. تواصل مع الإدارة.';
         }

@@ -3,6 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    @if(!empty($sessionPingUrl))
+        <meta name="telegram-session-ping" content="{{ $sessionPingUrl }}">
+    @endif
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>{{ $resource->title }}</title>
     <style>
@@ -13,22 +17,25 @@
         img { max-width: 100%; max-height: calc(100dvh - 64px); object-fit: contain; }
         iframe, embed, object { width: 100%; height: calc(100dvh - 64px); border: 0; background: #111; }
         .note { padding: 24px; text-align: center; line-height: 1.7; }
+        #bindError { display: none; padding: 32px; text-align: center; }
+        #bindError.show { display: block; }
     </style>
 </head>
 <body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
     <div class="wrap">
         <header>{{ $resource->title }}</header>
-        <div class="frame" id="frame">
+        <div id="bindError"></div>
+        <div class="frame" id="frame" hidden>
             @if($kind === 'image')
-                <img src="{{ $fileUrl }}" alt="{{ $resource->title }}" draggable="false">
-            @elseif($kind === 'pdf')
-                <iframe src="{{ $fileUrl }}" title="{{ $resource->title }}"></iframe>
+                <img id="fileTarget" alt="{{ $resource->title }}" draggable="false">
             @else
-                <p class="note">هذا المرفق يُعرض داخل المنصة فقط. لا يوجد رابط تحميل مباشر.</p>
+                <iframe id="fileTarget" title="{{ $resource->title }}"></iframe>
             @endif
         </div>
     </div>
     <script src="{{ asset_ver('assets/js/secure-watermark.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/telegram-device.js') }}"></script>
+    <script src="{{ asset_ver('assets/js/telegram-session.js') }}"></script>
     <script>
         document.addEventListener('keydown', function (e) {
             if (e.key === 'F12' || e.keyCode === 123) e.preventDefault();
@@ -37,6 +44,31 @@
         });
         if (window.mountSecureWatermark) {
             mountSecureWatermark(document.querySelector('.wrap'), @json($watermark), @json($student->photo_url), { className: 'video-watermark-overlay' });
+        }
+
+        var fileUrl = @json($fileUrl);
+        var bindUrl = @json($bindUrl ?? '');
+
+        function reveal() {
+            var frame = document.getElementById('frame');
+            var target = document.getElementById('fileTarget');
+            frame.hidden = false;
+            if (target.tagName === 'IMG') target.src = fileUrl;
+            else target.src = fileUrl;
+        }
+
+        function fail(message) {
+            var el = document.getElementById('bindError');
+            el.textContent = message || 'هذا الحساب مرتبط بجهاز آخر.';
+            el.classList.add('show');
+        }
+
+        if (window.bindTelegramDevice && bindUrl) {
+            window.bindTelegramDevice(bindUrl).then(reveal).catch(function (err) {
+                fail(err && err.message);
+            });
+        } else {
+            reveal();
         }
     </script>
 </body>

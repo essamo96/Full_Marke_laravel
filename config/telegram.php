@@ -44,4 +44,24 @@ return [
     */
     'chat_video_max_bytes' => (int) env('TELEGRAM_CHAT_VIDEO_MAX_BYTES', 48 * 1024 * 1024),
 
+    'admin_chat_id' => (int) env('TELEGRAM_ADMIN_CHAT_ID', 0),
+
+    'logout_otp_minutes' => 2,
+
+    'logout_otp_max_attempts' => 3,
+
+    'logout_otp_decay_seconds' => 600,
+
+    'session_log_days' => (int) env('TELEGRAM_SESSION_LOG_DAYS', 45),
+
+    'risk_window_minutes' => (int) env('TELEGRAM_RISK_WINDOW_MINUTES', 20),
+
+    'risk_medium' => (int) env('TELEGRAM_RISK_MEDIUM', 30),
+
+    'risk_high' => (int) env('TELEGRAM_RISK_HIGH', 60),
+
+    'risk_notify_hours' => (int) env('TELEGRAM_RISK_NOTIFY_HOURS', 6),
+
+    'init_data_max_age' => (int) env('TELEGRAM_INIT_DATA_MAX_AGE', 86400),
+
 ];

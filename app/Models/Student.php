@@ -20,12 +20,12 @@ class Student extends Authenticatable implements PasskeyUser
 
     protected $fillable = [
         'full_name_ar', 'full_name_en', 'national_id', 'is_child', 'guardian_id',
-        'phone', 'email', 'image', 'date_of_birth', 'gender', 'address',
+        'phone', 'telegram_user_id', 'email', 'image', 'date_of_birth', 'gender', 'address',
         'region_id', 'branch_id', 'major_profession', 'health_information',
         'status', 'email_verified_at', 'password', 'parent_id', 'study_branch_id',
         'locked_ip', 'locked_ip_set_at', 'last_seen_at',
         'locked_device_id', 'locked_device_id_set_at', 'force_logout_after', 'max_devices',
-        'device_replacements_reset_at', 'device_lock',
+        'device_replacements_reset_at', 'device_lock', 'device_blocked_at',
     ];
 
     protected $hidden = [
@@ -46,6 +46,8 @@ class Student extends Authenticatable implements PasskeyUser
         'max_devices' => 'integer',
         'device_replacements_reset_at' => 'datetime',
         'device_lock' => 'boolean',
+        'device_blocked_at' => 'datetime',
+        'telegram_user_id' => 'integer',
     ];
 
     /**
@@ -96,6 +98,21 @@ class Student extends Authenticatable implements PasskeyUser
     public function registrations(): HasMany
     {
         return $this->hasMany(Registration::class);
+    }
+
+    public function trustedDevices(): HasMany
+    {
+        return $this->hasMany(StudentDevice::class);
+    }
+
+    public function telegramAccount(): HasOne
+    {
+        return $this->hasOne(TelegramAccount::class);
+    }
+
+    public function telegramSessionLogs(): HasMany
+    {
+        return $this->hasMany(TelegramSessionLog::class);
     }
 
     public function payments(): HasMany
@@ -156,11 +173,6 @@ class Student extends Authenticatable implements PasskeyUser
     public function deviceEvents(): HasMany
     {
         return $this->hasMany(StudentDeviceEvent::class);
-    }
-
-    public function telegramAccount(): HasOne
-    {
-        return $this->hasOne(TelegramAccount::class);
     }
 
     public function passkeys(): HasMany

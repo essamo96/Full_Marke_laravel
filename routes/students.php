@@ -21,12 +21,18 @@ Route::post('students/force-delete', [StudentsController::class, 'postForceDelet
 Route::get('students/export', [StudentsController::class, 'exportExcel'])->name('students.export')->middleware('permission:admin.students.view');
 Route::get('students/{id}/invoices', [StudentsController::class, 'getInvoices'])->name('students.invoices')->middleware('permission:admin.students.view');
 
+Route::get('students/telegram-security', [\App\Http\Controllers\Admin\TelegramSecurityController::class, 'index'])->name('students.telegram-security')->middleware('permission:admin.students.view');
+Route::get('students/telegram-security/{id}', [\App\Http\Controllers\Admin\TelegramSecurityController::class, 'show'])->name('students.telegram-security.show')->middleware('permission:admin.students.view');
+Route::post('students/telegram-security/mark-reviewed', [\App\Http\Controllers\Admin\TelegramSecurityController::class, 'markReviewed'])->name('students.telegram-security.mark-reviewed')->middleware('permission:admin.students.edit');
+Route::post('students/telegram-security/reset-risk', [\App\Http\Controllers\Admin\TelegramSecurityController::class, 'resetRisk'])->name('students.telegram-security.reset-risk')->middleware('permission:admin.students.edit');
 Route::get('students/access-denials', [\App\Http\Controllers\Admin\StudentAccessLogsController::class, 'denials'])->name('students.access-denials')->middleware('permission:admin.students.view');
 Route::get('students/video-access-logs', [\App\Http\Controllers\Admin\StudentAccessLogsController::class, 'videoLogs'])->name('students.video-access-logs')->middleware('permission:admin.students.view');
 
 Route::get('students-active-devices', [StudentsController::class, 'getActiveDevices'])->name('students.active-devices')->middleware('permission:admin.students.view');
 Route::get('students-active-devices/list', [StudentsController::class, 'getActiveDevicesList'])->name('students.active-devices.list')->middleware('permission:admin.students.view');
 Route::post('students-active-devices/clear-ip', [StudentsController::class, 'postClearIp'])->name('students.active-devices.clear-ip')->middleware('permission:admin.students.edit');
+Route::post('students-active-devices/reset-device', [StudentsController::class, 'postClearIp'])->name('students.active-devices.reset-device')->middleware('permission:admin.students.edit');
+Route::post('api/admin/users/{id}/reset-device', [StudentsController::class, 'postClearIp'])->name('api.admin.users.reset-device')->middleware('permission:admin.students.edit');
 Route::post('students-active-devices/max-devices', [StudentsController::class, 'postUpdateMaxDevices'])->name('students.active-devices.max-devices')->middleware('permission:admin.students.edit');
 Route::post('students-active-devices/lock-setting', [StudentsController::class, 'postDeviceLockSetting'])->name('students.active-devices.lock-setting')->middleware('permission:admin.students.edit');
 Route::post('students-active-devices/student-lock', [StudentsController::class, 'postStudentDeviceLock'])->name('students.active-devices.student-lock')->middleware('permission:admin.students.edit');

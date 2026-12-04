@@ -432,11 +432,16 @@ class StudentsController extends AdminController
             $query->where('last_seen_at', '>=', now()->subMinutes(5));
         }
 
-        $students = $query->get(['id', 'full_name_ar', 'full_name_en', 'email', 'image', 'locked_ip', 'locked_device_id', 'locked_device_id_set_at', 'last_seen_at', 'max_devices', 'device_replacements_reset_at', 'device_lock']);
+        $students = $query
+            ->with(['trustedDevices' => function ($q) {
+                $q->where('is_active', true)->orderByDesc('id');
+            }])
+            ->get(['id', 'full_name_ar', 'full_name_en', 'email', 'image', 'locked_ip', 'locked_device_id', 'locked_device_id_set_at', 'last_seen_at', 'max_devices', 'device_replacements_reset_at', 'device_lock', 'device_blocked_at']);
 
         $guard = app(StudentDeviceGuard::class);
         $data = $students->map(function ($student) use ($guard) {
             $deviceCount = count($student->locked_device_ids);
+            $telegramDevice = $student->trustedDevices->first();
 
             return [
                 'id' => Crypt::encrypt($student->id),
@@ -444,7 +449,7 @@ class StudentsController extends AdminController
                 'email' => $student->email,
                 'image' => $student->image ? asset('storage/' . $student->image) : asset('assets/admin/media/avatars/blank.png'),
                 'locked_ip' => $student->locked_ip,
-                'is_locked' => $deviceCount > 0,
+                'is_locked' => $deviceCount > 0 || (bool) $telegramDevice || (bool) $student->device_blocked_at,
                 'device_count' => $deviceCount,
                 'max_devices' => $student->max_devices,
                 'replacements_used' => $guard->replacementsUsed($student),
@@ -454,6 +459,8 @@ class StudentsController extends AdminController
                 'is_online' => $student->is_online,
                 'lock_mode' => $student->device_lock === null ? 'inherit' : ($student->device_lock ? 'on' : 'off'),
                 'lock_active' => StudentDeviceLock::enabledFor($student),
+                'telegram_device' => $telegramDevice?->device_name,
+                'device_blocked' => (bool) $student->device_blocked_at,
             ];
         });
 
@@ -472,25 +479,39 @@ class StudentsController extends AdminController
      */
     public function postClearIp(Request $request, StudentDeviceGuard $devices)
     {
-        $id = $request->input('id');
+        $id = $request->input('id', $request->route('id'));
 
-        try {
-            $id = Crypt::decrypt($id);
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => __('app.execution_error')]);
+        if (! is_numeric($id)) {
+            try {
+                $id = Crypt::decrypt($id);
+            } catch (\Exception $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => __('app.execution_error'),
+                    'data' => null,
+                    'error_code' => 'INVALID_ID',
+                ]);
+            }
         }
 
         $student = Student::find($id);
         if (!$student) {
-            return response()->json(['success' => false, 'message' => __('app.not_found')]);
+            return response()->json([
+                'success' => false,
+                'message' => __('app.not_found'),
+                'data' => null,
+                'error_code' => 'NOT_FOUND',
+            ]);
         }
 
         $devices->closeStreams($student, $student->locked_device_ids);
+        app(\App\Services\Telegram\TelegramDeviceService::class)->reset($student, $request, auth('admin')->id());
 
         $student->update([
             'locked_device_id' => null,
             'locked_device_id_set_at' => null,
             'force_logout_after' => now(),
+            'device_blocked_at' => null,
         ]);
 
         // Instant kick if their tab is open and connected (push); the
@@ -498,7 +519,12 @@ class StudentsController extends AdminController
         // catches it on their very next request either way.
         Notification::send($student, new StudentForceLogoutNotification($student->id));
 
-        return response()->json(['success' => true, 'message' => 'تم حذف الجهاز المرتبط بالحساب، يمكن للطالب الآن الدخول من جهاز جديد.']);
+        return response()->json([
+            'success' => true,
+            'message' => 'تم حذف الجهاز المرتبط بالحساب، يمكن للطالب الآن الدخول من جهاز جديد.',
+            'data' => ['student_id' => $student->id],
+            'error_code' => null,
+        ]);
     }
 
     /**

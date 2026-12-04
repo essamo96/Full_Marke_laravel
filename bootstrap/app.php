@@ -47,11 +47,16 @@ return Application::configure(basePath: dirname(__DIR__))
             'telegram.webhook' => \App\Http\Middleware\VerifyTelegramWebhookSecret::class,
             'telegram.mini-app' => \App\Http\Middleware\AuthenticateTelegramMiniApp::class,
             'telegram.browser' => \App\Http\Middleware\AuthenticateTelegramBrowser::class,
+            'telegram.device' => \App\Http\Middleware\CheckTelegramDevice::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [
             'api/telegram/webhook',
             'telegram/videos/*',
+            'telegram/device/*',
+            'telegram/web-device',
+            'telegram/session/*',
+            'telegram/web-session',
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request) {

@@ -13,14 +13,27 @@ class TelegramAccount extends Model
 
     public const STATE_AWAIT_PASSWORD = 'await_password';
 
+    public const STATE_AWAIT_LOGOUT_OTP = 'await_logout_otp';
+
     protected $fillable = [
         'student_id',
         'telegram_chat_id',
         'telegram_user_id',
+        'tg_username',
+        'tg_first_name',
+        'tg_last_name',
+        'tg_language_code',
+        'profile_seen_at',
         'state',
         'temp_identifier',
         'linked_at',
         'last_seen_at',
+        'security_score',
+        'security_level',
+        'security_reasons',
+        'security_flagged_at',
+        'security_reviewed_at',
+        'security_reviewed_by',
     ];
 
     protected $casts = [
@@ -28,6 +41,12 @@ class TelegramAccount extends Model
         'telegram_user_id' => 'integer',
         'linked_at' => 'datetime',
         'last_seen_at' => 'datetime',
+        'profile_seen_at' => 'datetime',
+        'security_score' => 'integer',
+        'security_reasons' => 'array',
+        'security_flagged_at' => 'datetime',
+        'security_reviewed_at' => 'datetime',
+        'security_reviewed_by' => 'integer',
     ];
 
     public function student(): BelongsTo

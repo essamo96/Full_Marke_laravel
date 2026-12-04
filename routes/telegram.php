@@ -10,7 +10,7 @@ Route::post('api/telegram/webhook', WebhookController::class)
     ->middleware(['telegram.webhook', 'throttle:60,1'])
     ->name('telegram.webhook');
 
-Route::middleware(['site.locale', 'telegram.browser', 'student.verified', 'student.device-lock'])
+Route::middleware(['site.locale', 'telegram.browser', 'student.verified', 'student.device-lock', 'telegram.device'])
     ->prefix('telegram')
     ->name('telegram.')
     ->group(function () {
@@ -19,9 +19,12 @@ Route::middleware(['site.locale', 'telegram.browser', 'student.verified', 'stude
             ->name('web');
         Route::get('browser/{resource}', [MiniAppController::class, 'browser'])->name('browser');
         Route::get('browser-probe', [MiniAppController::class, 'browserProbe'])->name('browser.probe');
+        Route::get('web-file/{resource}', [MiniAppController::class, 'file'])->name('web-file');
+        Route::post('web-device', [MiniAppController::class, 'bindDevice'])->name('browser.bind');
+        Route::post('web-session', [MiniAppController::class, 'pingSession'])->name('browser.session');
     });
 
-Route::middleware(['site.locale', 'telegram.mini-app'])->prefix('telegram')->name('telegram.')->group(function () {
+Route::middleware(['site.locale', 'telegram.mini-app', 'telegram.device'])->prefix('telegram')->name('telegram.')->group(function () {
     Route::get('watch/{code}', [MiniAppController::class, 'watch'])
         ->where('code', '[a-f0-9]{32}')
         ->name('watch');
@@ -31,6 +34,8 @@ Route::middleware(['site.locale', 'telegram.mini-app'])->prefix('telegram')->nam
     Route::get('player/{resource}', [MiniAppController::class, 'player'])->name('player');
     Route::get('attachment/{resource}', [MiniAppController::class, 'attachment'])->name('attachment');
     Route::get('file/{resource}', [MiniAppController::class, 'file'])->name('file');
+    Route::post('device/bind', [MiniAppController::class, 'bindDevice'])->name('device.bind');
+    Route::post('session/ping', [MiniAppController::class, 'pingSession'])->name('session.ping');
     Route::get('probe', [MiniAppController::class, 'probe'])->name('probe');
 
     Route::get('resources/{resource}/resolve', [SecureResourceController::class, 'resolve'])->name('resources.resolve');

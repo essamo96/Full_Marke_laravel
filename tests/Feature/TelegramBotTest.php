@@ -60,6 +60,7 @@ class TelegramBotTest extends TestCase
         $this->assertSame($student->id, $account->student_id);
         $this->assertSame(TelegramAccount::STATE_IDLE, $account->state);
         $this->assertNull($account->temp_identifier);
+        $this->assertSame(77, (int) $student->fresh()->telegram_user_id);
 
         Http::assertSent(fn ($request) => str_contains($request->url(), 'deleteMessage')
             && (int) $request['message_id'] === 44);
@@ -125,7 +126,7 @@ class TelegramBotTest extends TestCase
             'linked_at' => now(),
         ]);
 
-        $this->pushUpdate($this->callback('g:'.$s['groupA']->id))->assertOk();
+        $this->pushUpdate($this->callbackUpdate('g:'.$s['groupA']->id))->assertOk();
         Http::assertSent(function ($request) use ($s) {
             if (! str_contains($request->url(), 'editMessageText') && ! str_contains($request->url(), 'sendMessage')) {
                 return false;
@@ -136,7 +137,7 @@ class TelegramBotTest extends TestCase
             return str_contains((string) $flat, 'u:'.$s['groupA']->id.':'.$s['unit']->id);
         });
 
-        $this->pushUpdate($this->callback('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
+        $this->pushUpdate($this->callbackUpdate('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
         Http::assertSent(function ($request) use ($resource) {
             $text = (string) ($request['text'] ?? '');
             $flat = json_encode($request['reply_markup'] ?? []);
@@ -148,9 +149,9 @@ class TelegramBotTest extends TestCase
                 && ! str_contains((string) $flat, (string) $resource->url);
         });
 
-        $this->pushUpdate($this->callback('o:'.$resource->id))->assertOk();
+        $this->pushUpdate($this->callbackUpdate('o:'.$resource->id))->assertOk();
         Http::assertSent(function ($request) use ($resource) {
-            $flat = json_encode($request['reply_markup'] ?? []);
+            $flat = json_encode($request['reply_markup'] ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
             return str_contains((string) $flat, 'web_app')
                 && str_contains((string) $flat, '/telegram/watch/')
@@ -201,7 +202,7 @@ class TelegramBotTest extends TestCase
             'linked_at' => now(),
         ]);
 
-        $this->pushUpdate($this->callback('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
+        $this->pushUpdate($this->callbackUpdate('u:'.$s['groupA']->id.':'.$s['unit']->id))->assertOk();
         $groupId = $s['groupA']->id;
         $unitId = $s['unit']->id;
         Http::assertSent(function ($request) use ($groupId, $unitId) {
@@ -224,9 +225,99 @@ class TelegramBotTest extends TestCase
             'state' => TelegramAccount::STATE_IDLE,
             'linked_at' => now(),
         ]);
+        \App\Models\StudentDevice::query()->create([
+            'student_id' => $student->id,
+            'device_hash' => hash('sha256', 'first-phone'),
+            'device_name' => 'هاتف — Android',
+            'device_type' => 'mobile',
+            'is_active' => true,
+            'last_seen_at' => now(),
+        ]);
 
         $this->pushUpdate($this->message('/logout'))->assertOk();
+        $account = TelegramAccount::query()->where('telegram_chat_id', 1001)->first();
+        $this->assertSame(TelegramAccount::STATE_AWAIT_LOGOUT_OTP, $account->state);
+        $this->assertSame($student->id, $account->student_id);
+
+        $code = null;
+        Http::assertSent(function ($request) use (&$code) {
+            if (! str_contains($request->url(), 'sendMessage')) {
+                return false;
+            }
+            if (preg_match('/<code>(\d{6})<\/code>/', (string) ($request['text'] ?? ''), $m)) {
+                $code = $m[1];
+
+                return true;
+            }
+
+            return false;
+        });
+        $this->assertNotNull($code);
+        $this->pushUpdate($this->message($code))->assertOk();
         $this->assertNull(TelegramAccount::query()->where('telegram_chat_id', 1001)->value('student_id'));
+        $this->assertDatabaseHas('student_devices', [
+            'student_id' => $student->id,
+            'is_active' => false,
+        ]);
+    }
+
+    public function test_second_telegram_chat_cannot_take_over_a_linked_student(): void
+    {
+        $s = $this->scenario();
+        $student = $s['students']['A'];
+        $student->forceFill([
+            'email_verified_at' => now(),
+            'status' => 1,
+            'telegram_user_id' => 77,
+        ])->save();
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'telegram_user_id' => 77,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $this->pushUpdate($this->message('/start', 10, 2002, 88))->assertOk();
+        $this->pushUpdate($this->message($student->email, 11, 2002, 88))->assertOk();
+        $this->pushUpdate($this->message('password', 12, 2002, 88))->assertOk();
+
+        $this->assertNull(TelegramAccount::query()->where('telegram_chat_id', 2002)->value('student_id'));
+        $this->assertSame($student->id, TelegramAccount::query()->where('telegram_chat_id', 1001)->value('student_id'));
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage')
+            && str_contains((string) $request['text'], 'مرتبط بحساب تيليجرام'));
+    }
+
+    public function test_mydevices_lists_the_trusted_device(): void
+    {
+        $s = $this->scenario();
+        $student = $s['students']['A'];
+        $student->forceFill(['email_verified_at' => now(), 'status' => 1])->save();
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'telegram_user_id' => 77,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+        \App\Models\StudentDevice::query()->create([
+            'student_id' => $student->id,
+            'device_hash' => hash('sha256', 'phone-a'),
+            'device_name' => 'هاتف — Android',
+            'device_type' => 'mobile',
+            'is_active' => true,
+            'last_seen_at' => now(),
+        ]);
+
+        $this->pushUpdate($this->message('/mydevices'))->assertOk();
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage')
+            && str_contains((string) $request['text'], 'الجهاز المعتمد')
+            && str_contains((string) $request['text'], 'هاتف — Android'));
+
+        $this->pushUpdate($this->message('/security_status'))->assertOk();
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage')
+            && str_contains((string) $request['text'], 'حالة الأمان'));
     }
 
     public function test_chat_delivery_sends_mp4_and_explains_when_only_encrypted_stream_exists(): void
@@ -261,10 +352,10 @@ class TelegramBotTest extends TestCase
             'linked_at' => now(),
         ]);
 
-        $this->pushUpdate($this->callback('om:'.$mp4->id.':chat'))->assertOk();
+        $this->pushUpdate($this->callbackUpdate('om:'.$mp4->id.':chat'))->assertOk();
         Http::assertSent(fn ($request) => str_contains($request->url(), 'sendVideo'));
 
-        $this->pushUpdate($this->callback('om:'.$encrypted->id.':chat'))->assertOk();
+        $this->pushUpdate($this->callbackUpdate('om:'.$encrypted->id.':chat'))->assertOk();
         Http::assertSent(function ($request) {
             $text = (string) ($request['text'] ?? '');
             $flat = json_encode($request['reply_markup'] ?? []);
@@ -287,15 +378,15 @@ class TelegramBotTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function message(string $text, int $messageId = 10): array
+    private function message(string $text, int $messageId = 10, int $chatId = 1001, int $fromId = 77): array
     {
         return [
             'update_id' => random_int(1, 999999),
             'message' => [
                 'message_id' => $messageId,
                 'text' => $text,
-                'chat' => ['id' => 1001, 'type' => 'private'],
-                'from' => ['id' => 77, 'is_bot' => false],
+                'chat' => ['id' => $chatId, 'type' => 'private'],
+                'from' => ['id' => $fromId, 'is_bot' => false],
             ],
         ];
     }
@@ -303,7 +394,7 @@ class TelegramBotTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function callback(string $data): array
+    private function callbackUpdate(string $data): array
     {
         return [
             'update_id' => random_int(1, 999999),

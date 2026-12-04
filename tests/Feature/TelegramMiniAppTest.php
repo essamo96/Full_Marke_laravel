@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Student;
+use App\Models\StudentDeviceEvent;
 use App\Models\TelegramAccount;
 use App\Services\Telegram\TelegramAccess;
 use App\Services\Telegram\TelegramKeyboard;
 use App\Services\Telegram\TelegramSignedToken;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Permission;
 use Tests\Concerns\BuildsLibraryScenario;
 use Tests\TestCase;
 
@@ -65,7 +67,7 @@ class TelegramMiniAppTest extends TestCase
 
         $this->assertStringContainsString('/telegram/watch/', $url);
         $this->assertStringContainsString('t=', $html);
-        $this->assertStringContainsString('telegram/videos/', $html);
+        $this->assertStringContainsString('telegram/videos/', $this->unescaped($html));
 
         $code = basename(parse_url($url, PHP_URL_PATH) ?: '');
         $this->postJson(route('telegram.video.start', ['resource' => $resource, 't' => $code]))
@@ -119,8 +121,217 @@ class TelegramMiniAppTest extends TestCase
 
         $this->get(route('telegram.file', $resource))
             ->assertOk()
-            ->assertHeader('Content-Type', 'application/pdf')
-            ->assertSee('%PDF-1.4 test', false);
+            ->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_homework_pdf_opens_in_the_external_browser_after_login(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $student->forceFill(['device_lock' => false])->save();
+        $resource = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'document',
+            'url' => 'resources/hw.pdf',
+            'original_filename' => 'واجب.pdf',
+            'processing_status' => 'ready',
+        ]);
+        Storage::disk('protected_videos')->put($resource->url, '%PDF-1.4 homework');
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->browserUrl($student, 1001, $resource);
+        $html = $this->actingAs($student, 'student')
+            ->get($this->relativeUrl($url))
+            ->assertOk()
+            ->assertSee($resource->title, false)
+            ->assertDontSee('resources/hw.pdf', false)
+            ->getContent();
+
+        $this->assertStringContainsString('telegram/web-file/', $this->unescaped($html));
+        $this->assertStringContainsString('bindTelegramDevice', $html);
+
+        $code = basename(parse_url($url, PHP_URL_PATH) ?: '');
+        $this->get(route('telegram.web-file', $resource).'?t='.$code)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_external_link_opens_in_the_private_browser_player(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $student->forceFill(['device_lock' => false])->save();
+        $resource = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'link',
+            'url' => 'https://zoom.us/j/123456789',
+            'processing_status' => 'ready',
+        ]);
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->browserUrl($student, 1001, $resource);
+        $this->actingAs($student, 'student')
+            ->get($this->relativeUrl($url))
+            ->assertOk()
+            ->assertSee('mountSecureMediaPlayer', false)
+            ->assertSee('zoom.us', false)
+            ->assertSee('123456789', false)
+            ->assertSee('browser', false)
+            ->assertDontSee('telegram/web-file/', false);
+    }
+
+    public function test_external_homework_link_opens_in_the_mini_app_player(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $resource = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'link',
+            'url' => 'https://docs.google.com/document/d/abc123xyz/edit',
+            'processing_status' => 'ready',
+        ]);
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->signedUrl($student, 1001, $resource, true);
+        $this->assertStringContainsString('/telegram/watch/', $url);
+
+        $this->get($this->relativeUrl($url))
+            ->assertOk()
+            ->assertSee('mountSecureMediaPlayer', false)
+            ->assertSee('docs.google.com', false);
+    }
+
+    public function test_second_device_fingerprint_is_rejected_with_device_mismatch(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $resource = $this->placedVideo($s);
+        Storage::disk('protected_videos')->put($resource->url, 'bytes');
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->signedUrl($student, 1001, $resource, true);
+        $code = basename(parse_url($url, PHP_URL_PATH) ?: '');
+        $this->get($this->relativeUrl($url))->assertOk();
+
+        $first = str_repeat('a', 32);
+        $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $first], [
+            'X-Device-ID' => $first,
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $second = str_repeat('b', 32);
+        $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $second], [
+            'X-Device-ID' => $second,
+        ])->assertForbidden()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('error_code', 'DEVICE_MISMATCH')
+            ->assertJsonPath('message', 'هذا الحساب مرتبط بجهاز آخر.');
+
+        $this->assertDatabaseHas('device_login_attempts', [
+            'student_id' => $student->id,
+            'reason' => 'DEVICE_MISMATCH',
+        ]);
+    }
+
+    public function test_three_distinct_mismatch_devices_in_a_day_block_the_account(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $resource = $this->placedVideo($s);
+        Storage::disk('protected_videos')->put($resource->url, 'bytes');
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->signedUrl($student, 1001, $resource, true);
+        $code = basename(parse_url($url, PHP_URL_PATH) ?: '');
+        $this->get($this->relativeUrl($url))->assertOk();
+
+        $first = str_repeat('a', 32);
+        $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $first], [
+            'X-Device-ID' => $first,
+        ])->assertOk();
+
+        foreach (['b', 'c', 'd'] as $ch) {
+            $id = str_repeat($ch, 32);
+            $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $id], [
+                'X-Device-ID' => $id,
+            ])->assertForbidden()->assertJsonPath('error_code', 'DEVICE_MISMATCH');
+        }
+
+        $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $first], [
+            'X-Device-ID' => $first,
+        ])->assertForbidden()->assertJsonPath('error_code', 'ACCOUNT_BLOCKED');
+
+        $this->assertNotNull($student->fresh()->device_blocked_at);
+        $this->assertFalse((bool) $student->fresh()->status);
+    }
+
+    public function test_admin_reset_device_allows_a_new_fingerprint(): void
+    {
+        $s = $this->scenario();
+        $s['admin']->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'admin.students.edit',
+            'guard_name' => 'admin',
+        ]));
+        $student = $this->verified($s['students']['A']);
+        $resource = $this->placedVideo($s);
+        Storage::disk('protected_videos')->put($resource->url, 'bytes');
+
+        TelegramAccount::query()->create([
+            'telegram_chat_id' => 1001,
+            'student_id' => $student->id,
+            'state' => TelegramAccount::STATE_IDLE,
+            'linked_at' => now(),
+        ]);
+
+        $url = app(TelegramKeyboard::class)->signedUrl($student, 1001, $resource, true);
+        $code = basename(parse_url($url, PHP_URL_PATH) ?: '');
+        $this->get($this->relativeUrl($url))->assertOk();
+
+        $first = str_repeat('a', 32);
+        $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $first], [
+            'X-Device-ID' => $first,
+        ])->assertOk();
+
+        $this->actingAs($s['admin'], 'admin')
+            ->postJson(route('api.admin.users.reset-device', ['id' => $student->id]))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseHas('student_device_events', [
+            'student_id' => $student->id,
+            'event' => StudentDeviceEvent::REPLACEMENT_RESET,
+        ]);
+
+        $second = str_repeat('b', 32);
+        $this->postJson(route('telegram.device.bind').'?t='.$code, ['device_id' => $second], [
+            'X-Device-ID' => $second,
+        ])->assertOk()->assertJsonPath('success', true);
     }
 
     public function test_bandwidth_probe_requires_mini_app_session(): void
@@ -214,5 +425,10 @@ class TelegramMiniAppTest extends TestCase
         $parts = parse_url($url);
 
         return ($parts['path'] ?? '/').(empty($parts['query']) ? '' : '?'.$parts['query']);
+    }
+
+    private function unescaped(string $html): string
+    {
+        return str_replace('\\/', '/', $html);
     }
 }

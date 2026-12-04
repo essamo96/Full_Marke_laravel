@@ -7,6 +7,7 @@ use App\Models\EducationalUnit;
 use App\Models\Group;
 use App\Models\Student;
 use App\Models\SubjectResource;
+use App\Models\TelegramAccount;
 use Illuminate\Support\Collection;
 
 class TelegramCopy
@@ -222,6 +223,91 @@ class TelegramCopy
             '',
             'سُجّل الدخول إلى هذا الحساب من محادثة أخرى.',
         ]);
+    }
+
+    public static function telegramAlreadyLinked(): string
+    {
+        return implode("\n", [
+            '<b>الحساب مربوط مسبقاً</b>',
+            '',
+            'هذا الحساب مرتبط بحساب تيليجرام آخر.',
+            'لا يمكن فتحه من هنا. تواصل مع الإدارة لفك الربط بعد التحقق.',
+        ]);
+    }
+
+    public static function logoutOtpPrompt(int $minutes): string
+    {
+        return implode("\n", [
+            '<b>تأكيد تسجيل الخروج</b>',
+            '',
+            'أدخل رمز التحقق المكوّن من 6 أرقام خلال '.$minutes.' دقيقة لفك ربط الجهاز.',
+        ]);
+    }
+
+    public static function logoutOtpCode(string $code): string
+    {
+        return 'رمز التحقق: <code>'.self::e($code).'</code>';
+    }
+
+    public static function logoutOtpInvalid(): string
+    {
+        return implode("\n", [
+            '<b>رمز غير صالح أو منتهٍ</b>',
+            '',
+            'أعد المحاولة عبر /logout.',
+        ]);
+    }
+
+    public static function myDevices(?\App\Models\StudentDevice $device): string
+    {
+        if (! $device) {
+            return implode("\n", [
+                '<b>الأجهزة المرتبطة</b>',
+                '',
+                'لا يوجد جهاز معتمد بعد. سيُربط أول جهاز تفتح منه المشغّل.',
+            ]);
+        }
+
+        $seen = $device->last_seen_at?->timezone(config('app.timezone'))->format('Y-m-d H:i') ?: '—';
+
+        return implode("\n", [
+            '<b>الجهاز المعتمد</b>',
+            '',
+            'الاسم: '.self::e((string) ($device->device_name ?: '—')),
+            'النوع: '.self::e((string) ($device->device_type ?: '—')),
+            'آخر ظهور: '.$seen,
+            '',
+            'لا يمكن فتح الحساب من جهاز آخر. للإدارة فقط فك الربط عبر لوحة التحكم.',
+        ]);
+    }
+
+    public static function securityStatus(TelegramAccount $account): string
+    {
+        $level = (string) ($account->security_level ?: 'low');
+        $label = match ($level) {
+            'high' => 'يحتاج مراجعة أمنية',
+            'medium' => 'نشاط غير معتاد — قيد المتابعة',
+            default => 'طبيعي',
+        };
+        $score = (int) $account->security_score;
+        $reasons = is_array($account->security_reasons) ? $account->security_reasons : [];
+        $reasonText = $reasons !== [] ? implode("\n", array_map(fn ($r) => '• '.self::e((string) $r), $reasons)) : 'لا توجد مؤشرات غير معتادة.';
+
+        $lines = [
+            '<b>حالة الأمان</b>',
+            '',
+            'المستوى: <b>'.$label.'</b> ('.$score.')',
+            $reasonText,
+            '',
+            'الهوية المعتمدة هي حساب تيليجرام المربوط، وليست كاش المتصفح.',
+        ];
+
+        if ($level === 'high') {
+            $lines[] = '';
+            $lines[] = 'إذا لم تشارك حسابك مع أحد، تواصل مع الإدارة لتأكيد المراجعة.';
+        }
+
+        return implode("\n", $lines);
     }
 
     public static function loggedOut(): string

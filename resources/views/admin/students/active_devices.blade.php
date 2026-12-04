@@ -212,9 +212,15 @@
             const status = row.is_online
                 ? '<span class="badge badge-light-success d-inline-flex align-items-center gap-1"><span class="ad-dot bg-success"></span>متصل الآن</span>'
                 : '<span class="badge badge-light-secondary text-gray-700 d-inline-flex align-items-center gap-1"><span class="ad-dot bg-gray-500"></span>غير متصل</span>';
-            const devices = row.is_locked
+            let devices = row.is_locked
                 ? '<span class="badge badge-light-info">' + Number(row.device_count) + ' / ' + Number(row.max_devices) + ' جهاز</span>'
                 : '<span class="text-muted fs-7">— غير مرتبط —</span>';
+            if (row.telegram_device) {
+                devices += '<div class="fs-8 text-gray-700 mt-1">تيليجرام: ' + esc(row.telegram_device) + '</div>';
+            }
+            if (row.device_blocked) {
+                devices += '<div class="badge badge-light-danger mt-1">موقوف أمنياً</div>';
+            }
             const max = '<select class="form-select form-select-sm form-select-solid max-devices-select" data-id="' + esc(row.id) + '"' +
                 (canEdit ? '' : ' disabled') + ' aria-label="الحد الأقصى للأجهزة">' +
                 MAX_DEVICES_CHOICES.map(function (n) {
