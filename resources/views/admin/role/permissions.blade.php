@@ -18,6 +18,15 @@
                     <div class="card-body py-4">
                         @include('admin.layout.masterLayouts.error')
 
+                        <div class="notice d-flex bg-light-primary rounded border-primary border border-dashed p-5 mb-8">
+                            <i class="bi bi-info-circle fs-2 text-primary me-4"></i>
+                            <div class="fs-7 text-gray-700">
+                                كل مجموعة أدناه تقابل قائمة في الشريط الجانبي. فعّل صلاحية <b>عرض</b> لإظهار القائمة لهذا الدور،
+                                و<b>تعديل</b> إن وُجدت لإجراءات مثل تصفير جهاز أو مراجعة تنبيه تيليجرام.
+                                القوائم المضافة حديثاً (المتصلون الآن، مراقبة تيليجرام، رفض الوصول، مشاهدات الفيديو، الطلاب المحذوفون) مستقلة عن شاشة الطلاب.
+                            </div>
+                        </div>
+
                         <form id="kt_modal_add_user_form" class="form" action="" method="POST">
                             {{ csrf_field() }}
 
@@ -61,7 +70,8 @@
                                                                         $parts = explode('.', $perm->name);
                                                                         $viewPart = end($parts);
                                                                     @endphp
-                                                                    @lang($viewPart)
+                                                                    {{ $group->{'name_' . app()->getLocale()} ?? $group->name }}
+                                                                    — @lang($viewPart)
                                                                 </label>
                                                             </div>
                                                         </div>

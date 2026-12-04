@@ -41,10 +41,10 @@
 
                 @foreach (($sidebar ?? []) as $menu)
                     @if ($menu->children->isEmpty())
-                        @if (Route::has($menu->name.'.view') && auth('admin')->user()?->can('admin.'.$menu->name.'.view'))
+                        @if (Route::has($menu->sidebarRouteName()) && auth('admin')->user()?->can('admin.'.$menu->name.'.view'))
                             <div class="menu-item">
-                                <a class="menu-link {{ request()->routeIs($menu->name.'.*') ? 'active' : '' }}"
-                                   href="{{ route($menu->name.'.view') }}">
+                                <a class="menu-link {{ request()->routeIs($menu->sidebarRouteName()) ? 'active' : '' }}"
+                                   href="{{ route($menu->sidebarRouteName()) }}">
                                     <span class="menu-icon">
                                         <i class="{{ $menu->icon ?? 'ki-duotone ki-element-11' }} fs-2" style="color: {{ $menu->color }}">
                                             @for ($p = 1; $p <= 10; $p++)
@@ -56,17 +56,17 @@
                                 </a>
                             </div>
                         @endif
-                    @elseif ($menu->children->contains(fn ($child) => Route::has($child->name.'.view') && auth('admin')->user()?->can('admin.'.$child->name.'.view')))
+                    @elseif ($menu->children->contains(fn ($child) => Route::has($child->sidebarRouteName()) && auth('admin')->user()?->can('admin.'.$child->name.'.view')))
                         <div class="menu-item pt-5">
                             <div class="menu-content">
                                 <span class="menu-heading fw-bold text-uppercase fs-7">{{ app()->getLocale() === 'ar' ? ($menu->name_ar ?? $menu->name) : ($menu->name_en ?? $menu->name) }}</span>
                             </div>
                         </div>
                         @foreach ($menu->children as $child)
-                            @if (Route::has($child->name.'.view') && auth('admin')->user()?->can('admin.'.$child->name.'.view'))
+                            @if (Route::has($child->sidebarRouteName()) && auth('admin')->user()?->can('admin.'.$child->name.'.view'))
                                 <div class="menu-item">
-                                    <a class="menu-link {{ request()->routeIs($child->name.'.*') ? 'active' : '' }}"
-                                       href="{{ route($child->name.'.view') }}">
+                                    <a class="menu-link {{ request()->routeIs($child->sidebarRouteName()) ? 'active' : '' }}"
+                                       href="{{ route($child->sidebarRouteName()) }}">
                                         <span class="menu-icon">
                                             <i class="{{ $child->icon ?? 'ki-duotone ki-element-11' }} fs-2" style="color: {{ $child->color }}">
                                                 @for ($p = 1; $p <= 10; $p++)

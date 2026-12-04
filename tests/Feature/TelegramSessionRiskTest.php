@@ -162,7 +162,7 @@ class TelegramSessionRiskTest extends TestCase
     {
         $s = $this->scenario();
         $s['admin']->givePermissionTo(Permission::firstOrCreate([
-            'name' => 'admin.students.edit',
+            'name' => 'admin.students_telegram_security.edit',
             'guard_name' => 'admin',
         ]));
         $student = $s['students']['A'];

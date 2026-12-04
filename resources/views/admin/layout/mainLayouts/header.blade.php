@@ -1036,13 +1036,8 @@
 							@if(isset($sidebar))
 								@foreach ($sidebar as $parent_item)
 									<?php
-									if ($parent_item->name == 'dashboard') {
-										$tParentPermission = 'admin.' . $parent_item->name . '.view';
-										$tParentRoute = 'admin.dashboard';
-									} else {
-										$tParentPermission = 'admin.' . $parent_item->name . '.view';
-										$tParentRoute = $parent_item->name . '.view';
-									}
+									$tParentPermission = 'admin.' . $parent_item->name . '.view';
+									$tParentRoute = $parent_item->sidebarRouteName();
 									$tLang = app()->getLocale();
 									$tParentTitle = $parent_item->{'name_' . $tLang} ?? $parent_item->name;
 									$tRawIcon = $parent_item->icon ?: 'bi-circle';
@@ -1068,7 +1063,7 @@
 														@foreach ($parent_item->mychild as $child_item)
 															<?php
 															$tChildPermission = 'admin.' . $child_item->name . '.view';
-															$tChildRoute = $child_item->name . '.view';
+															$tChildRoute = $child_item->sidebarRouteName();
 															$tChildTitle = $child_item->{'name_' . $tLang} ?? $child_item->name;
 															try {
 																$tChildUrl = Route::has($tChildRoute) ? route($tChildRoute) : '#';

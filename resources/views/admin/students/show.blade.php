@@ -108,7 +108,12 @@
         </div>
 
         <div class="mt-5 d-flex flex-wrap gap-2">
+            @can('admin.students_telegram_security.view')
             <a href="{{ route('students.telegram-security.show', Crypt::encrypt($student->id)) }}" class="btn btn-light-danger">سجل جلسات تيليجرام</a>
+            @endcan
+            @can('admin.students_access_denials.view')
+            <a href="{{ route('students.access-denials', ['student' => $student->email]) }}" class="btn btn-light-warning">حالات رفض الوصول</a>
+            @endcan
             <a href="{{ route('students.view') }}" class="btn btn-secondary">رجوع</a>
         </div>
     </div>

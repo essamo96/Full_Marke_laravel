@@ -23,17 +23,31 @@
             <i class="ki-duotone ki-people fs-2"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span><span class="path5"></span></i>
             تشعيب / نقل الطلاب
         </a>
+        @can('admin.students_active_devices.view')
         <a href="{{ route('students.active-devices') }}" class="btn btn-flex btn-warning h-40px fs-7 fw-bold me-2" title="الطلاب المتصلون الآن والأجهزة المرتبطة بحساباتهم">
             <i class="bi bi-wifi"></i> الطلاب المتصلون الآن
         </a>
+        @endcan
+        @can('admin.students_telegram_security.view')
         <a href="{{ route('students.telegram-security') }}" class="btn btn-flex btn-light-danger h-40px fs-7 fw-bold me-2" title="مراقبة مشاركة حسابات تيليجرام">
             <i class="bi bi-shield-exclamation"></i> مراقبة تيليجرام
         </a>
-        @can('admin.students.delete')
+        @endcan
+        @can('admin.students_access_denials.view')
+        <a href="{{ route('students.access-denials') }}" class="btn btn-flex btn-light-warning h-40px fs-7 fw-bold me-2" title="محاولات فتح المحتوى المحمي التي رُفضت">
+            <i class="bi bi-slash-circle"></i> حالات رفض الوصول
+        </a>
+        @endcan
+        @can('admin.students_video_logs.view')
+        <a href="{{ route('students.video-access-logs') }}" class="btn btn-flex btn-light-primary h-40px fs-7 fw-bold me-2" title="سجل مشاهدات الفيديو">
+            <i class="bi bi-play-btn"></i> مشاهدات الفيديو
+        </a>
+        @endcan
+        @canany(['admin.students_deleted.view', 'admin.students.delete'])
         <a href="{{ route('students.deleted') }}" class="btn btn-flex btn-light-danger h-40px fs-7 fw-bold me-2" title="الطلاب المحذوفون (استرجاع أو حذف نهائي)">
             <i class="bi bi-archive"></i> الطلاب المحذوفون
         </a>
-        @endcan
+        @endcanany
         @can('admin.students.add')
         <a href="{{ route('students.add') }}" class="btn btn-flex btn-primary h-40px fs-7 fw-bold">
             <i class="bi bi-plus-lg"></i>@lang('app.add')

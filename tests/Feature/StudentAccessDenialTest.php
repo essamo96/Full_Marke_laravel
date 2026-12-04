@@ -14,6 +14,7 @@ use App\Support\StudentDeviceLock;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Tests\Concerns\BuildsLibraryScenario;
 use Tests\TestCase;
 
@@ -204,6 +205,42 @@ class StudentAccessDenialTest extends TestCase
             ->assertJsonPath('code', StudentAccessError::DEV_SESSION_MISMATCH);
 
         $this->assertDenial($student, $resource, StudentAccessError::DEV_SESSION_MISMATCH);
+    }
+
+    public function test_admin_denials_index_shows_preview_modal_instead_of_a_path_column(): void
+    {
+        $s = $this->scenario();
+        $s['admin']->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'admin.students_access_denials.view',
+            'guard_name' => 'admin',
+        ]));
+        $student = $this->verified($s['students']['A']);
+        $resource = $this->placedVideo($s);
+
+        StudentAccessDenial::query()->create([
+            'student_id' => $student->id,
+            'subject_resource_id' => $resource->id,
+            'code' => StudentAccessError::GATE_EXCLUDED,
+            'message' => 'الطالب مستثنى من هذا المحتوى',
+            'detail' => 'exclusion:unit:9',
+            'path' => 'student/videos/12/stream',
+            'ip_address' => '10.0.0.9',
+            'user_agent' => 'Mozilla/5.0 Test',
+        ]);
+
+        $html = $this->actingAs($s['admin'], 'admin')
+            ->get(route('students.access-denials'))
+            ->assertOk()
+            ->assertSee('سجل رفض الوصول', false)
+            ->assertSee('معاينة', false)
+            ->assertSee('denialPreviewModal', false)
+            ->assertSee('مميزات الشاشة', false)
+            ->assertSee('js-denial-preview', false)
+            ->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('/<thead>[\s\S]*المسار[\s\S]*<\/thead>/u', $html);
+        $this->assertStringContainsString('student/videos/12/stream', $html);
+        $this->assertStringContainsString('data-payload', $html);
     }
 
     public function test_foreign_referer_is_rejected_and_empty_referer_is_accepted(): void

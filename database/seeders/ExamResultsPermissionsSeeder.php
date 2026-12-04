@@ -38,8 +38,9 @@ class ExamResultsPermissionsSeeder extends Seeder
             $examsParentId = $examsGroup->id;
         }
 
+        $academyGroup = DB::table('permissions_groups')->where('name', 'academy_management')->first();
         $studentsGroup = DB::table('permissions_groups')->where('name', 'students')->first();
-        $studentsParentId = $studentsGroup ? $studentsGroup->id : 26;
+        $studentsParentId = $academyGroup?->id ?? ($studentsGroup->parent_id ?? 19);
 
         DB::table('permissions_groups')->updateOrInsert(
             ['name' => 'exams_results'],

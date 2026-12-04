@@ -262,7 +262,67 @@ class AdminPermissionsSeeder extends Seeder
                         'icon' => 'bi-mortarboard-fill',
                         'sort' => 8,
                         'status' => 1,
-                    ]
+                    ],
+                    [
+                        'name' => 'students_active_devices',
+                        'name_ar' => 'الطلاب المتصلون الآن',
+                        'name_en' => 'Active Devices',
+                        'color' => 'warning',
+                        'icon' => 'bi-wifi',
+                        'sort' => 9,
+                        'status' => 1,
+                        'actions' => ['view', 'edit'],
+                    ],
+                    [
+                        'name' => 'students_telegram_security',
+                        'name_ar' => 'مراقبة تيليجرام',
+                        'name_en' => 'Telegram Security',
+                        'color' => 'danger',
+                        'icon' => 'bi-shield-exclamation',
+                        'sort' => 10,
+                        'status' => 1,
+                        'actions' => ['view', 'edit'],
+                    ],
+                    [
+                        'name' => 'students_access_denials',
+                        'name_ar' => 'حالات رفض الوصول',
+                        'name_en' => 'Access Denials',
+                        'color' => 'warning',
+                        'icon' => 'bi-slash-circle',
+                        'sort' => 11,
+                        'status' => 1,
+                        'actions' => ['view'],
+                    ],
+                    [
+                        'name' => 'students_video_logs',
+                        'name_ar' => 'مشاهدات الفيديو',
+                        'name_en' => 'Video Views',
+                        'color' => 'primary',
+                        'icon' => 'bi-play-btn',
+                        'sort' => 12,
+                        'status' => 1,
+                        'actions' => ['view'],
+                    ],
+                    [
+                        'name' => 'students_deleted',
+                        'name_ar' => 'الطلاب المحذوفون',
+                        'name_en' => 'Deleted Students',
+                        'color' => 'dark',
+                        'icon' => 'bi-archive',
+                        'sort' => 13,
+                        'status' => 1,
+                        'actions' => ['view'],
+                    ],
+                    [
+                        'name' => 'students_results',
+                        'name_ar' => 'نتائج الطلاب',
+                        'name_en' => 'Student Results',
+                        'color' => 'dark',
+                        'icon' => 'bi-clipboard-data',
+                        'sort' => 14,
+                        'status' => 1,
+                        'actions' => ['view'],
+                    ],
                 ]
             ],
             [
@@ -341,14 +401,15 @@ class AdminPermissionsSeeder extends Seeder
             }
 
             foreach ($children as $childData) {
+                $actions = $childData['actions'] ?? ['view', 'add', 'edit', 'delete', 'status', 'import', 'export'];
+                unset($childData['actions']);
                 $childData['parent_id'] = $parentGroup->id;
                 $childGroup = PermissionsGroup::updateOrCreate(
                     ['name' => $childData['name']],
                     $childData
                 );
 
-                // Generate full CRUD permissions for child
-                $childGroup->generateCrudPermissions(['view', 'add', 'edit', 'delete', 'status', 'import', 'export']);
+                $childGroup->generateCrudPermissions($actions);
             }
         }
 

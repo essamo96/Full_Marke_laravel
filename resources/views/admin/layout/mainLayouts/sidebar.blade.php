@@ -10,13 +10,8 @@
             @if(isset($sidebar))
                 @foreach ($sidebar as $parent_item)
                     <?php
-                    if ($parent_item->name == 'dashboard') {
-                        $parentPermission = 'admin.' . $parent_item->name . '.view';
-                        $parentRoute = 'admin.dashboard';
-                    } else {
-                        $parentPermission = 'admin.' . $parent_item->name . '.view';
-                        $parentRoute = $parent_item->name . '.view';
-                    }
+                    $parentPermission = 'admin.' . $parent_item->name . '.view';
+                    $parentRoute = $parent_item->sidebarRouteName();
                     
                     $lang = app()->getLocale();
                     $parentTitle = $parent_item->{'name_' . $lang} ?? $parent_item->name;
@@ -46,7 +41,7 @@
                                 @foreach ($parent_item->mychild as $child_item)
                                     <?php 
                                     $childPermission = 'admin.' . $child_item->name . '.view'; 
-                                    $childRoute = $child_item->name . '.view'; 
+                                    $childRoute = $child_item->sidebarRouteName(); 
                                     $childTitle = $child_item->{'name_' . $lang} ?? $child_item->name;
                                     $childActive = isset($active_menu) && $active_menu == $child_item->name;
                                     
@@ -81,33 +76,6 @@
                                             :url="$childUrl"
                                             :active="$childActive" />
                                     @endcan
-
-                                    @if ($childRoute == 'students.view')
-                                        @can('admin.students.view')
-                                            <x-admin.sidebar-item
-                                                :title="$lang === 'ar' ? 'الطلاب المتصلون الآن' : 'Active Devices'"
-                                                :url="route('students.active-devices')"
-                                                :active="isset($active_menu) && $active_menu == 'students_active_devices'" />
-                                            <x-admin.sidebar-item
-                                                :title="$lang === 'ar' ? 'مراقبة تيليجرام' : 'Telegram security'"
-                                                :url="route('students.telegram-security')"
-                                                :active="isset($active_menu) && $active_menu == 'students_telegram_security'" />
-                                            <x-admin.sidebar-item
-                                                :title="$lang === 'ar' ? 'حالات رفض الوصول' : 'Access denials'"
-                                                :url="route('students.access-denials')"
-                                                :active="isset($active_menu) && $active_menu == 'students_access_denials'" />
-                                            <x-admin.sidebar-item
-                                                :title="$lang === 'ar' ? 'مشاهدات الفيديو' : 'Video views'"
-                                                :url="route('students.video-access-logs')"
-                                                :active="isset($active_menu) && $active_menu == 'students_video_logs'" />
-                                        @endcan
-                                        @can('admin.students.delete')
-                                            <x-admin.sidebar-item
-                                                :title="$lang === 'ar' ? 'الطلاب المحذوفون' : 'Deleted students'"
-                                                :url="route('students.deleted')"
-                                                :active="isset($active_menu) && $active_menu == 'students_deleted'" />
-                                        @endcan
-                                    @endif
                                 @endforeach
                                 
                             </x-admin.sidebar-menu>

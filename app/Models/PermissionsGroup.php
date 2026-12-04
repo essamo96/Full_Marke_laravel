@@ -72,8 +72,24 @@ class PermissionsGroup extends Model
     }
 
     /**
-     * Ensure the view/add/edit/delete/status/import/export permissions exist for this module group,
-     * named `admin.{name}.{action}`, guard `admin`.
+     * Named Laravel route this sidebar row should open.
+     * Default is `{name}.view`; a few student screens keep shorter historical names.
+     */
+    public function sidebarRouteName(): string
+    {
+        return match ($this->name) {
+            'dashboard' => 'admin.dashboard',
+            'students_active_devices' => 'students.active-devices',
+            'students_telegram_security' => 'students.telegram-security',
+            'students_access_denials' => 'students.access-denials',
+            'students_video_logs' => 'students.video-access-logs',
+            'students_deleted' => 'students.deleted',
+            default => $this->name.'.view',
+        };
+    }
+
+    /**
+     * Ensure `admin.{name}.{action}` permissions exist for this module, guard `admin`.
      */
     public function generateCrudPermissions(array $actions = []): void
     {

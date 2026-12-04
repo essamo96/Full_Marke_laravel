@@ -31,13 +31,27 @@ class StudentAccessLogsController extends AdminController
             $query->whereHas('resource', fn ($q) => $q->where('title', 'like', $term));
         }
 
-        $denials = $query->paginate(30)->withQueryString();
+        $denials = (clone $query)->paginate(30)->withQueryString();
+        $grouped = (clone $query)
+            ->reorder()
+            ->selectRaw('code, COUNT(*) as c')
+            ->groupBy('code')
+            ->pluck('c', 'code');
         $codes = StudentAccessError::labels();
+        $stats = [
+            'total' => (int) $grouped->sum(),
+            'gate' => (int) $grouped->filter(fn ($_, $code) => str_starts_with((string) $code, 'E-GATE-'))->sum(),
+            'device' => (int) $grouped->filter(fn ($_, $code) => str_starts_with((string) $code, 'E-DEV-'))->sum(),
+            'play' => (int) $grouped->filter(fn ($_, $code) => str_starts_with((string) $code, 'E-SES-')
+                || str_starts_with((string) $code, 'E-REF-')
+                || str_starts_with((string) $code, 'E-DL-'))->sum(),
+        ];
 
         return view('admin.students.access_denials', self::$data + [
             'active_menu' => 'students_access_denials',
             'denials' => $denials,
             'codes' => $codes,
+            'stats' => $stats,
         ]);
     }
 
