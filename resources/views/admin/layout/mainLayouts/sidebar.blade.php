@@ -26,9 +26,16 @@
                     <?php
                     $hasChildren = $parent_item->mychild && sizeof($parent_item->mychild) > 0;
                     $canSeeParent = auth('admin')->user()?->can($parentPermission);
-                    $canSeeAnyChild = $hasChildren && $parent_item->mychild->contains(
-                        fn ($child) => auth('admin')->user()?->can('admin.' . $child->name . '.view')
-                    );
+                    $canSeeAnyChild = $hasChildren && $parent_item->mychild->contains(function ($child) {
+                        $admin = auth('admin')->user();
+                        if ($admin?->can('admin.' . $child->name . '.view')) {
+                            return true;
+                        }
+
+                        return $child->mychild && $child->mychild->contains(
+                            fn ($grand) => $admin?->can('admin.' . $grand->name . '.view')
+                        );
+                    });
                     ?>
 
                     @if ($canSeeParent || $canSeeAnyChild)
@@ -70,12 +77,40 @@
                                         }
                                     }
                                     ?>
+                                    @php
+                                        $grandItems = ($child_item->mychild ?? collect())->filter(
+                                            fn ($grand) => auth('admin')->user()?->can('admin.' . $grand->name . '.view')
+                                        );
+                                    @endphp
+                                    @if ($grandItems->isNotEmpty())
+                                        <x-admin.sidebar-menu
+                                            :title="$childTitle"
+                                            :active="$childActive">
+                                            @foreach ($grandItems as $grand_item)
+                                                <?php
+                                                $grandRoute = $grand_item->sidebarRouteName();
+                                                $grandTitle = $grand_item->{'name_' . $lang} ?? $grand_item->name;
+                                                $grandActive = isset($active_menu) && $active_menu == $grand_item->name;
+                                                try {
+                                                    $grandUrl = Route::has($grandRoute) ? route($grandRoute) : '#';
+                                                } catch (\Exception $e) {
+                                                    $grandUrl = '#';
+                                                }
+                                                ?>
+                                                <x-admin.sidebar-item
+                                                    :title="$grandTitle"
+                                                    :url="$grandUrl"
+                                                    :active="$grandActive" />
+                                            @endforeach
+                                        </x-admin.sidebar-menu>
+                                    @else
                                     @can($childPermission)
                                         <x-admin.sidebar-item
                                             :title="$childTitle"
                                             :url="$childUrl"
                                             :active="$childActive" />
                                     @endcan
+                                    @endif
                                 @endforeach
                                 
                             </x-admin.sidebar-menu>

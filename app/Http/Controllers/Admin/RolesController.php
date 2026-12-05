@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Requests\Admin\RoleRequest;
+use App\Models\Admin;
 use App\Models\PermissionsGroup;
+use App\Support\AdminPermissionCache;
 use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class RolesController extends AdminController
@@ -51,7 +53,7 @@ class RolesController extends AdminController
         }
 
         if ($role->save()) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
 
             $message = $isUpdate ? __('app.update_success') : __('app.insert_success');
 
@@ -166,9 +168,16 @@ class RolesController extends AdminController
 
         $info = Role::find($id);
         if ($info) {
+            PermissionsGroup::attachKnownOrphanPermissions();
             parent::$data['btn_primary'] = 'btn-success';
+            parent::$data['permission_tree'] = PermissionsGroup::getSidebarPermissionTree();
             $permission_group = new PermissionsGroup();
             parent::$data['permission_group'] = $permission_group->getAllPermissionGroup();
+            parent::$data['role_permission_ids'] = \Illuminate\Support\Facades\DB::table('role_has_permissions')
+                ->where('role_id', $id)
+                ->pluck('permission_id')
+                ->map(fn ($permissionId) => (int) $permissionId)
+                ->all();
             parent::$data['role_permissions'] = \Illuminate\Support\Facades\DB::table('role_has_permissions')
                 ->where('role_id', $id)
                 ->get()
@@ -188,17 +197,53 @@ class RolesController extends AdminController
             return redirect()->route($this->path . '.view')->with('danger', __('app.execution_error'));
         }
 
-        $permissions = $request->get('permissions') ?? [];
-
         $role = Role::find($id);
         if ($role) {
-            $permissionNames = \Spatie\Permission\Models\Permission::whereIn('id', $permissions)->pluck('name')->toArray();
-            $role->syncPermissions($permissionNames);
+            $permissionIds = $this->permissionIdsFromRequest($request);
+            $permissions = Permission::query()
+                ->where('guard_name', $role->guard_name)
+                ->whereIn('id', $permissionIds)
+                ->get();
+
+            $role->syncPermissions($permissions);
+            $this->makeRoleTheSourceOfTruth($role);
+            AdminPermissionCache::flush();
         }
 
-        Cache::forget('spatie.permission.cache');
-
         return redirect()->route($this->path . '.permissions', ['id' => Crypt::encrypt($id)])->with('success', __('app.update_success'));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function permissionIdsFromRequest(Request $request): array
+    {
+        $ids = $request->input('permissions', []);
+        $payload = $request->input('permissions_payload');
+        if (is_string($payload) && $payload !== '') {
+            $decoded = json_decode($payload, true);
+            if (is_array($decoded)) {
+                $ids = $decoded;
+            }
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', is_array($ids) ? $ids : []))));
+    }
+
+    private function makeRoleTheSourceOfTruth(Role $role): void
+    {
+        Admin::query()
+            ->whereHas('roles', fn ($query) => $query->where('roles.id', $role->id))
+            ->get()
+            ->each(function (Admin $user) use ($role) {
+                $user->syncPermissions([]);
+                $user->unsetRelation('permissions');
+                $user->unsetRelation('roles');
+
+                if ($user->role !== $role->name) {
+                    $user->forceFill(['role' => $role->name])->save();
+                }
+            });
     }
 
     public function postStatus(Request $request)
@@ -228,7 +273,7 @@ class RolesController extends AdminController
         $update = $info->save();
 
         if ($update) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json([
                 'status' => 'success',
                 'message' => $newStatus == 1
@@ -276,7 +321,7 @@ class RolesController extends AdminController
         $delete = $info->delete();
 
         if ($delete) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json([
                 'status' => 'success',
                 'message' => __('app.delete_success')

@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Cache;
+use App\Support\AdminPermissionCache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -65,7 +65,7 @@ class UsersController extends AdminController
                 }
             }
 
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
 
             $message = $isUpdate ? __('app.update_success') : __('app.insert_success');
 
@@ -213,7 +213,7 @@ class UsersController extends AdminController
         $update = $info->save();
 
         if ($update) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json([
                 'status' => 'success',
                 'message' => $newStatus == 1
@@ -254,7 +254,7 @@ class UsersController extends AdminController
         $delete = $info->delete();
 
         if ($delete) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json([
                 'status' => 'success',
                 'message' => __('app.delete_success')

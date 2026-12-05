@@ -61,7 +61,9 @@ class PermissionsGroup extends Model
             ->where('parent_id', 0)
             ->orderBy('sort')
             ->with(['mychild' => function ($query) {
-                $query->active()->orderBy('sort');
+                $query->active()->orderBy('sort')->with(['mychild' => function ($nested) {
+                    $nested->active()->orderBy('sort');
+                }]);
             }])
             ->get();
     }
@@ -69,6 +71,50 @@ class PermissionsGroup extends Model
     public function getAllPermissionGroup()
     {
         return self::active()->with('permissions')->orderBy('sort')->get();
+    }
+
+    /**
+     * Parent sidebar sections with children (and optional grandchildren) and their permissions.
+     */
+    public static function getSidebarPermissionTree()
+    {
+        return static::active()
+            ->where('parent_id', 0)
+            ->orderBy('sort')
+            ->with(['permissions', 'mychild' => function ($query) {
+                $query->active()->orderBy('sort')->with(['permissions', 'mychild' => function ($nested) {
+                    $nested->active()->orderBy('sort')->with('permissions');
+                }]);
+            }])
+            ->get();
+    }
+
+    public static function attachKnownOrphanPermissions(): void
+    {
+        $map = [
+            'admin.dashboard.view' => 'dashboard',
+            'admin.resource-library.view' => 'resource-library',
+            'admin.resource-archive.view' => 'resource-archive',
+            'admin.teachers.change_password' => 'teachers',
+            'admin.exams.manage' => 'exams',
+        ];
+
+        foreach ($map as $permissionName => $groupName) {
+            $group = static::query()->where('name', $groupName)->first();
+            if (! $group) {
+                continue;
+            }
+
+            $permission = Permission::query()
+                ->where('name', $permissionName)
+                ->where('guard_name', 'admin')
+                ->first();
+
+            if ($permission && (int) $permission->group_id !== (int) $group->id) {
+                $permission->group_id = $group->id;
+                $permission->save();
+            }
+        }
     }
 
     /**

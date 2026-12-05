@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Requests\Admin\SidebarRequest;
 use App\Models\PermissionsGroup;
+use App\Support\AdminPermissionCache;
 use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 class SidebarController extends AdminController
 {
@@ -54,11 +56,15 @@ class SidebarController extends AdminController
                 $group->generateCrudPermissions(['view']);
             }
 
-            // Sync all new permissions to Super Admin role
-            $superAdmin = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'admin']);
-            $superAdmin->syncPermissions(\Spatie\Permission\Models\Permission::where('guard_name', 'admin')->get());
-
-            Cache::forget('spatie.permission.cache');
+            $superAdmin = Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'admin']);
+            $newPermissions = Permission::query()
+                ->where('guard_name', 'admin')
+                ->where('group_id', $group->id)
+                ->get();
+            if ($newPermissions->isNotEmpty()) {
+                $superAdmin->givePermissionTo($newPermissions);
+            }
+            AdminPermissionCache::flush();
 
             $message = $isUpdate ? __('app.update_success') : __('app.insert_success');
 
@@ -206,7 +212,7 @@ class SidebarController extends AdminController
         $update = $info->save();
 
         if ($update) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json([
                 'status' => 'success',
                 'message' => $newStatus == 1
@@ -247,7 +253,7 @@ class SidebarController extends AdminController
         $delete = $info->delete();
 
         if ($delete) {
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json([
                 'status' => 'success',
                 'message' => __('app.delete_success')
@@ -268,7 +274,7 @@ class SidebarController extends AdminController
                 PermissionsGroup::where('id', $item['id'])->update(['sort' => $item['sort']]);
             }
         }
-        Cache::forget('spatie.permission.cache');
+        AdminPermissionCache::flush();
         return response()->json(['status' => 'success', 'message' => __('app.update_success') ?? 'نجاح']);
     }
 
@@ -285,7 +291,7 @@ class SidebarController extends AdminController
             if ($request->has('color')) $group->color = $request->input('color');
             if ($request->has('bg_color')) $group->bg_color = $request->input('bg_color');
             $group->save();
-            Cache::forget('spatie.permission.cache');
+            AdminPermissionCache::flush();
             return response()->json(['status' => 'success', 'message' => __('app.update_success') ?? 'نجاح']);
         }
         return response()->json(['status' => 'error', 'message' => __('app.not_found')]);
@@ -302,7 +308,7 @@ class SidebarController extends AdminController
             $updated = PermissionsGroup::query()->update(['color' => $color]);
         }
         
-        Cache::forget('spatie.permission.cache');
+        AdminPermissionCache::flush();
         return response()->json([
             'status' => 'success', 
             'message' => __('app.update_success') ?? 'نجاح', 

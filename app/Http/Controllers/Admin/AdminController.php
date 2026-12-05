@@ -57,6 +57,15 @@ public function __construct() {
                     self::$data['current_route'] = $child_item;
                     break 2; // خروج من الحلقات كلها
                 }
+
+                if (!empty($child_item->mychild)) {
+                    foreach ($child_item->mychild as $grand_item) {
+                        if ($current_route === $grand_item->name) {
+                            self::$data['current_route'] = $grand_item;
+                            break 3;
+                        }
+                    }
+                }
             }
         }
     }
