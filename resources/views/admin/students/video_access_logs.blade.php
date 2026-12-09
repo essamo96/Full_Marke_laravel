@@ -34,8 +34,7 @@
                             </div>
                         </form>
 
-                        <div class="table-responsive">
-                            <table class="table table-row-bordered gy-4 gs-4">
+                            <table class="table table-row-bordered gy-4 gs-4 fma-stack-table">
                                 <thead>
                                 <tr class="fw-bold text-gray-700 text-start">
                                     <th>بدء الجلسة</th>
@@ -74,7 +73,6 @@
                                 @endforelse
                                 </tbody>
                             </table>
-                        </div>
                         {{ $logs->links() }}
                     </div>
                 </div>

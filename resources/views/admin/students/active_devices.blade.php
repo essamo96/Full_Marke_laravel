@@ -12,8 +12,8 @@
         .ad-stat { border: 1px dashed var(--bs-gray-300); border-radius: .85rem; padding: 1rem 1.15rem; height: 100%; }
         .ad-stat .ad-stat-value { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
         .ad-dot { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
-        .ad-table th, .ad-table td { white-space: nowrap; vertical-align: middle; }
-        .ad-table td.ad-student { white-space: normal; min-width: 220px; }
+        .ad-table th, .ad-table td { vertical-align: middle; }
+        .ad-table td.ad-student { min-width: 0; }
         .ad-table .ad-name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
         .ad-table .form-select-sm { min-width: 7.5rem; }
         .ad-actions { display: flex; gap: .35rem; flex-wrap: wrap; }
@@ -81,8 +81,7 @@
                         </div>
                     </div>
                     <div class="card-body py-4">
-                        <div class="table-responsive">
-                            <table class="table table-striped table-row-bordered align-middle gy-4 gs-5 ad-table mb-0">
+                            <table class="table table-striped table-row-bordered align-middle gy-4 gs-5 ad-table fma-stack-table mb-0">
                                 <thead>
                                     <tr class="fw-bold fs-7 text-gray-800 text-start">
                                         <th>الطالب</th>
@@ -100,7 +99,6 @@
                                     <tr><td colspan="9" class="text-center text-muted py-10">جارِ التحميل...</td></tr>
                                 </tbody>
                             </table>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -239,21 +237,25 @@
             }
 
             return '<tr>' +
-                '<td class="ad-student"><div class="d-flex align-items-center">' +
+                '<td class="ad-student" data-label="الطالب"><div class="d-flex align-items-center">' +
                     '<div class="symbol symbol-circle symbol-40px overflow-hidden me-3 flex-shrink-0"><img src="' + esc(row.image) + '" alt="" class="w-100" loading="lazy"></div>' +
                     '<div class="d-flex flex-column min-w-0"><span class="fw-bold text-gray-800 ad-name" title="' + esc(row.name) + '">' + esc(row.name) + '</span>' +
                     '<span class="fs-8 text-muted ad-name" dir="ltr" style="text-align:start">' + esc(row.email) + '</span></div>' +
                 '</div></td>' +
-                '<td>' + status + '</td>' +
-                '<td>' + devices + '</td>' +
-                '<td>' + max + '</td>' +
-                '<td>' + lockCell(row) + '</td>' +
-                '<td>' + ip + '</td>' +
-                '<td class="text-muted fs-8" dir="ltr" style="text-align:start">' + esc(row.locked_device_id_set_at || '-') + '</td>' +
-                '<td class="text-muted fs-8">' + esc(row.last_seen_at || '-') + '</td>' +
-                '<td><div class="ad-actions">' + (actions || '<span class="text-muted">-</span>') + '</div></td>' +
+                '<td data-label="الحالة">' + status + '</td>' +
+                '<td data-label="الأجهزة المرتبطة">' + devices + '</td>' +
+                '<td data-label="الحد الأقصى">' + max + '</td>' +
+                '<td data-label="قفل الأجهزة">' + lockCell(row) + '</td>' +
+                '<td data-label="آخر شبكة (IP)">' + ip + '</td>' +
+                '<td class="text-muted fs-8" data-label="تاريخ آخر ربط"><span dir="ltr">' + esc(row.locked_device_id_set_at || '-') + '</span></td>' +
+                '<td class="text-muted fs-8" data-label="آخر ظهور">' + esc(row.last_seen_at || '-') + '</td>' +
+                '<td data-label="إجراءات"><div class="ad-actions">' + (actions || '<span class="text-muted">-</span>') + '</div></td>' +
             '</tr>';
         }).join('');
+
+        if (window.fmaAdminTables) {
+            window.fmaAdminTables.labelStackTables(body.closest('table') || document);
+        }
     }
 
     function loadList(force) {

@@ -1,0 +1,330 @@
+/* Admin Metronic responsive: tables, toolbar, filters, nested layout */
+
+.app-wrapper,
+.app-main,
+.app-content,
+.app-container,
+.card,
+.card-body,
+.card-header,
+.dataTables_wrapper {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.app-main .app-main,
+.app-content .app-content {
+    display: contents;
+}
+
+@media (max-width: 991.98px) {
+    .app-container {
+        overflow-x: clip;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .app-container {
+        padding-inline: 0.75rem !important;
+    }
+
+    #kt_app_toolbar {
+        padding-top: 0.75rem !important;
+        padding-bottom: 0.25rem !important;
+    }
+
+    #kt_app_toolbar_container {
+        padding-inline: 0.75rem !important;
+    }
+
+    .app-toolbar-wrapper {
+        gap: 0.75rem !important;
+    }
+
+    .page-heading {
+        font-size: 1.05rem !important;
+    }
+}
+
+.admin-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+[dir="rtl"] .admin-toolbar-actions {
+    justify-content: flex-start;
+}
+
+@media (max-width: 991.98px) {
+    .admin-toolbar-actions {
+        width: 100%;
+    }
+
+    .admin-toolbar-actions .btn {
+        flex: 1 1 calc(50% - 0.5rem);
+        min-height: 40px;
+        justify-content: center;
+        white-space: nowrap;
+        padding: 0.5rem 0.65rem;
+        font-size: 0.8rem !important;
+        margin: 0 !important;
+    }
+
+    .admin-toolbar-actions .btn i {
+        font-size: 1rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .admin-toolbar-actions .btn {
+        flex: 1 1 calc(50% - 0.5rem);
+    }
+}
+
+.card-header {
+    flex-wrap: wrap !important;
+    gap: 0.75rem;
+}
+
+@media (max-width: 767.98px) {
+    .card-header {
+        flex-direction: column !important;
+        align-items: stretch !important;
+    }
+
+    .card-header .card-title,
+    .card-header .card-toolbar {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
+    .card-header .card-toolbar {
+        justify-content: stretch !important;
+    }
+
+    .card-header .card-toolbar .btn,
+    .card-header .card-toolbar form,
+    .card-header .card-toolbar .form-select {
+        width: 100%;
+    }
+}
+
+.card-header .card-title.row {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 0.75rem;
+    width: 100%;
+    margin-inline: 0;
+}
+
+.dataTables_wrapper .row {
+    --bs-gutter-x: 0.75rem;
+    --bs-gutter-y: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.dataTables_wrapper .dataTables_length,
+.dataTables_wrapper .dataTables_filter,
+.dataTables_wrapper .dataTables_info,
+.dataTables_wrapper .dataTables_paginate {
+    float: none !important;
+    text-align: start !important;
+}
+
+.dataTables_wrapper .dataTables_length select,
+.dataTables_wrapper .dataTables_filter input {
+    max-width: 100%;
+}
+
+@media (max-width: 767.98px) {
+    .dataTables_wrapper .dataTables_paginate {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.25rem;
+    }
+
+    .dataTables_wrapper .dataTables_paginate .pagination {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}
+
+table.dataTable {
+    width: 100% !important;
+    margin: 0 !important;
+}
+
+table.dataTable > tbody > tr > td,
+table.dataTable > thead > tr > th {
+    vertical-align: middle;
+    white-space: normal;
+}
+
+table.dataTable td.all,
+table.dataTable th.all {
+    white-space: normal;
+}
+
+table.dataTable td .btn-icon {
+    flex-shrink: 0;
+}
+
+table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control,
+table.dataTable.dtr-inline.collapsed > tbody > tr > th.dtr-control {
+    position: relative;
+    padding-inline-start: 2.25rem !important;
+    cursor: pointer;
+}
+
+table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before,
+table.dataTable.dtr-inline.collapsed > tbody > tr > th.dtr-control:before {
+    top: 50%;
+    left: auto;
+    right: auto;
+    inset-inline-start: 0.55rem;
+    margin-top: -0.55rem;
+    height: 1.1rem;
+    width: 1.1rem;
+    line-height: 1.05rem;
+    border: 0;
+    border-radius: 0.35rem;
+    background-color: var(--bs-primary);
+    color: #fff;
+    font-weight: 700;
+}
+
+ul.dtr-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin: 0;
+    padding: 0.35rem 0 0;
+    list-style: none;
+    text-align: start;
+}
+
+ul.dtr-details li {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    border-bottom: 1px dashed var(--bs-gray-200);
+    padding: 0.45rem 0;
+}
+
+ul.dtr-details .dtr-title {
+    color: var(--bs-gray-600);
+    font-weight: 600;
+    font-size: 0.8rem;
+    flex: 0 0 38%;
+}
+
+ul.dtr-details .dtr-data {
+    flex: 1 1 auto;
+    text-align: end;
+    word-break: break-word;
+}
+
+table.fma-stack-table {
+    width: 100%;
+}
+
+@media (max-width: 991.98px) {
+    table.fma-stack-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        border: 0;
+    }
+
+    table.fma-stack-table tbody tr {
+        display: block;
+        border: 1px dashed var(--bs-gray-300);
+        border-radius: 0.85rem;
+        background: var(--bs-body-bg);
+        margin-bottom: 0.85rem;
+        padding: 0.85rem 1rem;
+    }
+
+    table.fma-stack-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.75rem;
+        border: 0 !important;
+        padding: 0.4rem 0 !important;
+        white-space: normal !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        text-align: end !important;
+    }
+
+    table.fma-stack-table tbody td:last-child {
+        padding-bottom: 0 !important;
+    }
+
+    table.fma-stack-table tbody td[dir="ltr"] {
+        direction: rtl;
+    }
+
+    table.fma-stack-table tbody td::before {
+        content: attr(data-label);
+        color: var(--bs-gray-600);
+        font-weight: 600;
+        font-size: 0.8rem;
+        text-align: start;
+        flex: 0 0 38%;
+    }
+
+    table.fma-stack-table tbody td[colspan]::before {
+        display: none;
+    }
+
+    table.fma-stack-table tbody td[colspan] {
+        display: block;
+        text-align: center !important;
+    }
+
+    .ad-table .form-select-sm,
+    .ad-table .form-select {
+        min-width: 0 !important;
+        width: auto;
+        max-width: 100%;
+    }
+
+    .ad-actions {
+        justify-content: flex-end;
+    }
+
+    .table-responsive:has(table.fma-stack-table),
+    .table-responsive:has(table.dataTable) {
+        overflow: visible;
+    }
+}
+
+.form-select,
+.form-control {
+    max-width: 100%;
+}
+
+.symbol-40px img,
+.symbol img {
+    max-width: 100%;
+    height: auto;
+}
+
+@media (max-width: 575.98px) {
+    .modal-dialog {
+        margin: 0.5rem;
+    }
+}

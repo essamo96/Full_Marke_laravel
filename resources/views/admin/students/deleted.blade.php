@@ -51,8 +51,7 @@
                         </div>
                     </div>
                     <div class="card-body py-4">
-                        <div class="table-responsive">
-                            <table id="deletedStudents" class="table table-striped table-row-bordered align-middle gy-4 gs-7 w-100">
+                            <table id="deletedStudents" class="table table-striped table-row-bordered align-middle gy-4 gs-7 w-100 dt-responsive" data-stack="false">
                                 <thead>
                                     <tr class="fw-semibold fs-6 text-gray-800 fw-bold text-start">
                                         <th>#</th>
@@ -65,7 +64,6 @@
                                 </thead>
                                 <tbody></tbody>
                             </table>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -77,25 +75,44 @@
 <script>
     (function () {
         var csrf = '{{ csrf_token() }}';
-        var table = $('#deletedStudents').DataTable({
+        var deletedColumns = [
+            { data: 'DT_RowIndex', orderable: false, searchable: false, className: 'text-start' },
+            { data: 'student', orderable: false, className: 'text-start' },
+            { data: 'branch', orderable: false, className: 'text-start' },
+            { data: 'history', orderable: false, className: 'text-start' },
+            { data: 'deleted_at', orderable: false, className: 'text-start' },
+            { data: 'actions', orderable: false, searchable: false, className: 'text-start', responsivePriority: 1 }
+        ];
+        if (window.fmaAdminTables) {
+            deletedColumns = window.fmaAdminTables.prioritizeColumns(deletedColumns);
+        }
+
+        var deletedOptions = {
             processing: true,
             serverSide: true,
             ordering: false,
             searching: false,
-            responsive: false,
             ajax: {
                 url: '{{ route('students.deleted.list') }}',
                 data: function (d) { d.name = $('#deletedSearch').val(); }
             },
             language: { url: "{{ route('datatables.lang', ['locale' => app()->getLocale()]) }}" },
-            columns: [
-                { data: 'DT_RowIndex', orderable: false, searchable: false, className: 'text-start' },
-                { data: 'student', orderable: false, className: 'text-start mw-300px' },
-                { data: 'branch', orderable: false, className: 'text-start' },
-                { data: 'history', orderable: false, className: 'text-start text-nowrap' },
-                { data: 'deleted_at', orderable: false, className: 'text-start text-nowrap' },
-                { data: 'actions', orderable: false, className: 'text-start' }
-            ]
+            columns: deletedColumns
+        };
+
+        if (window.fmaAdminTables) {
+            deletedOptions = $.extend(true, {}, window.fmaAdminTables.dataTableDefaults(), deletedOptions);
+        } else {
+            deletedOptions.responsive = true;
+            deletedOptions.autoWidth = false;
+            deletedOptions.scrollX = false;
+        }
+
+        var table = $('#deletedStudents').DataTable(deletedOptions);
+        table.on('init.dt draw.dt', function () {
+            if (window.fmaAdminTables) {
+                window.fmaAdminTables.recalc();
+            }
         });
 
         var searchTimer = null;

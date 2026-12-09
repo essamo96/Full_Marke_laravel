@@ -62,8 +62,7 @@
                     </div>
                     <div class="card-body py-4">
                         @include('admin.layout.masterLayouts.error')
-                        <div class="table-responsive">
-                            <table id="kt_table" class="table table-striped table-row-bordered gy-5 gs-7">
+                            <table id="kt_table" class="table table-striped table-row-bordered gy-5 gs-7 dt-responsive" data-stack="false">
                                 <thead>
                                     <tr class="fw-semibold fs-6 text-gray-800 fw-bold text-start">
                                         <th>@lang('app.payment_number')</th>
@@ -75,7 +74,6 @@
                                     </tr>
                                 </thead>
                             </table>
-                        </div>
                     </div>
                 </div>
             </div>

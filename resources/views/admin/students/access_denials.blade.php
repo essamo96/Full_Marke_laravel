@@ -117,8 +117,7 @@
                             </div>
                         </form>
 
-                        <div class="table-responsive">
-                            <table class="table table-row-bordered gy-4 gs-4 ad-denial-table mb-0">
+                            <table class="table table-row-bordered gy-4 gs-4 ad-denial-table fma-stack-table mb-0">
                                 <thead>
                                 <tr class="fw-bold text-gray-700 text-start fs-7">
                                     <th>الوقت</th>
@@ -175,7 +174,6 @@
                                 @endforelse
                                 </tbody>
                             </table>
-                        </div>
                         <div class="mt-6">{{ $denials->links() }}</div>
                     </div>
                 </div>

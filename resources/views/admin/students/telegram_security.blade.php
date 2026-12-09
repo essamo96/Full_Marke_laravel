@@ -29,8 +29,7 @@
                     </div>
                     <div class="card-body">
                         <p class="text-muted fs-7">لا يُحظر الطالب تلقائياً. الدرجة تعتمد على هوية تيليجرام وسلوك الجلسات خلال نافذة قصيرة، وليست على كاش المتصفح.</p>
-                        <div class="table-responsive">
-                            <table class="table table-row-bordered gy-4 gs-4">
+                            <table class="table table-row-bordered gy-4 gs-4 fma-stack-table">
                                 <thead>
                                 <tr class="fw-bold text-gray-700 text-start">
                                     <th>الطالب</th>
@@ -76,7 +75,6 @@
                                 @endforelse
                                 </tbody>
                             </table>
-                        </div>
                         {{ $accounts->links() }}
                     </div>
                 </div>

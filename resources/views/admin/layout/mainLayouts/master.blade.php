@@ -21,9 +21,6 @@
     <!-- <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600&display=swap&subset=arabic" rel="stylesheet" /> -->
     <!--end::Fonts-->
     
-    <!-- datatable css -->
-    <link href="{{ asset('assets/admin/plugins/custom/datatables/datatables.bundle.css?v=7.2.9  ') }}" rel="stylesheet" type="text/css" />
-    
     <!--begin::Global Stylesheets Bundle-->
     <link href="{{ asset('assets/admin/plugins/global/plugins.bundle.css?v=7.2.9') }}" rel="stylesheet" type="text/css" />
 
@@ -53,6 +50,13 @@
         </style>
     @endif
     <!--end::Global Stylesheets Bundle-->
+
+    @if (App::isLocale('ar'))
+        <link href="{{ asset('assets/admin/plugins/custom/datatables/datatables.bundle.rtl.css?v=7.2.9') }}" rel="stylesheet" type="text/css" />
+    @else
+        <link href="{{ asset('assets/admin/plugins/custom/datatables/datatables.bundle.css?v=7.2.9') }}" rel="stylesheet" type="text/css" />
+    @endif
+    <link href="{{ asset('assets/admin/css/admin-responsive.css?v=20261209c') }}" rel="stylesheet" type="text/css" />
 
     @stack('styles')
     
@@ -185,7 +189,7 @@
                                     </div>
                                     <!--end::Page title-->
                                     <!--begin::Actions-->
-                                    <div class="d-flex align-items-center gap-2 gap-lg-3">
+                                    <div class="admin-toolbar-actions">
                                         @yield('toolbar-actions')
                                     </div>
                                     <!--end::Actions-->
@@ -221,6 +225,7 @@
     
     <!-- datatables js -->
     <script src="{{ asset('assets/admin/plugins/custom/datatables/datatables.bundle.js?v=7.2.9') }}"></script>
+    <script src="{{ asset('assets/admin/js/admin-responsive.js?v=20261209b') }}"></script>
 
     <!-- tinymce js -->
     <script src="{{ asset('assets/admin/plugins/custom/tinymce/tinymce.bundle.js') }}"></script>

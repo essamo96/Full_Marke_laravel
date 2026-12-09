@@ -70,8 +70,19 @@
 @section('js')
 <script>
     $(document).ready(function () {
-        var table = $('#kt_table').DataTable({
-            responsive: true,
+        var galleryColumns = [
+            {data: 'DT_RowIndex'},
+            {data: "image"},
+            {data: "section"},
+            {data: "status"},
+            {data: 'actions', responsivePriority: -1}
+        ];
+        if (window.fmaAdminTables) {
+            galleryColumns = window.fmaAdminTables.prioritizeColumns(galleryColumns);
+            $('#kt_table').addClass('dt-responsive');
+        }
+
+        var galleryOptions = {
             ordering: false,
             processing: true,
             "bLengthChange": false,
@@ -83,16 +94,21 @@
                     d.name = $('#generalSearch').val();
                 }
             },
-            columns: [{data: 'DT_RowIndex'},
-            {data: "image"},
-            {data: "section"},
-            {data: "status"},
-            {data: 'actions', responsivePriority: -1}
-            ],
-            "createdRow": function (row, data, dataIndex) {
-                $(row).find('td:eq(1)').addClass(' align-items-center');
+            columns: galleryColumns,
+            createdRow: function (row) {
+                $(row).find('td:eq(1)').addClass('align-middle');
             }
-        });
+        };
+
+        if (window.fmaAdminTables) {
+            galleryOptions = $.extend(true, {}, window.fmaAdminTables.dataTableDefaults(), galleryOptions);
+        } else {
+            galleryOptions.responsive = true;
+            galleryOptions.autoWidth = false;
+            galleryOptions.scrollX = false;
+        }
+
+        var table = $('#kt_table').DataTable(galleryOptions);
         $('.generalSearch').on('input', function () {
             table.ajax.reload();
         });

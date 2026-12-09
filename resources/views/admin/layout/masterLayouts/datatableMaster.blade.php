@@ -26,8 +26,12 @@ $(document).ready(function() {
         });
     }
 
-    table = $(tableSelector).DataTable({
-        responsive: true,
+    if (window.fmaAdminTables) {
+        columns = window.fmaAdminTables.prioritizeColumns(columns);
+        $(tableSelector).addClass('dt-responsive');
+    }
+
+    var dtOptions = {
         ordering: false,
         processing: true,
         pageLength: 10,
@@ -35,9 +39,6 @@ $(document).ready(function() {
         bFilter: false,
         serverSide: true,
         stateSave: true,
-        dom: "<'row'<'col-sm-12 col-md-6 d-flex align-items-center justify-content-start'l><'col-sm-12 col-md-6 d-flex align-items-center justify-content-end'f>>" +
-             "<'table-responsive'tr>" +
-             "<'row'<'col-sm-12 col-md-5 d-flex align-items-center justify-content-center justify-content-md-start'i><'col-sm-12 col-md-7 d-flex align-items-center justify-content-center justify-content-md-end'p>>",
         ajax: {
             url: '{{ route($active_menu . '.list') }}',
             data: function(d) {
@@ -53,8 +54,28 @@ $(document).ready(function() {
         },
         columns: columns,
         language: { url: dataTableLanguageUrl },
-        createdRow: function(row, data, dataIndex) {
-            $(row).find('td:eq(1)').addClass('d-flex align-items-center');
+        createdRow: function(row) {
+            $(row).find('td:eq(1)').addClass('align-middle');
+        }
+    };
+
+    if (window.fmaAdminTables) {
+        dtOptions = $.extend(true, {}, window.fmaAdminTables.dataTableDefaults(), dtOptions);
+    } else {
+        dtOptions.responsive = true;
+        dtOptions.autoWidth = false;
+        dtOptions.scrollX = false;
+        dtOptions.dom =
+            "<'row align-items-center g-3 mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6'f>>" +
+            "<'d-block'tr>" +
+            "<'row align-items-center g-3 mt-2'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>";
+    }
+
+    table = $(tableSelector).DataTable(dtOptions);
+
+    table.on('init.dt draw.dt', function () {
+        if (window.fmaAdminTables) {
+            window.fmaAdminTables.recalc();
         }
     });
 

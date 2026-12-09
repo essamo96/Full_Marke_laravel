@@ -60,7 +60,7 @@
                 <div class="card">
                     <div class="card-header border-0 pt-6">
                         <div class="card-title w-100 mb-0 row">
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <label class="form-label fs-6 fw-bold">بحث شامل (بالاسم، الجوال، الايميل)</label>
                                 <div class="d-flex align-items-center position-relative">
                                     <i class="bi bi-search-heart fs-3 position-absolute ms-5"></i>
@@ -69,7 +69,7 @@
                                            placeholder="ابحث هنا..." />
                                 </div>
                             </div>
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <label class="form-label fs-6 fw-bold">@lang('app.branch')</label>
                                 <select id="branch_id" name="branch_id" class="form-select form-select-solid" data-control="select2" data-placeholder="الكل">
                                     <option value=""></option>
@@ -78,7 +78,7 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <label class="form-label fs-6 fw-bold">@lang('app.region')</label>
                                 <select id="region_id" name="region_id" class="form-select form-select-solid" data-control="select2" data-placeholder="الكل">
                                     <option value=""></option>
@@ -87,7 +87,7 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <label class="form-label fs-6 fw-bold">@lang('app.gender')</label>
                                 <select id="gender" name="gender" class="form-select form-select-solid" data-control="select2" data-placeholder="الكل">
                                     <option value=""></option>
@@ -95,7 +95,7 @@
                                     <option value="female">أنثى</option>
                                 </select>
                             </div>
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <label class="form-label fs-6 fw-bold">@lang('app.type')</label>
                                 <select id="is_child" name="is_child" class="form-select form-select-solid" data-control="select2" data-placeholder="الكل">
                                     <option value=""></option>
@@ -103,7 +103,7 @@
                                     <option value="0">بالغ</option>
                                 </select>
                             </div>
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <label class="form-label fs-6 fw-bold">@lang('app.status')</label>
                                 <select id="status" name="status" class="form-select form-select-solid" data-control="select2" data-placeholder="الكل">
                                     <option value=""></option>
@@ -112,7 +112,7 @@
                                 </select>
                             </div>
                         
-                            <div class="col-lg-4 col-md-4 col-sm-12 mb-3">
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
                                 <button type="button" class="btn btn-light-danger h-40px fs-7 fw-bold reset-filters-btn w-100">
                                     <i class="bi bi-eraser fs-3"></i> @lang('app.clear')
                                 </button>
@@ -121,7 +121,7 @@
                     </div>
                     <div class="card-body py-4">
                         @include('admin.layout.masterLayouts.error')
-                        <table id="students" class="table table-striped table-row-bordered gy-5 gs-7">
+                        <table id="students" class="table table-striped table-row-bordered gy-5 gs-7 dt-responsive" data-stack="false">
                             <thead>
                                 <tr class="fw-semibold fs-6 text-gray-800 fw-bold text-start">
                                     <th>#</th>
@@ -158,7 +158,8 @@
             {
                 data: 'name',
                 name: 'name',
-                className: 'text-start'
+                className: 'text-start all',
+                responsivePriority: 1
             },
             {
                 data: 'email',
@@ -191,10 +192,10 @@
             },
             {
                 data: 'actions',
-                responsivePriority: -1,
+                responsivePriority: 1,
                 orderable: false,
                 searchable: false
-            , className: 'text-start' }
+            , className: 'text-start all' }
         ];
 
         var filterFields = [

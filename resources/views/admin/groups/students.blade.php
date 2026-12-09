@@ -47,7 +47,7 @@
                     </div>
                     <div class="card-body py-4">
                         @include('admin.layout.masterLayouts.error')
-                        <table id="students" class="table table-striped table-row-bordered gy-5 gs-7">
+                        <table id="students" class="table table-striped table-row-bordered gy-5 gs-7 dt-responsive" data-stack="false">
                             <thead>
                                 <tr class="fw-semibold fs-6 text-gray-800 fw-bold text-start">
                                     <th>الطالب</th>
@@ -140,8 +140,12 @@ $(document).ready(function() {
     const dataTableLanguageUrl = "{{ route('datatables.lang', ['locale' => app()->getLocale()]) }}";
     var tableSelector = '#' + tableId;
 
-    table = $(tableSelector).DataTable({
-        responsive: true,
+    if (window.fmaAdminTables) {
+        columns = window.fmaAdminTables.prioritizeColumns(columns);
+        $(tableSelector).addClass('dt-responsive');
+    }
+
+    var groupDtOptions = {
         ordering: false,
         processing: true,
         pageLength: 10,
@@ -149,9 +153,6 @@ $(document).ready(function() {
         bFilter: false,
         serverSide: true,
         stateSave: true,
-        dom: "<'row'<'col-sm-12 col-md-6 d-flex align-items-center justify-content-start'l><'col-sm-12 col-md-6 d-flex align-items-center justify-content-end'f>>" +
-             "<'table-responsive'tr>" +
-             "<'row'<'col-sm-12 col-md-5 d-flex align-items-center justify-content-center justify-content-md-start'i><'col-sm-12 col-md-7 d-flex align-items-center justify-content-center justify-content-md-end'p>>",
         ajax: {
             url: '{{ route('groups.students.list', Crypt::encrypt($group->id)) }}',
             data: function(d) {
@@ -165,6 +166,22 @@ $(document).ready(function() {
         },
         columns: columns,
         language: { url: dataTableLanguageUrl }
+    };
+
+    if (window.fmaAdminTables) {
+        groupDtOptions = $.extend(true, {}, window.fmaAdminTables.dataTableDefaults(), groupDtOptions);
+    } else {
+        groupDtOptions.responsive = true;
+        groupDtOptions.autoWidth = false;
+        groupDtOptions.scrollX = false;
+    }
+
+    table = $(tableSelector).DataTable(groupDtOptions);
+
+    table.on('init.dt draw.dt', function () {
+        if (window.fmaAdminTables) {
+            window.fmaAdminTables.recalc();
+        }
     });
 
     if (typeof filterFields !== 'undefined') {
