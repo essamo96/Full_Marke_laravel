@@ -123,6 +123,36 @@ class HlsLibraryUiTest extends TestCase
         Bus::assertNothingDispatched();
     }
 
+    public function test_hls_progress_endpoint_returns_visible_videos_only(): void
+    {
+        $s = $this->scenario();
+        $mine = $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/mine.mp4',
+            'hls_status' => HlsStatus::Processing,
+            'hls_progress' => 45,
+        ]);
+        $theirs = $this->makeResource($s, $s['lesson1'], [$s['groupC']], [
+            'type' => 'video',
+            'url' => 'resources/theirs.mp4',
+            'hls_status' => HlsStatus::Queued,
+            'hls_progress' => 0,
+        ]);
+
+        $payload = $this->actingAs($s['teacher'], 'teacher')
+            ->getJson(route('teacher.library.hls.progress', [
+                'ids' => $mine->id.','.$theirs->id,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->json('items');
+
+        $this->assertCount(1, $payload);
+        $this->assertSame($mine->id, $payload[0]['id']);
+        $this->assertSame('processing', $payload[0]['hls_status']);
+        $this->assertSame(45, $payload[0]['hls_progress']);
+    }
+
     public function test_preview_file_endpoint_still_serves_the_original_mp4(): void
     {
         $s = $this->scenario();

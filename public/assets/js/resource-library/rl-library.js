@@ -46,6 +46,7 @@
         S.byKey = {};
         S.rows.forEach(function (r) { S.byKey[r.key] = r; });
         paint();
+        RL.watchHls(function () { return S.rows; });
       }).catch(function (err) {
         root.innerHTML = '<div class="rl-note rl-note--bad"><i class="bi bi-x-octagon"></i><div>' + esc(err.message) + '</div></div>';
       });
@@ -227,6 +228,8 @@
           language: RL.AR_LANG,
           createdRow: function (tr, data, index, cells) {
             tr.className += ' rl-s-' + data.state;
+            if (data.key) tr.setAttribute('data-key', data.key);
+            if (data.id) tr.setAttribute('data-id', data.id);
             labelCells(Array.prototype.slice.call(cells), tableCols);
           },
         });
@@ -341,9 +344,7 @@
     RL.bus.on('changed', function () { load(); });
 
     shell();
-    load().then(function () {
-      RL.watchHls(function () { return S.rows; }, load);
-    });
+    load();
   };
 
 })(window, document);

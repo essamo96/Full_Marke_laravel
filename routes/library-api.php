@@ -30,6 +30,7 @@ return function (string $controller): void {
 
     // ---- reading
     Route::get('rows', [$controller, 'rows'])->name('rows');
+    Route::get('hls/progress', [$controller, 'hlsProgress'])->name('hls.progress');
     Route::get('subjects/{subject}/tree', [$controller, 'tree'])->name('tree');
     Route::get('subjects/{subject}/students', [$controller, 'subjectStudents'])->name('subject.students');
     Route::get('subjects/{subject}/trash', [$controller, 'trash'])->name('trash');

@@ -199,6 +199,51 @@ final class ResourceCatalog
         return $query;
     }
 
+    /**
+     * Status payload for HLS badges. Only videos the actor can already see;
+     * unknown or out-of-scope ids are omitted (never 404).
+     *
+     * @param  list<int|string>  $ids
+     * @return list<array{id: int, hls_status: string, hls_progress: int, hls_error: ?string}>
+     */
+    public function hlsProgress(LibraryActor $actor, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map(static fn ($id) => (int) $id, $ids),
+            static fn (int $id) => $id > 0,
+        )));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $resources = SubjectResource::query()
+            ->whereIn('id', array_slice($ids, 0, 100))
+            ->where('type', 'video')
+            ->with('groupLinks')
+            ->get();
+
+        $items = [];
+        foreach ($resources as $resource) {
+            if (! $actor->canSeeResource($resource)) {
+                continue;
+            }
+
+            $status = $resource->hls_status instanceof HlsStatus
+                ? $resource->hls_status->value
+                : (string) ($resource->hls_status ?: HlsStatus::None->value);
+
+            $items[] = [
+                'id' => (int) $resource->id,
+                'hls_status' => $status,
+                'hls_progress' => (int) $resource->hls_progress,
+                'hls_error' => $resource->hls_error,
+            ];
+        }
+
+        return $items;
+    }
+
     // ---------------------------------------------------------------- flat library
 
     /**
@@ -723,7 +768,7 @@ final class ResourceCatalog
 
     /**
      * @param  Collection<int|string, array<string, mixed>>  $states
-     * @return Collection<int, int>  ids that pass the filters
+     * @return Collection<int, int> ids that pass the filters
      */
     private function applyFilters(Collection $states, array $filters): Collection
     {

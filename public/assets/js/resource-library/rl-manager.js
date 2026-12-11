@@ -46,6 +46,7 @@
         S.loading = false;
         setTree(res.tree);
         render(options);
+        RL.watchHls(hlsRows);
       }).catch(function (err) {
         S.loading = false;
         root.innerHTML = '<div class="rl-note rl-note--bad"><i class="bi bi-x-octagon"></i><div>' + esc(err.message) + '</div></div>';
@@ -521,10 +522,10 @@
     if (cfg.tree) {
       setTree(cfg.tree);
       render();
-      RL.watchHls(hlsRows, fetchTree);
+      RL.watchHls(hlsRows);
     } else {
       root.innerHTML = '<div class="rl-skeleton"></div><div class="rl-skeleton"></div><div class="rl-skeleton"></div>';
-      fetchTree().then(function () { RL.watchHls(hlsRows, fetchTree); });
+      fetchTree();
     }
 
     // deep link from the library: ?focus=<resource id> arrives as cfg.focusId

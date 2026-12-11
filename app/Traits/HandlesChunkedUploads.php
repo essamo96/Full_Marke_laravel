@@ -16,6 +16,9 @@ use Pion\Laravel\ChunkUpload\Receiver\FileReceiver;
 
 trait HandlesChunkedUploads
 {
+    /** Seconds allowed for the last-chunk merge of a multi-hundred-MB video. */
+    private const CHUNK_MERGE_TIME_LIMIT = 300;
+
     /**
      * Receives one chunk of a resumable.js upload. When the last chunk
      * arrives, the package merges every part into the full file and we move
@@ -24,6 +27,8 @@ trait HandlesChunkedUploads
      */
     public function receiveChunkedUpload(Request $request)
     {
+        $this->extendTimeLimitForChunkMerge();
+
         try {
             VideoUploadRules::assertFromChunk($request);
         } catch (LibraryException $e) {
@@ -91,5 +96,17 @@ trait HandlesChunkedUploads
             'path' => $directory.'/'.$finalName,
             'original_filename' => $originalName,
         ]);
+    }
+
+    /**
+     * The last chunk concatenates every part on disk. PHP's default 30–120s
+     * max_execution_time cuts that merge off near 99% on large videos.
+     */
+    private function extendTimeLimitForChunkMerge(): void
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(self::CHUNK_MERGE_TIME_LIMIT);
+        }
+        @ini_set('max_execution_time', (string) self::CHUNK_MERGE_TIME_LIMIT);
     }
 }

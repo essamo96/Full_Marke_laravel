@@ -76,7 +76,7 @@
         el.classList.remove('is-done', 'is-error', 'is-queued');
         el.hidden = false;
         set('.rl-upload-name', name || 'ملف');
-        set('.rl-upload-state', 'جارٍ الرفع على أجزاء… التحويل (480p) والتشفير AES يبدأان بعد الحفظ في الخلفية');
+        set('.rl-upload-state', 'جارٍ رفع الملف على أجزاء…');
         pipe('up');
         api.update(0, total);
       },
@@ -98,22 +98,19 @@
       },
       finishing: function (text) { set('.rl-upload-state', text || 'اكتمل الرفع، جارٍ الحفظ…'); ensure().querySelector('.rl-upload-fill').style.width = '100%'; },
       done: function (text) {
-        el.classList.add('is-done'); set('.rl-upload-state', text || 'تم الرفع بنجاح'); set('.rl-pct', '100%');
-        pipe('up');
-        ensure().querySelector('[data-st="up"]').classList.add('is-done');
-        hideTimer = setTimeout(function () { el.hidden = true; }, 4500);
-      },
-      queued: function (text) {
         ensure();
         clearTimeout(hideTimer);
-        el.hidden = false;
-        el.classList.add('is-done', 'is-queued');
-        el.classList.remove('is-error');
-        set('.rl-upload-state', text || 'التحويل والتشفير يعملان في الخلفية — لا تغلق الصفحة حتى يظهر HLS جاهز في البطاقة');
+        el.classList.add('is-done');
+        el.classList.remove('is-error', 'is-queued');
+        set('.rl-upload-state', text || 'تم الرفع بنجاح — يمكنك مغادرة الصفحة');
         set('.rl-pct', '100%');
         ensure().querySelector('.rl-upload-fill').style.width = '100%';
-        pipe('queued');
-        hideTimer = setTimeout(function () { el.hidden = true; }, 8000);
+        pipe('up');
+        ensure().querySelector('[data-st="up"]').classList.add('is-done');
+        hideTimer = setTimeout(function () { el.hidden = true; }, 3500);
+      },
+      queued: function (text) {
+        api.done(text || 'تم الحفظ. التحويل إلى HLS يعمل في الخلفية — يمكنك مغادرة الصفحة');
       },
       error: function (text) { ensure(); el.hidden = false; el.classList.add('is-error'); set('.rl-upload-state', text || 'فشل الرفع'); },
       hide: function () { if (el) el.hidden = true; },
@@ -403,7 +400,9 @@
       } else if (type === 'video') {
         html = '<label class="rl-label">' + (editing ? 'استبدال الفيديو (اختياري)' : 'ملف الفيديو') + '</label>' +
           '<div class="rl-flex"><input type="file" class="d-none" data-file accept="' + videoAccept() + '"><button type="button" class="rl-btn" data-browse><i class="bi bi-film"></i> اختر ملف الفيديو</button><span class="rl-help mb-0" data-fname></span></div>' +
-          '<div class="rl-upload-bar d-none" data-bar><div class="rl-upload-fill"></div></div><div class="rl-help" data-video-help>' + videoLimitHelp() + '</div>';
+          '<div class="rl-upload-bar d-none" data-bar><div class="rl-upload-fill"></div></div>' +
+          '<div class="rl-help text-danger d-none" data-video-error role="alert"></div>' +
+          '<div class="rl-help" data-video-help>' + videoLimitHelp() + '</div>';
       } else if (type === 'document' || type === 'image') {
         html = '<label class="rl-label">' + (editing ? 'استبدال الملف (اختياري)' : (type === 'image' ? 'الصورة' : 'الملف')) + '</label>' +
           '<input type="file" class="rl-input" data-file accept="' + (type === 'image' ? '.jpg,.jpeg,.png,.webp,.gif' : '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx') + '">' +
@@ -460,6 +459,18 @@
       return 'المشفّر (' + exts + '): حد ' + RL.formatBytes(limits.max_encrypted_bytes || limits.max_video_bytes) + ' قبل التحويل.';
     }
 
+    function showVideoError(message) {
+      const box = sourceHost.querySelector('[data-video-error]');
+      if (!box) return;
+      if (message) {
+        box.textContent = message;
+        box.classList.remove('d-none');
+      } else {
+        box.textContent = '';
+        box.classList.add('d-none');
+      }
+    }
+
     function videoUploadError(file) {
       const limits = RL.config.upload || {};
       const mode = selectedStorageMode();
@@ -473,8 +484,15 @@
           ? 'وضع MP4 يقبل ملفات ‎.mp4 فقط (صيغة video/mp4).'
           : 'صيغة الفيديو غير مدعومة. الصيغ المسموحة: ' + allowed.join(', ') + '.';
       }
-      if (mode === 'mp4' && file.type && file.type !== 'video/mp4' && file.type !== 'application/octet-stream') {
-        return 'وضع MP4 يقبل ملفات ‎.mp4 فقط (صيغة video/mp4).';
+      const mime = String(file && file.type ? file.type : '').toLowerCase();
+      const encryptedMimes = ['video/mp4', 'video/quicktime', 'video/x-matroska', 'video/webm'];
+      if (mime && mime !== 'application/octet-stream') {
+        if (mode === 'mp4' && mime !== 'video/mp4') {
+          return 'وضع MP4 يقبل ملفات ‎.mp4 فقط (صيغة video/mp4).';
+        }
+        if (mode !== 'mp4' && encryptedMimes.indexOf(mime) === -1) {
+          return 'صيغة الفيديو غير مدعومة. الصيغ المسموحة: ' + allowed.join(', ') + '.';
+        }
       }
       const max = mode === 'mp4'
         ? (limits.max_mp4_bytes || limits.max_video_bytes)
@@ -489,7 +507,11 @@
       if (typeof window.Resumable !== 'function') return RL.toast({ message: 'أداة الرفع المجزّأ غير محمّلة، حدّث الصفحة.', type: 'error' });
 
       const blocked = videoUploadError(file);
-      if (blocked) return RL.toast({ message: blocked, type: 'error', duration: 7000 });
+      if (blocked) {
+        showVideoError(blocked);
+        return RL.toast({ message: blocked, type: 'error', duration: 7000 });
+      }
+      showVideoError(null);
 
       const limits = RL.config.upload || {};
 
@@ -548,7 +570,7 @@
         const mp4Mode = storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value === 'mp4';
         monitor.done(mp4Mode
           ? 'تم الرفع — اضغط حفظ ليُحفظ كملف MP4 دون تحويل HLS'
-          : 'تم الرفع — اضغط حفظ ليبدأ التحويل (480p للإنترنت الضعيف) والتشفير في الخلفية');
+          : 'تم الرفع — اضغط حفظ. التحويل إلى HLS يبدأ بعد الحفظ في الخلفية');
       });
       r.on('fileError', function (f, response) {
         let data = {};
@@ -590,7 +612,11 @@
       if (type === 'video') {
         const pending = upload.file || (upload.name ? { name: upload.name, size: upload.size || (adopted && adopted.size) || 0, type: upload.file ? upload.file.type : '' } : null);
         const blocked = pending ? videoUploadError(pending) : null;
-        if (blocked) return RL.toast({ message: blocked, type: 'error', duration: 7000 });
+        if (blocked) {
+          showVideoError(blocked);
+          return RL.toast({ message: blocked, type: 'error', duration: 7000 });
+        }
+        showVideoError(null);
       }
 
       const form = new FormData();
@@ -634,9 +660,9 @@
         saved = true;
         if (type === 'video' && (upload.path || upload.file)) {
           const mp4Mode = storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value === 'mp4';
-          monitor.queued(mp4Mode
-            ? 'حُفظ الفيديو كملف MP4 — جاهز للتسليم داخل بوت تيليجرام دون تحويل HLS'
-            : 'بدأ التحويل في الخلفية: نسخة 480p للإنترنت الضعيف ثم الجودة العالية مع تشفير AES-128');
+          monitor.done(mp4Mode
+            ? 'حُفظ الفيديو كملف MP4 — جاهز للتسليم دون تحويل HLS'
+            : 'تم الحفظ. التحويل إلى HLS يعمل في الخلفية — يمكنك مغادرة الصفحة');
         } else if (upload.file) {
           monitor.done();
         }

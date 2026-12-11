@@ -100,7 +100,10 @@ class IncomingUploadsTest extends TestCase
     public function test_a_file_bigger_than_the_limit_is_refused_on_its_first_chunk(): void
     {
         $s = $this->scenario();
-        config(['resource_library.upload.max_video_bytes' => 10 * 1024 * 1024]);
+        config([
+            'resource_library.upload.max_video_bytes' => 10 * 1024 * 1024,
+            'resource_library.upload.max_encrypted_video_bytes' => 10 * 1024 * 1024,
+        ]);
 
         $this->actingAs($s['teacher'], 'teacher')
             ->post($this->t('upload-chunk'), $this->chunk('huge.mp4', 50 * 1024 * 1024), ['Accept' => 'application/json'])

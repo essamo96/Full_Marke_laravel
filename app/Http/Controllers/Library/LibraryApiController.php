@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Library;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Library\SaveLibraryResourceRequest;
-use App\Models\EducationalLesson;
 use App\Models\EducationalUnit;
 use App\Models\ResourceAuditLog;
 use App\Models\SubjectResource;
@@ -20,6 +19,7 @@ use App\Services\ResourceLibrary\LibraryTargets;
 use App\Services\ResourceLibrary\PlacementManager;
 use App\Services\ResourceLibrary\ResourceCatalog;
 use App\Services\ResourceLibrary\ResourceExplainer;
+use App\Services\ResourceLibrary\ResourceFileStore;
 use App\Services\ResourceLibrary\VisibilityManager;
 use App\Services\StudentContentGate;
 use App\Services\Video\HlsTranscodeDispatcher;
@@ -90,6 +90,24 @@ abstract class LibraryApiController extends Controller
         }
 
         return response()->json(['success' => true] + $this->catalog->library($actor, $filters));
+    }
+
+    /**
+     * Lightweight HLS badge poll: status + progress for videos already on screen.
+     * Pass `ids` as a comma-separated list of subject_resources.id values.
+     */
+    public function hlsProgress(Request $request): JsonResponse
+    {
+        $actor = $this->actor();
+        $raw = $request->query('ids', '');
+        $ids = is_array($raw)
+            ? $raw
+            : preg_split('/[,\s]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY);
+
+        return response()->json([
+            'success' => true,
+            'items' => $this->catalog->hlsProgress($actor, $ids ?: []),
+        ]);
     }
 
     /** Everything the "who sees it / where is it shown" drawer needs. */
@@ -294,7 +312,7 @@ abstract class LibraryApiController extends Controller
         $resource = $this->targets->resolve($actor, 'resources', $key);
 
         abort_if($resource->isExternalLink() || ! $resource->url, 404);
-        $files = app(\App\Services\ResourceLibrary\ResourceFileStore::class);
+        $files = app(ResourceFileStore::class);
         abort_unless($files->exists($resource), 404);
 
         $headers = [
