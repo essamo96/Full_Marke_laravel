@@ -94,11 +94,18 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         try {
             $this->transcode($resource, $uuid, $artifacts, $builder, $probe, $binaries, $classifier, $masterWriter);
         } catch (HlsTranscodeException $e) {
+            $resource->refresh();
             if (! $e->retryable) {
-                $resource->forceFill([
-                    'hls_status' => HlsStatus::Failed,
-                    'hls_error' => $e->getMessage(),
-                ])->save();
+                if ($resource->hasHls()) {
+                    $resource->forceFill([
+                        'hls_error' => $e->getMessage(),
+                    ])->save();
+                } else {
+                    $resource->forceFill([
+                        'hls_status' => HlsStatus::Failed,
+                        'hls_error' => $e->getMessage(),
+                    ])->save();
+                }
                 $this->fail($e);
 
                 return;
@@ -115,6 +122,14 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
     {
         $resource = SubjectResource::query()->find($this->resourceId);
         if (! $resource) {
+            return;
+        }
+
+        if ($resource->hasHls()) {
+            $resource->forceFill([
+                'hls_error' => $this->publicError($e),
+            ])->save();
+
             return;
         }
 
@@ -142,9 +157,10 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         FfmpegErrorClassifier $classifier,
         HlsMasterPlaylistWriter $masterWriter,
     ): void {
+        $alreadyPlayable = $resource->hasHls();
         $resource->forceFill([
-            'hls_status' => HlsStatus::Processing,
-            'hls_progress' => 0,
+            'hls_status' => $alreadyPlayable ? HlsStatus::Ready : HlsStatus::Processing,
+            'hls_progress' => $alreadyPlayable ? max(50, (int) $resource->hls_progress) : 0,
             'hls_error' => null,
         ])->save();
 
@@ -181,32 +197,29 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
             $binaries,
             $resource,
             $classifier,
+            $masterWriter,
+            $seconds,
         );
-
-        if ($plan->isSequential()) {
-            $masterWriter->write($tmpAbs, $plan, $probe);
-        }
-
-        $artifacts->publish($uuid);
-
-        if (! $artifacts->outputLooksComplete($uuid)) {
-            throw HlsTranscodeException::fatal('اكتمل التحويل لكن ملفات HLS غير مكتملة.');
-        }
 
         if (! config('resource_library.video.keep_original', true)) {
             $this->deleteOriginalIfUnshared($resource, $disk);
         }
 
-        $resource->forceFill([
-            'hls_status' => HlsStatus::Ready,
-            'hls_progress' => 100,
-            'hls_error' => null,
-            'hls_path' => $artifacts->paths()->masterPath($uuid),
-            'encryption_key_path' => $artifacts->paths()->keyPath($uuid),
-            'hls_renditions' => $plan->renditions,
-            'hls_ready_at' => now(),
-            'duration_seconds' => $seconds > 0 ? $seconds : $resource->duration_seconds,
-        ])->save();
+        $published = $artifacts->publishedRenditions($uuid);
+        if ($published === [] || ! $artifacts->outputLooksPlayable($uuid, $published)) {
+            throw HlsTranscodeException::fatal('اكتمل التحويل لكن ملفات HLS غير مكتملة.');
+        }
+
+        $expected = array_keys($plan->renditions);
+        $this->markPlayable(
+            $resource,
+            $artifacts,
+            $uuid,
+            $plan,
+            $published,
+            $seconds,
+            complete: count(array_intersect($published, $expected)) >= count($expected),
+        );
     }
 
     /**
@@ -224,9 +237,11 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         MediaBinaries $binaries,
         SubjectResource $resource,
         FfmpegErrorClassifier $classifier,
+        HlsMasterPlaylistWriter $masterWriter,
+        int $seconds,
     ): HlsFfmpegPlan {
         try {
-            $this->runSteps($plan, $info->duration, $binaries, $resource, $inputAbs, $classifier);
+            $this->runPlan($plan, $info->duration, $binaries, $resource, $inputAbs, $classifier, $artifacts, $uuid, $masterWriter, $seconds);
 
             return $plan;
         } catch (HlsTranscodeException $e) {
@@ -248,7 +263,7 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
             ]);
 
             try {
-                $this->runSteps($light, $info->duration, $binaries, $resource, $inputAbs, $classifier);
+                $this->runPlan($light, $info->duration, $binaries, $resource, $inputAbs, $classifier, $artifacts, $uuid, $masterWriter, $seconds);
             } catch (HlsTranscodeException $retry) {
                 throw HlsTranscodeException::fatal(
                     'فشل التحويل بعد المحاولة المخففة: '.mb_substr($retry->getMessage(), 0, 1200)
@@ -259,17 +274,89 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         }
     }
 
-    private function runSteps(
+    private function runPlan(
         HlsFfmpegPlan $plan,
         float $duration,
         MediaBinaries $binaries,
         SubjectResource $resource,
         string $inputAbs,
         FfmpegErrorClassifier $classifier,
+        HlsArtifactStore $artifacts,
+        string $uuid,
+        HlsMasterPlaylistWriter $masterWriter,
+        int $seconds,
     ): void {
-        foreach ($plan->steps as $step) {
-            $this->runStep($step, $duration, $binaries, $resource, $inputAbs, $classifier);
+        if (! $plan->isSequential()) {
+            foreach ($plan->steps as $step) {
+                $this->runStep($step, $duration, $binaries, $resource, $inputAbs, $classifier);
+            }
+            $artifacts->publish($uuid);
+
+            return;
         }
+
+        $published = [];
+        $tmpAbs = $artifacts->absolute($artifacts->paths()->tmpDir($uuid));
+        $probe = app(FfprobeVideoInspector::class);
+
+        foreach ($plan->steps as $step) {
+            try {
+                $this->runStep($step, $duration, $binaries, $resource, $inputAbs, $classifier);
+            } catch (HlsTranscodeException $e) {
+                if ($published !== []) {
+                    Log::error("HLS higher rendition failed resource=#{$resource->id} step={$step->id}; 480p stays playable", [
+                        'resource_id' => $resource->id,
+                        'step' => $step->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                    $resource->forceFill([
+                        'hls_error' => 'الجودة العالية تعذّرت؛ نسخة 480p جاهزة للطلاب.',
+                    ])->save();
+
+                    return;
+                }
+
+                throw $e;
+            }
+
+            $published[] = $step->id;
+            $masterWriter->write($tmpAbs, $plan, $probe, $published);
+            $artifacts->publishLive($uuid, [$step->id]);
+            $this->markPlayable($resource, $artifacts, $uuid, $plan, $published, $seconds, complete: false);
+        }
+    }
+
+    /**
+     * @param  list<string>  $publishedIds
+     */
+    private function markPlayable(
+        SubjectResource $resource,
+        HlsArtifactStore $artifacts,
+        string $uuid,
+        HlsFfmpegPlan $plan,
+        array $publishedIds,
+        int $seconds,
+        bool $complete,
+    ): void {
+        $allIds = array_keys($plan->renditions);
+        $done = $complete || $publishedIds === $allIds || count($publishedIds) >= count($allIds);
+        $subset = [];
+        foreach ($publishedIds as $id) {
+            if (isset($plan->renditions[$id])) {
+                $subset[$id] = $plan->renditions[$id];
+            }
+        }
+
+        $resource->forceFill([
+            'hls_status' => HlsStatus::Ready,
+            'hls_progress' => $done ? 100 : max(50, (int) $resource->hls_progress),
+            'hls_error' => $done ? null : $resource->hls_error,
+            'hls_path' => $artifacts->paths()->masterPath($uuid),
+            'encryption_key_path' => $artifacts->paths()->keyPath($uuid),
+            'hls_renditions' => $subset !== [] ? $subset : $plan->renditions,
+            'hls_ready_at' => $resource->hls_ready_at ?? now(),
+            'duration_seconds' => $seconds > 0 ? $seconds : $resource->duration_seconds,
+        ])->save();
     }
 
     private function runStep(

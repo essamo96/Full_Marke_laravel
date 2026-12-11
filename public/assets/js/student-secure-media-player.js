@@ -130,7 +130,8 @@
       '.smp-time{min-width:4.6rem;text-align:start;opacity:.95;font-variant-numeric:tabular-nums;flex-shrink:0;font-size:12px;font-weight:600;letter-spacing:.02em;}' +
       '.smp-quality-wrap{position:relative;flex-shrink:0;display:none;}' +
       '.smp-quality-wrap.on{display:inline-flex;align-items:center;}' +
-      '.smp-quality-wrap.is-soon button{opacity:.55;cursor:not-allowed;}' +
+      '.smp-quality-wrap.is-soon button{opacity:.92;cursor:default;}' +
+      '.smp-quality-menu button:disabled{opacity:.45;cursor:not-allowed;}' +
       '.smp-quality-wrap .smp-wide{min-width:0;font-weight:700;}' +
       '.smp-save-short,.smp-q-short{display:none;}' +
       '.smp-quality-menu{display:none;position:absolute;bottom:48px;inset-inline-end:0;background:rgba(10,10,14,.96);border-radius:10px;padding:6px;min-width:168px;z-index:25;}' +
@@ -345,7 +346,7 @@
             '</button>' +
             '<div class="smp-quality-menu" data-act="quality-menu">' +
               '<button type="button" data-q="auto">تلقائي</button>' +
-              '<button type="button" data-q="low">توفير البيانات</button>' +
+              '<button type="button" data-q="low">توفير البيانات 480p</button>' +
               '<button type="button" data-q="high">جودة عالية</button>' +
             '</div>' +
           '</div>' +
@@ -393,7 +394,7 @@
     }
 
     function qualityLabel(mode) {
-      if (mode === 'low') return 'توفير البيانات';
+      if (mode === 'low') return 'توفير البيانات 480p';
       if (mode === 'high') return 'جودة عالية';
       return 'تلقائي';
     }
@@ -479,10 +480,24 @@
         this.setSaveState(api && api.saved ? 'saved' : 'idle');
       },
       showQualitySoon: function () {
+        this.showOriginalQuality(true);
+      },
+      showOriginalQuality: function (preparing) {
         qualityWrap.classList.add('on', 'is-soon');
         qualityBtn.disabled = true;
-        fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة بعد التحويل', 'لاحقاً');
-        qualityBtn.title = 'قائمة الجودة تظهر بعد اكتمال تحويل البث المتدرج';
+        if (preparing !== false) {
+          fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة الأصلية — جاري تجهيز البث المتدرج', 'أصلية');
+          qualityBtn.title = 'البث المتدرج (تلقائي / توفير البيانات 480p / جودة عالية) يظهر بعد التحويل';
+          return;
+        }
+        fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة الأصلية', 'أصلية');
+        qualityBtn.title = 'الجودة الأصلية';
+      },
+      setHighAvailable: function (yes) {
+        var btn = qualityMenu.querySelector('[data-q="high"]');
+        if (!btn) return;
+        btn.disabled = !yes;
+        btn.title = yes ? 'جودة عالية' : 'الجودة العالية تُضاف تلقائياً بعد اكتمال التحويل';
       },
       setQualityUi: function (mode, currentName) {
         var label = qualityLabel(mode);
@@ -611,7 +626,7 @@
     });
   }
 
-  function attachHeartbeat(opts, getUrl, onExpired) {
+  function attachHeartbeat(opts, getUrl, onExpired, onTick) {
     var timer = null;
     function beat() {
       var url = typeof getUrl === 'function' ? getUrl() : getUrl;
@@ -621,12 +636,15 @@
         credentials: 'same-origin',
         headers: { 'X-CSRF-TOKEN': opts.csrfToken, 'Accept': 'application/json' },
       }).then(function (res) {
-        if (res.status !== 403) return;
-        return res.json().then(function (body) {
-          if (isSessionGone(res, body) && onExpired) onExpired();
-        }, function () {
-          if (onExpired) onExpired();
-        });
+        if (res.status === 403) {
+          return res.json().then(function (body) {
+            if (isSessionGone(res, body) && onExpired) onExpired();
+          }, function () {
+            if (onExpired) onExpired();
+          });
+        }
+        if (!res.ok || !onTick) return;
+        return res.json().then(function (body) { onTick(body); }).catch(function () {});
       }).catch(function () {});
     }
     return {
@@ -764,7 +782,10 @@
     });
     var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
     heartbeat.start(data.heartbeat_interval || 120);
-    ui.controls.showQualitySoon();
+    ui.controls.showOriginalQuality(!!data.adaptive_preparing);
+    ui.controls.setPrepNote(
+      data.adaptive_preparing ? 'الجودة الأصلية — جاري تجهيز البث المتدرج' : ''
+    );
 
     return {
       togglePlay: function () {
@@ -800,13 +821,14 @@
 
   function hlsPlayerConfig(initialQuality) {
     var mobile = isMobilePlayer();
-    var preferLow = initialQuality === 'low' || (mobile && initialQuality !== 'high');
     return {
       enableWorker: !mobile,
-      startLevel: initialQuality === 'high' ? -1 : 0,
-      abrEwmaDefaultEstimate: preferLow ? 300000 : (initialQuality === 'high' ? 2500000 : 500000),
+      startLevel: -1,
+      abrEwmaDefaultEstimate: 400000,
       capLevelToPlayerSize: mobile,
       testBandwidth: !mobile,
+      startFragPrefetch: true,
+      autoStartLoad: true,
       maxBufferLength: mobile ? 18 : 60,
       maxMaxBufferLength: mobile ? 36 : 600,
       fragLoadingMaxRetry: 6,
@@ -821,9 +843,34 @@
 
   function levelName(level) {
     var h = level && (level.height || (level.attrs && Number(level.attrs.RESOLUTION && level.attrs.RESOLUTION.split('x')[1])));
-    if (h && h <= 480) return 'توفير البيانات';
+    if (h && h <= 480) return 'توفير البيانات 480p';
     if (h) return 'جودة عالية';
     return '';
+  }
+
+  function prefetchFirstHlsSegment(session) {
+    var playlist = session && session.variant_urls && (session.variant_urls.low || session.variant_urls.high);
+    if (!playlist) return;
+    fetch(playlist, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/vnd.apple.mpegurl' },
+    }).then(function (res) {
+      return res.ok ? res.text() : '';
+    }).then(function (text) {
+      if (!text) return;
+      var key = text.match(/URI="([^"]+)"/);
+      if (key && key[1]) {
+        fetch(key[1], { credentials: 'same-origin' }).catch(function () {});
+      }
+      var lines = text.split(/\r?\n/);
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim();
+        if (line && line.charAt(0) !== '#') {
+          fetch(line, { credentials: 'same-origin' }).catch(function () {});
+          return;
+        }
+      }
+    }).catch(function () {});
   }
 
   function applyHlsQuality(hls, mode) {
@@ -881,7 +928,25 @@
     }
 
     function heartbeatUrl() { return session && session.heartbeat_url; }
-    var heartbeat = attachHeartbeat(opts, heartbeatUrl, function () { silentRestart(); });
+    var highPoll = null;
+    var highAttached = !!(session.hls_renditions && session.hls_renditions.indexOf('high') !== -1)
+      || !!(session.variant_urls && session.variant_urls.high);
+
+    function promoteHighIfNeeded() {
+      if (pinnedSaved || destroyed) return;
+      highAttached = true;
+      ui.controls.setHighAvailable(true);
+      if (highPoll) { clearInterval(highPoll); highPoll = null; }
+      if (hls && (hls.levels || []).length < 2 && session.master_url) {
+        attachSource(session.master_url, video.currentTime || 0);
+      }
+    }
+
+    var heartbeat = attachHeartbeat(opts, heartbeatUrl, function () { silentRestart(); }, function (body) {
+      if (!body || !body.hls_renditions) return;
+      session.hls_renditions = body.hls_renditions;
+      if (body.hls_renditions.indexOf('high') !== -1) promoteHighIfNeeded();
+    });
 
     var sessionQuality = (opts.initialQuality === 'low' || opts.initialQuality === 'high' || opts.initialQuality === 'auto')
       ? opts.initialQuality
@@ -1009,6 +1074,11 @@
         updateQualityUi();
         return;
       }
+      if (mode === 'high' && hls && (hls.levels || []).length < 2) {
+        ui.controls.showToast('الجودة العالية تُضاف تلقائياً بعد اكتمال التحويل');
+        updateQualityUi();
+        return;
+      }
       if (hls) applyHlsQuality(hls, mode);
       else if (nativeMode) applyNativeQuality(mode);
       updateQualityUi();
@@ -1038,7 +1108,9 @@
       canSave: true,
       saved: !!(global.StudentHlsShelf && global.StudentHlsShelf.has(opts.resourceId)),
     });
+    ui.controls.setHighAvailable(pinnedSaved ? savedQ === 'high' : highAttached);
     updateQualityUi();
+    prefetchFirstHlsSegment(session);
 
     function markReady() {
       ui.loader.finish();
@@ -1053,6 +1125,22 @@
     }, 10000);
 
     heartbeat.start(data.heartbeat_interval || 120);
+    if (!pinnedSaved && !highAttached && session.master_url) {
+      highPoll = setInterval(function () {
+        if (destroyed) return;
+        if (hls && (hls.levels || []).length > 1) {
+          promoteHighIfNeeded();
+          return;
+        }
+        fetch(session.master_url, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/vnd.apple.mpegurl' },
+        }).then(function (res) { return res.ok ? res.text() : ''; }).then(function (text) {
+          if (destroyed || !text || !/\/hls\/high\//.test(text)) return;
+          promoteHighIfNeeded();
+        }).catch(function () {});
+      }, 15000);
+    }
 
     var Hls = global.Hls;
     if (Hls && Hls.isSupported()) {
@@ -1074,6 +1162,8 @@
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         ui.loader.stage(0.62, pinnedSaved ? 'تشغيل من التنزيلات على هذا الجهاز…' : 'جاري تحميل أول جزء من الفيديو…');
         if (!pinnedSaved) applyHlsQuality(hls, currentMode());
+        if ((hls.levels || []).length > 1) promoteHighIfNeeded();
+        else ui.controls.setHighAvailable(pinnedSaved ? savedQ === 'high' : false);
         updateQualityUi();
         if (!isMobilePlayer()) requestMediaPlay(video);
         // Not ready yet: only the playlist is in. The overlay stays until the
@@ -1156,6 +1246,7 @@
       destroy: function () {
         destroyed = true;
         clearTimeout(readyWatchdog);
+        if (highPoll) { clearInterval(highPoll); highPoll = null; }
         heartbeat.stop();
         if (global.StudentHlsShelf) global.StudentHlsShelf.abort(opts.resourceId);
         unbind();

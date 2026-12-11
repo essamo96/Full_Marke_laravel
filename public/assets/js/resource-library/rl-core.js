@@ -501,6 +501,13 @@
     return '<span class="rl-chip rl-chip--' + (tone || 'secondary') + '"' + (extra || '') + '>' + RL.esc(text) + '</span>';
   };
 
+  RL.hlsStillEncoding = function (r) {
+    if (!r || r.type !== 'video') return false;
+    const status = r.hls_status || 'none';
+    const p = Math.max(0, Math.min(100, parseInt(r.hls_progress, 10) || 0));
+    return status === 'queued' || status === 'processing' || (status === 'ready' && p < 100);
+  };
+
   /** Compact HLS status badge (queued / processing % / ready / failed + retry). */
   RL.hlsChip = function (r) {
     if (!r || r.type !== 'video' || r.is_external) return '';
@@ -510,6 +517,11 @@
     }
     const status = r.hls_status || 'none';
     const p = Math.max(0, Math.min(100, parseInt(r.hls_progress, 10) || 0));
+    if (status === 'ready' && p < 100) {
+      return '<span class="rl-hls-badge is-live"' + idAttr + '>' +
+        '<span class="rl-chip rl-chip--success" title="الطلاب يشاهدون 480p الآن — الجودة العالية ما زالت تُحوَّل">جاهز 480p · عالية ' + p + '%</span>' +
+        '<span class="rl-hls-bar" aria-hidden="true"><i style="width:' + p + '%"></i></span></span>';
+    }
     if (status === 'ready') {
       return '<span class="rl-hls-badge"' + idAttr + '><span class="rl-chip rl-chip--success" title="نسخة HLS جاهزة للطلاب">جاهز</span></span>';
     }
@@ -560,7 +572,7 @@
     function tick() {
       const rows = typeof getRows === 'function' ? (getRows() || []) : [];
       const busy = rows.filter(function (r) {
-        return r && r.type === 'video' && (r.hls_status === 'queued' || r.hls_status === 'processing');
+        return RL.hlsStillEncoding(r);
       });
       if (!busy.length) return;
       const ids = busy.map(function (r) { return r.id; }).filter(Boolean).join(',');
@@ -568,7 +580,7 @@
       RL.get('hls/progress', { ids: ids }).then(function (data) {
         RL.patchHlsBadges(rows, data.items || []);
         const still = rows.some(function (r) {
-          return r && r.type === 'video' && (r.hls_status === 'queued' || r.hls_status === 'processing');
+          return RL.hlsStillEncoding(r);
         });
         if (still) RL._hlsWatch = setTimeout(tick, 10000);
       }, function () {

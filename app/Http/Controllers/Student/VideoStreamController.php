@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers\Student;
 
+use App\Enums\HlsStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Student\Concerns\AuthorizesStudentResourceAccess;
+use App\Http\Middleware\AuthenticateTelegramMiniApp;
 use App\Models\DocumentAccessLog;
 use App\Models\Registration;
 use App\Models\SubjectResource;
 use App\Models\VideoAccessLog;
-use App\Http\Middleware\AuthenticateTelegramMiniApp;
 use App\Services\StudentAccessDenialService;
 use App\Services\Telegram\TelegramSettings;
 use App\Services\Telegram\TelegramSignedToken;
@@ -19,10 +20,8 @@ use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
 use Symfony\Component\HttpFoundation\Response;
 
 class VideoStreamController extends Controller
@@ -76,45 +75,12 @@ class VideoStreamController extends Controller
     }
 
     /**
-     * Prefer stored duration_seconds; if missing, probe the file once and cache it.
+     * Session TTL uses duration written by the transcode job (or ingest).
+     * Never probe with ffprobe/ffmpeg on a student request — that delayed first frame.
      */
     private function resolveDurationSeconds(SubjectResource $resource): int
     {
-        $stored = max(0, (int) ($resource->duration_seconds ?? 0));
-        if ($stored > 0) {
-            return $stored;
-        }
-
-        if (! $resource->url || ! Storage::disk('protected_videos')->exists($resource->url)) {
-            return 0;
-        }
-
-        // A failed probe is remembered for a while: otherwise every "play" would
-        // re-run FFmpeg over the whole file before the session is even issued.
-        $failedKey = 'video-duration-probe-failed:'.$resource->id;
-        if (Cache::has($failedKey)) {
-            return 0;
-        }
-
-        try {
-            $seconds = (int) round(
-                FFMpeg::fromDisk('protected_videos')
-                    ->open($resource->url)
-                    ->getDurationInSeconds()
-            );
-
-            if ($seconds > 0) {
-                $resource->forceFill(['duration_seconds' => $seconds])->save();
-
-                return $seconds;
-            }
-        } catch (\Throwable) {
-            // FFmpeg unavailable / corrupt file — fall back to default TTL.
-        }
-
-        Cache::put($failedKey, true, now()->addHours(6));
-
-        return 0;
+        return max(0, (int) ($resource->duration_seconds ?? 0));
     }
 
     /**
@@ -211,13 +177,25 @@ class VideoStreamController extends Controller
 
         $token = $log->session_token;
         $store = app(HlsArtifactStore::class);
-        $useHls = $resource->hasHls() && $store->masterExists($store->paths()->uuidFromResource($resource));
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $useHls = $resource->hasHls() && $store->masterExists($uuid);
         $routePrefix = $this->videoRoutePrefix($request);
         $playQuery = $this->playQuery($request, $token);
+        $liveRenditions = $useHls ? $store->publishedRenditions($uuid) : [];
+        $hlsStatus = $resource->hls_status instanceof HlsStatus
+            ? $resource->hls_status->value
+            : (string) ($resource->hls_status ?: HlsStatus::None->value);
+        $adaptivePreparing = ! $useHls
+            && $resource->storageMode() !== SubjectResource::STORAGE_MP4
+            && in_array($hlsStatus, [HlsStatus::Queued->value, HlsStatus::Processing->value], true);
 
         $payload = [
             'success' => true,
             'kind' => $useHls ? 'hls' : 'mp4',
+            'hls_status' => $hlsStatus,
+            'hls_progress' => (int) $resource->hls_progress,
+            'hls_renditions' => $liveRenditions,
+            'adaptive_preparing' => $adaptivePreparing,
             'session_token' => $token,
             'expires_at' => $expiresAt->toIso8601String(),
             'expires_in' => max(0, $expiresAt->getTimestamp() - now()->getTimestamp()),
@@ -229,9 +207,7 @@ class VideoStreamController extends Controller
 
         if ($useHls) {
             $payload['master_url'] = route($routePrefix.'.video.hls.master', ['resource' => $resource]).$playQuery;
-            // Lets a lecture saved in "التنزيلات" open its stored rendition directly
-            // (one round trip less, and no switching away from the local copy).
-            $payload['variant_urls'] = collect($store->paths()->allowedRenditions())
+            $payload['variant_urls'] = collect($liveRenditions)
                 ->mapWithKeys(fn (string $rendition) => [
                     $rendition => route($routePrefix.'.video.hls.variant', [
                         'resource' => $resource,
@@ -253,13 +229,7 @@ class VideoStreamController extends Controller
         $this->assertPlayableSession($request, $resource);
         $this->ensureResourceFileExists($resource, needsOriginal: true);
 
-        $path = Storage::disk('protected_videos')->path($resource->url);
-
-        return response()->file($path, [
-            'Content-Type' => 'video/mp4',
-            'Cache-Control' => 'no-store, private',
-            'Accept-Ranges' => 'bytes',
-        ]);
+        return $this->serveProtectedFile((string) $resource->url, 'video/mp4', 'no-store, private', allowAccel: true);
     }
 
     /**
@@ -281,9 +251,13 @@ class VideoStreamController extends Controller
             $newExpiry = $log->expires_at;
         }
 
+        $store = app(HlsArtifactStore::class);
+        $uuid = $store->paths()->uuidFromResource($resource);
+
         return response()->json([
             'ok' => true,
             'expires_in' => max(0, $newExpiry->getTimestamp() - now()->getTimestamp()),
+            'hls_renditions' => $resource->hasHls() ? $store->publishedRenditions($uuid) : [],
         ], 200, ['Cache-Control' => 'no-store']);
     }
 
@@ -360,7 +334,7 @@ class VideoStreamController extends Controller
 
         $cache = (int) config('resource_library.video.segment_cache_seconds', 3600);
 
-        return $this->serveProtectedFile($relative, 'video/mp2t', 'private, max-age='.$cache);
+        return $this->serveProtectedFile($relative, 'video/mp2t', 'private, max-age='.$cache, allowAccel: true);
     }
 
     public function hlsKey(Request $request, SubjectResource $resource)
@@ -370,8 +344,16 @@ class VideoStreamController extends Controller
 
         $store = app(HlsArtifactStore::class);
         $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $this->safeRelative($store->paths()->keyPath($uuid));
+        $disk = Storage::disk('protected_videos');
+        abort_unless($disk->exists($relative), 404);
 
-        return $this->serveProtectedFile($store->paths()->keyPath($uuid), 'application/octet-stream', 'no-store, private');
+        // AES-128 keys never leave Laravel — no X-Accel / X-Sendfile.
+        return response($disk->get($relative), 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
@@ -572,8 +554,9 @@ class VideoStreamController extends Controller
         return $rendition;
     }
 
-    private function serveProtectedFile(string $relative, string $contentType, string $cacheControl): Response
+    private function serveProtectedFile(string $relative, string $contentType, string $cacheControl, bool $allowAccel = true): Response
     {
+        $relative = $this->safeRelative($relative);
         $disk = Storage::disk('protected_videos');
         abort_unless($disk->exists($relative), 404);
 
@@ -583,7 +566,7 @@ class VideoStreamController extends Controller
             'X-Content-Type-Options' => 'nosniff',
         ];
 
-        $accel = (string) config('resource_library.video.accel', 'none');
+        $accel = $allowAccel ? (string) config('resource_library.video.accel', 'none') : 'none';
         $absolute = $disk->path($relative);
 
         if ($accel === 'nginx') {
@@ -604,6 +587,14 @@ class VideoStreamController extends Controller
         $response->headers->set('Cache-Control', $cacheControl);
 
         return $response;
+    }
+
+    private function safeRelative(string $relative): string
+    {
+        $relative = str_replace('\\', '/', ltrim($relative, '/'));
+        abort_if($relative === '' || str_contains($relative, '..'), 404);
+
+        return $relative;
     }
 
     private function videoRoutePrefix(Request $request): string

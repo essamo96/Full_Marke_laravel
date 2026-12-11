@@ -204,9 +204,112 @@ class HlsStreamTest extends TestCase
             ->postJson(route('student.video.heartbeat', $resource).'?st='.$token)
             ->assertOk()
             ->assertJsonPath('ok', true)
+            ->assertJsonPath('hls_renditions', [])
             ->assertJsonMissingPath('session_token');
 
         $this->assertTrue($log->fresh()->expires_at->greaterThan(now()->addMinutes(10)));
+    }
+
+    public function test_start_uses_stored_duration_and_never_requires_a_probe(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $device = (string) Str::uuid();
+        $mp4 = $this->placedVideo($s);
+        $mp4->forceFill([
+            'duration_seconds' => null,
+            'hls_status' => HlsStatus::Queued,
+        ])->save();
+
+        $expiresIn = (int) $this->asStudent($student, $device)
+            ->postJson(route('student.video.start', $mp4))
+            ->assertOk()
+            ->assertJsonPath('kind', 'mp4')
+            ->assertJsonPath('adaptive_preparing', true)
+            ->assertJsonMissingPath('master_url')
+            ->json('expires_in');
+
+        $this->assertGreaterThanOrEqual((4 * 60 * 60) - 5, $expiresIn);
+        $this->assertLessThanOrEqual(4 * 60 * 60, $expiresIn);
+    }
+
+    public function test_start_exposes_only_live_renditions_when_480p_is_published(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $device = (string) Str::uuid();
+        $resource = $this->placedPartialHlsVideo($s);
+
+        $this->asStudent($student, $device)
+            ->postJson(route('student.video.start', $resource))
+            ->assertOk()
+            ->assertJsonPath('kind', 'hls')
+            ->assertJsonPath('hls_status', 'ready')
+            ->assertJsonPath('adaptive_preparing', false)
+            ->assertJsonPath('hls_renditions.0', 'low')
+            ->assertJsonPath('variant_urls.low', fn ($url) => str_contains($url, '/hls/low/index.m3u8?st='))
+            ->assertJsonMissingPath('variant_urls.high');
+
+        $this->asStudent($student, $device)
+            ->getJson(route('student.resources.resolve', $resource))
+            ->assertOk()
+            ->assertJsonPath('kind', 'hls')
+            ->assertJsonPath('adaptive_preparing', false);
+    }
+
+    public function test_segments_use_accel_headers_but_aes_keys_stay_in_laravel(): void
+    {
+        config([
+            'resource_library.video.accel' => 'nginx',
+            'resource_library.video.accel_uri_prefix' => '/internal-protected-videos',
+        ]);
+
+        $s = $this->scenario();
+        $resource = $this->placedHlsVideo($s);
+        $student = $this->verified($s['students']['A']);
+        $device = (string) Str::uuid();
+        $token = $this->openSession($resource, $student, $device);
+
+        $segment = $this->asStudent($student, $device)
+            ->get(route('student.video.hls.segment', [
+                'resource' => $resource,
+                'rendition' => 'low',
+                'segment' => 'seg_0000.ts',
+            ]).'?st='.$token)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'video/mp2t');
+
+        $accel = (string) $segment->headers->get('X-Accel-Redirect');
+        $this->assertStringStartsWith('/internal-protected-videos/', $accel);
+        $this->assertStringEndsWith('/low/seg_0000.ts', $accel);
+        $this->assertNull($segment->headers->get('X-Sendfile'));
+
+        $key = $this->asStudent($student, $device)
+            ->get(route('student.video.hls.key', $resource).'?st='.$token)
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private');
+
+        $this->assertSame('sixteen-byte-key', $key->getContent());
+        $this->assertNull($key->headers->get('X-Accel-Redirect'));
+        $this->assertNull($key->headers->get('X-Sendfile'));
+
+        config(['resource_library.video.accel' => 'apache']);
+
+        $sendfile = $this->asStudent($student, $device)
+            ->get(route('student.video.hls.segment', [
+                'resource' => $resource,
+                'rendition' => 'low',
+                'segment' => 'seg_0000.ts',
+            ]).'?st='.$token)
+            ->assertOk();
+
+        $this->assertNotEmpty($sendfile->headers->get('X-Sendfile'));
+        $this->assertNull($sendfile->headers->get('X-Accel-Redirect'));
+
+        $keyAgain = $this->asStudent($student, $device)
+            ->get(route('student.video.hls.key', $resource).'?st='.$token)
+            ->assertOk();
+        $this->assertNull($keyAgain->headers->get('X-Sendfile'));
     }
 
     private function placedVideo(array $s): SubjectResource
@@ -251,6 +354,22 @@ class HlsStreamTest extends TestCase
             'encryption_key_path' => "keys/{$uuid}.key",
             'hls_ready_at' => now(),
         ])->save();
+
+        return $resource->fresh();
+    }
+
+    private function placedPartialHlsVideo(array $s): SubjectResource
+    {
+        $resource = $this->placedHlsVideo($s);
+        $uuid = pathinfo($resource->url, PATHINFO_FILENAME);
+        $disk = Storage::disk('protected_videos');
+        $disk->put("resources/{$uuid}/hls/master.m3u8", implode("\n", [
+            '#EXTM3U',
+            '#EXT-X-STREAM-INF:BANDWIDTH=600000',
+            'low/index.m3u8',
+        ]));
+        $disk->delete("resources/{$uuid}/hls/high/index.m3u8");
+        $resource->forceFill(['hls_progress' => 55])->save();
 
         return $resource->fresh();
     }

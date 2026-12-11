@@ -7,11 +7,19 @@ namespace App\Services\Video;
  */
 final class HlsMasterPlaylistWriter
 {
-    public function write(string $tmpDir, HlsFfmpegPlan $plan, FfprobeVideoInspector $probe): void
+    /**
+     * @param  list<string>|null  $onlyIds  when set, only those renditions (already on disk) are listed
+     */
+    public function write(string $tmpDir, HlsFfmpegPlan $plan, FfprobeVideoInspector $probe, ?array $onlyIds = null): void
     {
         $lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS'];
+        $renditions = $plan->renditions;
+        if ($onlyIds !== null) {
+            $want = array_fill_keys($onlyIds, true);
+            $renditions = array_filter($renditions, fn ($id) => isset($want[$id]), ARRAY_FILTER_USE_KEY);
+        }
 
-        foreach ($plan->renditions as $id => $meta) {
+        foreach ($renditions as $id => $meta) {
             $variantDir = $tmpDir.DIRECTORY_SEPARATOR.$id;
             $index = $variantDir.DIRECTORY_SEPARATOR.'index.m3u8';
             if (! is_file($index)) {

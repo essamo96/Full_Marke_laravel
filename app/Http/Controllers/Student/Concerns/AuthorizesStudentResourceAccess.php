@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Student\Concerns;
 
+use App\Enums\HlsStatus;
 use App\Models\SubjectResource;
 use App\Services\ResourceLibrary\ResourceFileStore;
 use App\Services\StudentContentGate;
@@ -66,7 +67,19 @@ trait AuthorizesStudentResourceAccess
         if ($resource->isVideo()) {
             abort_unless($resource->isReady(), 409, 'الفيديو غير جاهز للعرض بعد.');
 
-            return ['kind' => 'mp4'];
+            $hlsStatus = $resource->hls_status instanceof HlsStatus
+                ? $resource->hls_status->value
+                : (string) ($resource->hls_status ?: HlsStatus::None->value);
+            $playableHls = $resource->hasHls();
+
+            return [
+                'kind' => $playableHls ? 'hls' : 'mp4',
+                'hls_status' => $hlsStatus,
+                'hls_progress' => (int) $resource->hls_progress,
+                'adaptive_preparing' => ! $playableHls
+                    && $resource->storageMode() !== SubjectResource::STORAGE_MP4
+                    && in_array($hlsStatus, ['queued', 'processing'], true),
+            ];
         }
 
         $url = (string) $resource->url;

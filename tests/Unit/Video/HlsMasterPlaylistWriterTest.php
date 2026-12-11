@@ -69,6 +69,13 @@ class HlsMasterPlaylistWriterTest extends TestCase
         $this->assertStringContainsString('avc1.4d401f,mp4a.40.2', $master);
         $this->assertStringContainsString('avc1.4d4028,mp4a.40.2', $master);
 
+        $writer->write($tmp, $plan, app(FfprobeVideoInspector::class), ['low']);
+        $partial = file_get_contents($tmp.'/master.m3u8');
+        $this->assertStringContainsString('low/index.m3u8', $partial);
+        $this->assertStringContainsString('RESOLUTION=854x480', $partial);
+        $this->assertStringNotContainsString('high/index.m3u8', $partial);
+        $this->assertStringNotContainsString('1920x1080', $partial);
+
         foreach (['low', 'high'] as $id) {
             @unlink($tmp.'/'.$id.'/index.m3u8');
             @rmdir($tmp.'/'.$id);

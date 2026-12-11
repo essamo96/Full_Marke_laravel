@@ -78,6 +78,72 @@ final class HlsArtifactStore
     }
 
     /**
+     * Copy selected renditions + master from tmp into the live HLS folder
+     * without deleting tmp, so the next sequential encode can keep working.
+     * Master is replaced atomically so viewers mid-stream keep their variant.
+     *
+     * @param  list<string>  $renditionIds
+     */
+    public function publishLive(string $uuid, array $renditionIds): void
+    {
+        $tmpAbs = $this->absolute($this->paths->tmpDir($uuid));
+        $destAbs = $this->absolute($this->paths->hlsDir($uuid));
+        $masterTmp = $tmpAbs.DIRECTORY_SEPARATOR.'master.m3u8';
+
+        if (! is_file($masterTmp)) {
+            throw HlsTranscodeException::fatal('FFmpeg finished but the HLS master playlist is missing.');
+        }
+
+        if (! is_dir($destAbs)) {
+            mkdir($destAbs, 0755, true);
+        }
+
+        foreach ($renditionIds as $id) {
+            $from = $tmpAbs.DIRECTORY_SEPARATOR.(string) $id;
+            $to = $destAbs.DIRECTORY_SEPARATOR.(string) $id;
+            if (! is_dir($from) || ! is_file($from.DIRECTORY_SEPARATOR.'index.m3u8')) {
+                throw HlsTranscodeException::fatal("Missing {$id}/index.m3u8 after encode.");
+            }
+            if (is_dir($to)) {
+                File::deleteDirectory($to);
+            }
+            File::copyDirectory($from, $to);
+        }
+
+        $this->atomicReplaceFile($masterTmp, $destAbs.DIRECTORY_SEPARATOR.'master.m3u8');
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function publishedRenditions(string $uuid): array
+    {
+        $found = [];
+        foreach ($this->paths->allowedRenditions() as $rendition) {
+            if ($this->disk()->exists($this->paths->variantIndex($uuid, $rendition))) {
+                $found[] = $rendition;
+            }
+        }
+
+        return $found;
+    }
+
+    public function outputLooksPlayable(string $uuid, array $renditionIds = ['low']): bool
+    {
+        if (! $this->masterExists($uuid) || ! $this->disk()->exists($this->paths->keyPath($uuid))) {
+            return false;
+        }
+
+        foreach ($renditionIds as $rendition) {
+            if (! $this->disk()->exists($this->paths->variantIndex($uuid, (string) $rendition))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Move tmp/{uuid} → resources/{uuid}/hls. Only called after FFmpeg succeeded.
      * Always deletes tmp afterwards, including if the move was a copy fallback.
      */
@@ -151,17 +217,30 @@ final class HlsArtifactStore
 
     public function outputLooksComplete(string $uuid): bool
     {
-        if (! $this->masterExists($uuid)) {
-            return false;
+        return $this->outputLooksPlayable($uuid, $this->paths->allowedRenditions());
+    }
+
+    private function atomicReplaceFile(string $from, string $to): void
+    {
+        $dir = dirname($to);
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
         }
 
-        foreach ($this->paths->allowedRenditions() as $rendition) {
-            if (! $this->disk()->exists($this->paths->variantIndex($uuid, $rendition))) {
-                return false;
-            }
+        $staging = $to.'.new';
+        if (! @copy($from, $staging)) {
+            throw HlsTranscodeException::fatal('Could not stage the HLS master playlist.');
         }
 
-        return $this->disk()->exists($this->paths->keyPath($uuid));
+        if (@rename($staging, $to)) {
+            return;
+        }
+
+        @unlink($to);
+        if (! @rename($staging, $to)) {
+            @copy($staging, $to);
+            @unlink($staging);
+        }
     }
 
     private function deleteDirectory(string $relative): void
