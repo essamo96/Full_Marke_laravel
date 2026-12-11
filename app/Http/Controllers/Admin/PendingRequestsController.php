@@ -56,7 +56,7 @@ class PendingRequestsController extends AdminController
         $datatable = Datatables::of($query);
         
         $datatable->editColumn('full_name_ar', function ($row) {
-            $name = app()->getLocale() == 'ar' ? $row->full_name_ar : $row->full_name_en;
+            $name = e($row->displayName());
             $imgUrl = $row->image ? (str_starts_with($row->image, 'site/') ? asset($row->image) : asset('storage/' . $row->image)) : asset('assets/admin/media/svg/avatars/blank.svg');
             
             return '

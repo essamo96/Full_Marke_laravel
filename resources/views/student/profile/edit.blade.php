@@ -15,7 +15,7 @@
   @endif
 
   <div class="glass-panel rounded-4 p-4 mb-4">
-    <form method="POST" action="{{ route('student.profile.update') }}" enctype="multipart/form-data">
+    <form method="POST" action="{{ route('student.profile.update') }}" enctype="multipart/form-data" id="studentProfileForm">
       @csrf
       <div class="row g-3">
         <div class="col-md-6">
@@ -27,8 +27,14 @@
           <input type="text" name="full_name_ar" value="{{ old('full_name_ar', $student->full_name_ar) }}" class="form-control" required>
         </div>
         <div class="col-md-6">
+          <label class="form-label" data-en="Email" data-ar="البريد الإلكتروني">Email</label>
+          <input type="email" name="email" id="profileEmail" value="{{ old('email', $student->email) }}" class="form-control @error('email') is-invalid @enderror" required autocomplete="email">
+          <div class="invalid-feedback" id="profileEmailError">{{ $errors->first('email') }}</div>
+        </div>
+        <div class="col-md-6">
           <label class="form-label" data-en="Phone" data-ar="الهاتف">Phone</label>
-          <input type="text" name="phone" value="{{ old('phone', $student->phone) }}" class="form-control" required>
+          <input type="text" name="phone" id="profilePhone" value="{{ old('phone', $student->phone) }}" class="form-control @error('phone') is-invalid @enderror" required inputmode="tel" autocomplete="tel">
+          <div class="invalid-feedback" id="profilePhoneError">{{ $errors->first('phone') }}</div>
         </div>
         <div class="col-md-6">
           <label class="form-label" data-en="Photo" data-ar="الصورة">Photo</label>
@@ -39,7 +45,7 @@
           <textarea name="address" class="form-control" rows="2">{{ old('address', $student->address) }}</textarea>
         </div>
       </div>
-      <button type="submit" class="btn btn-luxury mt-4" data-en="Save Changes" data-ar="حفظ التغييرات">Save Changes</button>
+      <button type="submit" class="btn btn-luxury mt-4" id="profileSaveBtn" data-en="Save Changes" data-ar="حفظ التغييرات">Save Changes</button>
     </form>
   </div>
 
@@ -88,6 +94,102 @@
 @endsection
 
 @push('scripts')
+<script>
+  (function () {
+    var form = document.getElementById('studentProfileForm');
+    var phoneInput = document.getElementById('profilePhone');
+    var emailInput = document.getElementById('profileEmail');
+    var phoneError = document.getElementById('profilePhoneError');
+    var emailError = document.getElementById('profileEmailError');
+    var saveBtn = document.getElementById('profileSaveBtn');
+    if (!form || !phoneInput || !emailInput) return;
+
+    var csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    var checkUrl = @json(route('student.profile.check-unique'));
+    var ar = document.documentElement.lang === 'ar';
+    var lastKey = '';
+    var available = { phone: true, email: true };
+
+    function stripPhone() {
+      phoneInput.value = (phoneInput.value || '').replace(/\s+/g, '');
+    }
+
+    function setFieldState(input, errorEl, ok, message) {
+      input.classList.toggle('is-invalid', !ok);
+      input.classList.toggle('is-valid', ok && input.value.trim() !== '');
+      if (errorEl) errorEl.textContent = ok ? '' : (message || '');
+    }
+
+    function checkUnique() {
+      stripPhone();
+      var payload = new URLSearchParams();
+      payload.set('phone', phoneInput.value.trim());
+      payload.set('email', emailInput.value.trim());
+      var key = payload.toString();
+      if (key === lastKey) {
+        return Promise.resolve(available);
+      }
+
+      return fetch(checkUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrf,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: payload.toString()
+      })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data) return available;
+          lastKey = key;
+          available.phone = !!(data.phone && data.phone.available);
+          available.email = !!(data.email && data.email.available);
+          setFieldState(phoneInput, phoneError, available.phone, data.phone && data.phone.message);
+          setFieldState(emailInput, emailError, available.email, data.email && data.email.message);
+          return available;
+        })
+        .catch(function () { return available; });
+    }
+
+    var debounce;
+    function scheduleCheck() {
+      clearTimeout(debounce);
+      debounce = setTimeout(checkUnique, 400);
+    }
+
+    phoneInput.addEventListener('input', function () {
+      stripPhone();
+      scheduleCheck();
+    });
+    emailInput.addEventListener('input', scheduleCheck);
+    phoneInput.addEventListener('blur', checkUnique);
+    emailInput.addEventListener('blur', checkUnique);
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      stripPhone();
+      if (saveBtn) saveBtn.disabled = true;
+      checkUnique().then(function (state) {
+        if (!state.phone || !state.email) {
+          if (saveBtn) saveBtn.disabled = false;
+          var msg = !state.phone
+            ? (phoneError.textContent || (ar ? 'رقم الجوال مستخدم لحساب آخر.' : 'This phone number is already used.'))
+            : (emailError.textContent || (ar ? 'البريد الإلكتروني مستخدم لحساب آخر.' : 'This email is already used.'));
+          if (window.Swal) {
+            Swal.fire({ icon: 'error', title: ar ? 'لا يمكن الحفظ' : 'Cannot save', text: msg });
+          }
+          return;
+        }
+        HTMLFormElement.prototype.submit.call(form);
+      }).catch(function () {
+        if (saveBtn) saveBtn.disabled = false;
+      });
+    });
+  })();
+</script>
 <script>
   window.studentPasskeyRoutes = {
     registerOptions: @json(route('passkey.registration-options')),

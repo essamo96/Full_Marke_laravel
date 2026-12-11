@@ -323,6 +323,16 @@ class AdminPermissionsSeeder extends Seeder
                         'status' => 1,
                         'actions' => ['view'],
                     ],
+                    [
+                        'name' => 'students_profile_updates',
+                        'name_ar' => 'طلبات تحديث البيانات',
+                        'name_en' => 'Profile Update Requests',
+                        'color' => 'info',
+                        'icon' => 'bi-pencil-square',
+                        'sort' => 15,
+                        'status' => 1,
+                        'actions' => ['view'],
+                    ],
                 ]
             ],
             [

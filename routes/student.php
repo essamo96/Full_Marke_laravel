@@ -57,6 +57,7 @@ Route::prefix('student')->name('student.')->middleware('student.referrer-policy'
 
         Route::get('profile', [ProfileController::class, 'edit'])->name('profile');
         Route::post('profile', [ProfileController::class, 'update'])->name('profile.update');
+        Route::post('profile/check-unique', [ProfileController::class, 'checkUnique'])->name('profile.check-unique')->middleware('throttle:30,1');
         Route::post('profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
 
         Route::get('programs', [ProgramsController::class, 'index'])->name('programs');

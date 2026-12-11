@@ -3,6 +3,10 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Student\UpdateProfileRequest;
+use App\Models\StudentProfileChange;
+use App\Support\StudentIdentity;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -17,23 +21,46 @@ class ProfileController extends Controller
         return view('student.profile.edit', ['student' => $student]);
     }
 
-    public function update(Request $request)
+    public function checkUnique(Request $request): JsonResponse
     {
         $student = Auth::guard('student')->user();
+        $phone = StudentIdentity::normalizePhone($request->input('phone'));
+        $email = StudentIdentity::normalizeEmail($request->input('email'));
 
-        $data = $request->validate([
-            'full_name_en' => 'required|string|max:255',
-            'full_name_ar' => 'required|string|max:255',
-            'phone' => 'required|string|max:30',
-            'address' => 'nullable|string',
-            'image' => 'nullable|image|max:2048',
+        $phoneAvailable = $phone === '' || ! StudentIdentity::phoneTaken($phone, (int) $student->id);
+        $emailAvailable = $email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)
+            || ! StudentIdentity::emailTaken($email, (int) $student->id);
+
+        return response()->json([
+            'phone' => [
+                'available' => $phoneAvailable,
+                'message' => $phoneAvailable ? null : 'رقم الجوال مستخدم لحساب آخر.',
+            ],
+            'email' => [
+                'available' => $emailAvailable,
+                'message' => $emailAvailable ? null : 'البريد الإلكتروني مستخدم لحساب آخر.',
+            ],
+        ]);
+    }
+
+    public function update(UpdateProfileRequest $request)
+    {
+        $student = Auth::guard('student')->user();
+        $data = $request->safe()->only([
+            'full_name_en',
+            'full_name_ar',
+            'email',
+            'phone',
+            'address',
         ]);
 
         if ($request->hasFile('image')) {
             $data['image'] = $request->file('image')->store('students', 'public');
         }
 
+        $before = $student->only(StudentProfileChange::TRACKED);
         $student->update($data);
+        StudentProfileChange::record($student, $before, $student->fresh()->only(StudentProfileChange::TRACKED));
 
         return back()->with('success', __('app.update_success'));
     }

@@ -74,7 +74,7 @@ class StudentsController extends AdminController
         $datatable = DataTables::of($query);
 
         $datatable->addColumn('name', function ($row) {
-            return app()->getLocale() == 'ar' ? $row->full_name_ar : $row->full_name_en;
+            return $row->displayName();
         });
 
         $datatable->addColumn('branch', function ($row) {
@@ -368,7 +368,7 @@ class StudentsController extends AdminController
             foreach ($students as $student) {
                 echo '<tr style="height: 35px;">';
                 echo '<td style="font-size: 13px; text-align: center; vertical-align: middle;">' . $i++ . '</td>';
-                echo '<td style="font-size: 13px; text-align: center; vertical-align: middle;">' . $student->full_name_ar . '</td>';
+                echo '<td style="font-size: 13px; text-align: center; vertical-align: middle;">' . e($student->displayName()) . '</td>';
                 // Force phone number to be text by styling
                 echo '<td style="font-size: 13px; text-align: center; vertical-align: middle; mso-number-format:\'@\';">' . $student->phone . '</td>';
                 echo '<td style="font-size: 13px; text-align: center; vertical-align: middle;">' . $student->email . '</td>';
@@ -445,7 +445,7 @@ class StudentsController extends AdminController
 
             return [
                 'id' => Crypt::encrypt($student->id),
-                'name' => $student->full_name_ar ?: $student->full_name_en,
+                'name' => $student->displayName(),
                 'email' => $student->email,
                 'image' => $student->image ? asset('storage/' . $student->image) : asset('assets/admin/media/avatars/blank.png'),
                 'locked_ip' => $student->locked_ip,

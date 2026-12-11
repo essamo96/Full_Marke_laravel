@@ -7,13 +7,13 @@
                 </div>
             @else
                 <div class="symbol-label fs-3 bg-light-primary text-primary">
-                    {{ mb_substr($student->full_name_ar, 0, 1) }}
+                    {{ mb_substr($student->displayName(), 0, 1) }}
                 </div>
             @endif
         </a>
     </div>
     <div class="d-flex flex-column">
-        <a href="{{ url('admin/students/show/' . $student->id) }}" class="text-gray-800 text-hover-primary mb-1">{{ $student->full_name_ar }}</a>
+        <a href="{{ url('admin/students/show/' . $student->id) }}" class="text-gray-800 text-hover-primary mb-1">{{ $student->displayName() }}</a>
         <span>{{ $student->email ?? $student->phone ?? 'لا يوجد بريد إلكتروني' }}</span>
     </div>
 </div>

@@ -15,7 +15,7 @@
 <div class="card">
     <div class="card-header border-0 pt-6">
         <div class="card-title">
-            <h3>{{ app()->getLocale() == 'ar' ? $student->full_name_ar : $student->full_name_en }}</h3>
+            <h3>{{ $student->displayName() }}</h3>
         </div>
     </div>
     <div class="card-body">

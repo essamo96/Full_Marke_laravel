@@ -531,6 +531,7 @@ return [
     'notifications' => 'الإشعارات',
     'academy_management' => 'إدارة الأكاديمية',
     'pending_requests' => 'الطلبات العالقة',
+    'students_profile_updates' => 'طلبات تحديث البيانات',
     'new_student_registered' => 'طالب جديد قام بالتسجيل',
     'new' => 'جديد',
     'now' => 'الآن',

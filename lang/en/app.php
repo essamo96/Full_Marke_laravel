@@ -555,6 +555,7 @@ return [
     'notifications' => 'Notifications',
     'academy_management' => 'Academy Management',
     'pending_requests' => 'Pending Requests',
+    'students_profile_updates' => 'Profile Update Requests',
     'new_student_registered' => 'New student registered',
     'new' => 'New',
     'now' => 'Now',

@@ -33,6 +33,11 @@
             <i class="bi bi-shield-exclamation"></i> مراقبة تيليجرام
         </a>
         @endcan
+        @can('admin.students_profile_updates.view')
+        <a href="{{ route('students.profile-updates') }}" class="btn btn-flex btn-light-info h-40px fs-7 fw-bold me-2" title="طلبات تحديث بيانات الطلاب من بوابة الطالب">
+            <i class="bi bi-pencil-square"></i> طلبات تحديث البيانات
+        </a>
+        @endcan
         @can('admin.students_access_denials.view')
         <a href="{{ route('students.access-denials') }}" class="btn btn-flex btn-light-warning h-40px fs-7 fw-bold me-2" title="محاولات فتح المحتوى المحمي التي رُفضت">
             <i class="bi bi-slash-circle"></i> حالات رفض الوصول

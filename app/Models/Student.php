@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\StudentDeviceLock;
+use App\Support\StudentIdentity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -128,7 +129,17 @@ class Student extends Authenticatable implements PasskeyUser
 
     public function getNameAttribute(): string
     {
-        return app()->getLocale() === 'ar' ? $this->full_name_ar : $this->full_name_en;
+        return $this->displayName();
+    }
+
+    public function displayName(): string
+    {
+        return StudentIdentity::displayName($this);
+    }
+
+    public function profileChanges(): HasMany
+    {
+        return $this->hasMany(StudentProfileChange::class);
     }
 
     /**
@@ -182,7 +193,7 @@ class Student extends Authenticatable implements PasskeyUser
 
     public function getPasskeyDisplayName(): string
     {
-        return $this->full_name_ar ?: $this->full_name_en ?: (string) $this->email;
+        return $this->displayName();
     }
 
     public function getPasskeyUsername(): string

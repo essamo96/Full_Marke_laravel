@@ -130,6 +130,7 @@ class PermissionsGroup extends Model
             'students_access_denials' => 'students.access-denials',
             'students_video_logs' => 'students.video-access-logs',
             'students_deleted' => 'students.deleted',
+            'students_profile_updates' => 'students.profile-updates',
             default => $this->name.'.view',
         };
     }

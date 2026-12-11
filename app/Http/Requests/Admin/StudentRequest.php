@@ -2,9 +2,11 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\StudentIdentity;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Validation\Validator;
 
 class StudentRequest extends FormRequest
 {
@@ -42,6 +44,41 @@ class StudentRequest extends FormRequest
             'health_information' => 'nullable|string',
             'status' => 'nullable|boolean',
             'image' => 'nullable|string|max:255',
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('phone')) {
+            $this->merge(['phone' => StudentIdentity::normalizePhone($this->input('phone'))]);
+        }
+        if ($this->has('email')) {
+            $this->merge(['email' => StudentIdentity::normalizeEmail($this->input('email'))]);
+        }
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                if ($validator->errors()->has('phone')) {
+                    return;
+                }
+
+                $id = $this->route('id');
+                if ($id) {
+                    try {
+                        $id = Crypt::decrypt($id);
+                    } catch (\Exception $e) {
+                        $id = null;
+                    }
+                }
+
+                $phone = (string) $this->input('phone');
+                if ($phone !== '' && StudentIdentity::phoneTaken($phone, $id ? (int) $id : null)) {
+                    $validator->errors()->add('phone', 'رقم الجوال مستخدم لحساب آخر.');
+                }
+            },
         ];
     }
 }

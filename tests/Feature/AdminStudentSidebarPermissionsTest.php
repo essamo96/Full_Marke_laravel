@@ -39,6 +39,7 @@ class AdminStudentSidebarPermissionsTest extends TestCase
             ['name' => 'students_access_denials', 'name_ar' => 'حالات رفض الوصول', 'actions' => ['view']],
             ['name' => 'students_video_logs', 'name_ar' => 'مشاهدات الفيديو', 'actions' => ['view']],
             ['name' => 'students_deleted', 'name_ar' => 'الطلاب المحذوفون', 'actions' => ['view']],
+            ['name' => 'students_profile_updates', 'name_ar' => 'طلبات تحديث البيانات', 'actions' => ['view']],
         ];
 
         foreach ($screens as $index => $screen) {
@@ -95,6 +96,7 @@ class AdminStudentSidebarPermissionsTest extends TestCase
     {
         $group = new PermissionsGroup(['name' => 'students_access_denials']);
         $this->assertSame('students.access-denials', $group->sidebarRouteName());
+        $this->assertSame('students.profile-updates', (new PermissionsGroup(['name' => 'students_profile_updates']))->sidebarRouteName());
         $this->assertSame('students.view', (new PermissionsGroup(['name' => 'students']))->sidebarRouteName());
     }
 

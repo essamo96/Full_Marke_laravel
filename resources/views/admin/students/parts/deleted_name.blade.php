@@ -6,12 +6,12 @@
             </div>
         @else
             <div class="symbol-label fs-4 bg-light-danger text-danger">
-                {{ mb_substr($student->full_name_ar ?: $student->full_name_en ?: '؟', 0, 1) }}
+                {{ mb_substr($student->displayName(), 0, 1) }}
             </div>
         @endif
     </div>
     <div class="d-flex flex-column min-w-0">
-        <span class="text-gray-800 fw-bold text-truncate">{{ $student->full_name_ar ?: $student->full_name_en }}</span>
+        <span class="text-gray-800 fw-bold text-truncate">{{ $student->displayName() }}</span>
         <span class="text-muted fs-7 text-truncate" dir="ltr">{{ $student->email ?? $student->phone ?? '—' }}</span>
     </div>
 </div>
