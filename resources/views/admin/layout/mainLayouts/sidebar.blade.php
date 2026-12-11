@@ -9,7 +9,7 @@
     }
 @endphp
 <div id="kt_app_sidebar" class="app-sidebar flex-column" data-kt-drawer="true" data-kt-drawer-name="app-sidebar" data-kt-drawer-activate="{default: true, lg: false}" data-kt-drawer-overlay="true" data-kt-drawer-width="265px" data-kt-drawer-direction="start" data-kt-drawer-toggle="#kt_app_sidebar_mobile_toggle">
-    <div id="kt_app_sidebar_wrapper" class="app-sidebar-wrapper hover-scroll-y my-4 my-lg-3 flex-grow-1" data-kt-scroll="true" data-kt-scroll-activate="{default: false, lg: true}" data-kt-scroll-height="auto" data-kt-scroll-dependencies="#kt_app_header, #kt_app_sidebar_tray" data-kt-scroll-wrappers="#kt_app_sidebar_wrapper" data-kt-scroll-offset="5px">
+    <div id="kt_app_sidebar_wrapper" class="app-sidebar-wrapper hover-scroll-y my-4 my-lg-3 flex-grow-1" data-kt-scroll="true" data-kt-scroll-activate="{default: false, lg: true}" data-kt-scroll-height="auto" data-kt-scroll-dependencies="#kt_app_header" data-kt-scroll-wrappers="#kt_app_sidebar_wrapper" data-kt-scroll-offset="5px">
         <div id="kt_app_sidebar_menu" data-kt-menu="true" data-kt-menu-expand="false" class="app-sidebar-menu-primary menu menu-column menu-rounded menu-sub-indention menu-state-bullet-primary px-5 mb-4">
             <div class="menu-item">
                 <div class="menu-content pt-2 pb-1">
@@ -137,44 +137,45 @@
                     @endif
                 @endforeach
             @endif
+
+            @php
+                $visibleTray = $sidebarTray->filter(fn ($item) => auth('admin')->user()?->can('admin.'.$item->name.'.view'));
+            @endphp
+            @if ($visibleTray->isNotEmpty())
+                <div class="menu-item">
+                    <div class="menu-content pt-6 pb-1">
+                        <span class="menu-heading fw-bold text-uppercase fs-8">@lang('app.sidebar_requests')</span>
+                    </div>
+                </div>
+                @foreach ($visibleTray as $trayItem)
+                    <?php
+                    $trayRoute = $trayItem->sidebarRouteName();
+                    $trayTitle = $trayItem->{'name_' . $lang} ?? $trayItem->name;
+                    $trayActive = isset($active_menu) && $active_menu == $trayItem->name;
+                    $trayColor = $trayItem->color ? 'text-'.$trayItem->color : 'text-primary';
+                    $trayIcon = $trayItem->icon ?: 'bi-bell';
+                    $trayIconClass = (str_starts_with($trayIcon, 'ki-') ? $trayIcon : 'bi '.$trayIcon).' fs-2 '.$trayColor;
+                    try {
+                        $trayUrl = Route::has($trayRoute) ? route($trayRoute) : '#';
+                    } catch (\Exception $e) {
+                        $trayUrl = '#';
+                    }
+                    if ($trayItem->name === 'students_profile_updates') {
+                        if ($profileUpdatesUnread > 0) {
+                            $trayTitle .= ' <span class="badge badge-danger ms-2" id="sidebar_profile_updates_badge">'.$profileUpdatesUnread.'</span>';
+                        } else {
+                            $trayTitle .= ' <span class="badge badge-danger ms-2 d-none" id="sidebar_profile_updates_badge">0</span>';
+                        }
+                    }
+                    ?>
+                    <x-admin.sidebar-item
+                        :title="$trayTitle"
+                        :icon="$trayIconClass"
+                        :url="$trayUrl"
+                        :active="$trayActive"
+                        :link-id="$trayItem->name === 'students_profile_updates' ? 'sidebar_profile_updates_link' : null" />
+                @endforeach
+            @endif
         </div>
     </div>
-
-    @php
-        $visibleTray = $sidebarTray->filter(fn ($item) => auth('admin')->user()?->can('admin.'.$item->name.'.view'));
-    @endphp
-    @if ($visibleTray->isNotEmpty())
-        <div id="kt_app_sidebar_tray" class="app-sidebar-tray px-5 pb-6">
-            <div class="tray-heading fw-bold text-uppercase fs-8 mb-3">@lang('app.sidebar_requests')</div>
-            @foreach ($visibleTray as $trayItem)
-                <?php
-                $trayRoute = $trayItem->sidebarRouteName();
-                $trayTitle = $trayItem->{'name_' . $lang} ?? $trayItem->name;
-                $trayActive = isset($active_menu) && $active_menu == $trayItem->name;
-                $trayIcon = $trayItem->icon ?: 'bi-bell';
-                $trayIconClass = str_starts_with($trayIcon, 'ki-') ? $trayIcon : 'bi '.$trayIcon;
-                try {
-                    $trayUrl = Route::has($trayRoute) ? route($trayRoute) : '#';
-                } catch (\Exception $e) {
-                    $trayUrl = '#';
-                }
-                $isProfileUpdates = $trayItem->name === 'students_profile_updates';
-                ?>
-                <a href="{{ $trayUrl }}" class="tray-link {{ $trayActive ? 'active' : '' }}" @if($isProfileUpdates) id="sidebar_profile_updates_link" @endif>
-                    <span class="tray-icon">
-                        <i class="{{ $trayIconClass }}"></i>
-                    </span>
-                    <span class="tray-copy">
-                        <span class="tray-title">{{ $trayTitle }}</span>
-                        @if ($isProfileUpdates)
-                            <span class="tray-meta" id="sidebar_profile_updates_meta">{{ $profileUpdatesUnread > 0 ? $profileUpdatesUnread.' '.__('app.new') : 'إشعار فوري عند كل تحديث' }}</span>
-                        @endif
-                    </span>
-                    @if ($isProfileUpdates)
-                        <span class="tray-badge badge badge-circle {{ $profileUpdatesUnread > 0 ? '' : 'd-none' }}" id="sidebar_profile_updates_badge">{{ $profileUpdatesUnread }}</span>
-                    @endif
-                </a>
-            @endforeach
-        </div>
-    @endif
 </div>

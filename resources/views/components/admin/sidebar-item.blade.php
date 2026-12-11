@@ -5,11 +5,12 @@
     'active' => false,
     'textColor' => '',
     'iconSize' => 'fs-2',
-    'textSize' => ''
+    'textSize' => '',
+    'linkId' => null,
 ])
 
 <div class="menu-item">
-    <a class="menu-link {{ $active ? 'active' : '' }}" href="{{ $url }}">
+    <a class="menu-link {{ $active ? 'active' : '' }}" href="{{ $url }}" @if($linkId) id="{{ $linkId }}" @endif>
         @if($icon)
             <span class="menu-icon">
                 <i class="{{ $icon }} {{ $iconSize }}" style="{{ $textColor ? 'color: ' . $textColor . ';' : '' }}"></i>

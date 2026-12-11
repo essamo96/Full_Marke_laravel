@@ -57,7 +57,7 @@
         <link href="{{ asset('assets/admin/plugins/custom/datatables/datatables.bundle.css?v=7.2.9') }}" rel="stylesheet" type="text/css" />
     @endif
     <link href="{{ asset('assets/admin/css/admin-responsive.css?v=20261209c') }}" rel="stylesheet" type="text/css" />
-    <link href="{{ asset('assets/admin/css/admin-chrome.css?v=20261211b') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('assets/admin/css/admin-chrome.css?v=20261211c') }}" rel="stylesheet" type="text/css" />
 
     @stack('styles')
     
@@ -355,8 +355,6 @@
                 });
                 var text = document.getElementById('header_profile_updates_text');
                 if (text) text.innerText = count + ' {{ __("app.new") }}';
-                var meta = document.getElementById('sidebar_profile_updates_meta');
-                if (meta) meta.innerText = count > 0 ? (count + ' {{ __("app.new") }}') : 'إشعار فوري عند كل تحديث';
             }
 
             function prependProfileUpdateItem(data) {

@@ -1093,6 +1093,31 @@
 										</div>
 									@endif
 								@endforeach
+								@php
+									$tabletTray = \App\Models\PermissionsGroup::collectTrayItems($sidebar ?? []);
+									$tLang = app()->getLocale();
+								@endphp
+								@foreach ($tabletTray as $trayItem)
+									@can('admin.'.$trayItem->name.'.view')
+										<?php
+										$tTrayRoute = $trayItem->sidebarRouteName();
+										$tTrayTitle = $trayItem->{'name_'.$tLang} ?? $trayItem->name;
+										$tTrayIconRaw = $trayItem->icon ?: 'bi-bell';
+										$tTrayIcon = str_starts_with($tTrayIconRaw, 'ki-') ? $tTrayIconRaw : 'bi '.$tTrayIconRaw;
+										try {
+											$tTrayUrl = Route::has($tTrayRoute) ? route($tTrayRoute) : '#';
+										} catch (\Exception $e) {
+											$tTrayUrl = '#';
+										}
+										?>
+										<div class="tablet-menu-item">
+											<a href="{{ $tTrayUrl }}" class="btn btn-sm btn-color-gray-700 btn-active-light-primary tablet-menu-btn">
+												<i class="{{ $tTrayIcon }} fs-4"></i>
+												<span>{{ $tTrayTitle }}</span>
+											</a>
+										</div>
+									@endcan
+								@endforeach
 							@endif
 						</div>
 						<div class="tablet-menu-more-wrap d-none" id="tablet_menu_more_wrap">

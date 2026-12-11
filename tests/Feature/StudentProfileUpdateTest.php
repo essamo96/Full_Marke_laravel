@@ -230,9 +230,10 @@ class StudentProfileUpdateTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertStringContainsString('kt_app_sidebar_tray', $html);
         $this->assertStringContainsString('sidebar_profile_updates_link', $html);
+        $this->assertStringContainsString('sidebar_profile_updates_badge', $html);
         $this->assertStringContainsString('header_profile_updates_badge', $html);
+        $this->assertStringNotContainsString('app-sidebar-tray', $html);
         $this->assertSame(0, $admin->fresh()->unreadNotifications()
             ->where('type', StudentProfileUpdatedNotification::class)
             ->count());
