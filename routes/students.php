@@ -26,6 +26,7 @@ Route::get('students/telegram-security/{id}', [\App\Http\Controllers\Admin\Teleg
 Route::post('students/telegram-security/mark-reviewed', [\App\Http\Controllers\Admin\TelegramSecurityController::class, 'markReviewed'])->name('students.telegram-security.mark-reviewed')->middleware('permission:admin.students_telegram_security.edit');
 Route::post('students/telegram-security/reset-risk', [\App\Http\Controllers\Admin\TelegramSecurityController::class, 'resetRisk'])->name('students.telegram-security.reset-risk')->middleware('permission:admin.students_telegram_security.edit');
 Route::get('students/profile-updates', [\App\Http\Controllers\Admin\StudentProfileUpdatesController::class, 'index'])->name('students.profile-updates')->middleware('permission:admin.students_profile_updates.view');
+Route::get('students/profile-updates/pulse', [\App\Http\Controllers\Admin\StudentProfileUpdatesController::class, 'pulse'])->name('students.profile-updates.pulse')->middleware('permission:admin.students_profile_updates.view');
 Route::get('students/access-denials', [\App\Http\Controllers\Admin\StudentAccessLogsController::class, 'denials'])->name('students.access-denials')->middleware('permission:admin.students_access_denials.view');
 Route::get('students/video-access-logs', [\App\Http\Controllers\Admin\StudentAccessLogsController::class, 'videoLogs'])->name('students.video-access-logs')->middleware('permission:admin.students_video_logs.view');
 

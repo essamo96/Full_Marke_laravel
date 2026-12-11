@@ -98,6 +98,8 @@ class AdminStudentSidebarPermissionsTest extends TestCase
         $this->assertSame('students.access-denials', $group->sidebarRouteName());
         $this->assertSame('students.profile-updates', (new PermissionsGroup(['name' => 'students_profile_updates']))->sidebarRouteName());
         $this->assertSame('students.view', (new PermissionsGroup(['name' => 'students']))->sidebarRouteName());
+        $this->assertTrue((new PermissionsGroup(['name' => 'students_profile_updates']))->isSidebarTrayItem());
+        $this->assertFalse((new PermissionsGroup(['name' => 'students']))->isSidebarTrayItem());
     }
 
     public function test_updating_role_permissions_applies_to_every_user_with_that_role(): void

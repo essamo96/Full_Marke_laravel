@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Student\UpdateProfileRequest;
+use App\Models\Admin;
 use App\Models\StudentProfileChange;
+use App\Notifications\StudentProfileUpdatedNotification;
 use App\Support\StudentIdentity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 
 class ProfileController extends Controller
 {
@@ -60,7 +63,18 @@ class ProfileController extends Controller
 
         $before = $student->only(StudentProfileChange::TRACKED);
         $student->update($data);
-        StudentProfileChange::record($student, $before, $student->fresh()->only(StudentProfileChange::TRACKED));
+        $change = StudentProfileChange::record($student, $before, $student->fresh()->only(StudentProfileChange::TRACKED));
+
+        if ($change) {
+            try {
+                $admins = Admin::permission('admin.students_profile_updates.view')->get();
+                if ($admins->isNotEmpty()) {
+                    Notification::send($admins, new StudentProfileUpdatedNotification($change));
+                }
+            } catch (\Throwable $e) {
+                logger()->error('Profile update notify failed: '.$e->getMessage());
+            }
+        }
 
         return back()->with('success', __('app.update_success'));
     }

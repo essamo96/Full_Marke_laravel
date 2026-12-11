@@ -735,8 +735,9 @@
     <!--end::Menu wrapper-->
 </div>
 <!--end::Notifications-->
+							@include('admin.layout.mainLayouts.header-profile-updates')
 							<!--begin::Quick links-->
-							<div class="app-navbar-item ms-2 ms-lg-6">
+							<div class="app-navbar-item ms-2 ms-lg-6 d-none">
 								<!--begin::Menu- wrapper-->
 								<div class="btn btn-icon btn-custom btn-color-gray-600 btn-active-color-primary w-35px h-35px w-md-40px h-md-40px" data-kt-menu-trigger="{default: 'click', lg: 'hover'}" data-kt-menu-attach="parent" data-kt-menu-placement="bottom-end">
 									<i class="ki-outline ki-abstract-26 fs-1"></i>
@@ -842,12 +843,12 @@
 									<div class="separator my-2"></div>
 									<!--end::Menu separator-->
 									<!--begin::Menu item-->
-									<div class="menu-item px-5">
+									<div class="menu-item px-5 d-none">
 										<a href="../../demo39/dist/account/overview.html" class="menu-link px-5">My Profile</a>
 									</div>
 									<!--end::Menu item-->
 									<!--begin::Menu item-->
-									<div class="menu-item px-5">
+									<div class="menu-item px-5 d-none">
 										<a href="../../demo39/dist/apps/projects/list.html" class="menu-link px-5">
 											<span class="menu-text">My Projects</span>
 											<span class="menu-badge">
@@ -857,7 +858,7 @@
 									</div>
 									<!--end::Menu item-->
 									<!--begin::Menu item-->
-									<div class="menu-item px-5" data-kt-menu-trigger="{default: 'click', lg: 'hover'}" data-kt-menu-placement="left-start" data-kt-menu-offset="-15px, 0">
+									<div class="menu-item px-5 d-none" data-kt-menu-trigger="{default: 'click', lg: 'hover'}" data-kt-menu-placement="left-start" data-kt-menu-offset="-15px, 0">
 										<a href="#" class="menu-link px-5">
 											<span class="menu-title">My Subscription</span>
 											<span class="menu-arrow"></span>
@@ -905,7 +906,7 @@
 									</div>
 									<!--end::Menu item-->
 									<!--begin::Menu item-->
-									<div class="menu-item px-5">
+									<div class="menu-item px-5 d-none">
 										<a href="../../demo39/dist/account/statements.html" class="menu-link px-5">My Statements</a>
 									</div>
 									<!--end::Menu item-->
@@ -989,7 +990,7 @@
 									</div>
 									<!--end::Menu item-->
 									<!--begin::Menu item-->
-									<div class="menu-item px-5 my-1">
+									<div class="menu-item px-5 my-1 d-none">
 										<a href="../../demo39/dist/account/settings.html" class="menu-link px-5">Account Settings</a>
 									</div>
 									<!--end::Menu item-->
@@ -1007,7 +1008,7 @@
 							</div>
 							<!--end::User menu-->
 							<!--begin::Action-->
-							<div class="app-navbar-item ms-2 ms-lg-6 me-lg-6">
+							<div class="app-navbar-item ms-2 ms-lg-6 me-lg-6 d-none">
 								<!--begin::Link-->
 								<a href="../../demo39/dist/authentication/layouts/corporate/sign-in.html" class="btn btn-icon btn-custom btn-color-gray-600 btn-active-color-primary w-35px h-35px w-md-40px h-md-40px">
 									<i class="ki-outline ki-exit-right fs-1"></i>
@@ -1035,6 +1036,9 @@
 						<div class="tablet-menu-items d-flex align-items-center" id="tablet_menu_items_wrap">
 							@if(isset($sidebar))
 								@foreach ($sidebar as $parent_item)
+									@if ($parent_item->isSidebarTrayItem())
+										@continue
+									@endif
 									<?php
 									$tParentPermission = 'admin.' . $parent_item->name . '.view';
 									$tParentRoute = $parent_item->sidebarRouteName();
@@ -1061,6 +1065,9 @@
 													</button>
 													<div class="tablet-menu-panel d-none">
 														@foreach ($parent_item->mychild as $child_item)
+															@if ($child_item->isSidebarTrayItem())
+																@continue
+															@endif
 															<?php
 															$tChildPermission = 'admin.' . $child_item->name . '.view';
 															$tChildRoute = $child_item->sidebarRouteName();

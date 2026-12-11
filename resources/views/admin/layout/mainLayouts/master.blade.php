@@ -57,6 +57,7 @@
         <link href="{{ asset('assets/admin/plugins/custom/datatables/datatables.bundle.css?v=7.2.9') }}" rel="stylesheet" type="text/css" />
     @endif
     <link href="{{ asset('assets/admin/css/admin-responsive.css?v=20261209c') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('assets/admin/css/admin-chrome.css?v=20261211b') }}" rel="stylesheet" type="text/css" />
 
     @stack('styles')
     
@@ -339,6 +340,83 @@
         // Enable pusher logging - don't include this in production
         Pusher.logToConsole = true;
         document.addEventListener('DOMContentLoaded', function () {
+            var profilePulseUrl = @json(auth('admin')->user()?->can('admin.students_profile_updates.view') ? route('students.profile-updates.pulse') : null);
+            var lastProfileChangeId = parseInt(localStorage.getItem('fma_profile_updates_latest') || '0', 10);
+            var profileSound = '{{ asset("assets/sounds/notification.mp3") }}';
+            var blankAvatar = '{{ asset("assets/admin/media/avatars/blank.png") }}';
+
+            function setProfileUpdateCount(count) {
+                count = parseInt(count || 0, 10);
+                ['header_profile_updates_badge', 'sidebar_profile_updates_badge'].forEach(function (id) {
+                    var el = document.getElementById(id);
+                    if (!el) return;
+                    el.innerText = count;
+                    el.classList.toggle('d-none', count < 1);
+                });
+                var text = document.getElementById('header_profile_updates_text');
+                if (text) text.innerText = count + ' {{ __("app.new") }}';
+                var meta = document.getElementById('sidebar_profile_updates_meta');
+                if (meta) meta.innerText = count > 0 ? (count + ' {{ __("app.new") }}') : 'إشعار فوري عند كل تحديث';
+            }
+
+            function prependProfileUpdateItem(data) {
+                var list = document.getElementById('header_profile_updates_list');
+                if (!list) return;
+                var empty = document.getElementById('header_profile_updates_empty');
+                if (empty) empty.remove();
+                var html = '<a href="' + (data.url || '#') + '" class="d-flex flex-stack py-4 text-gray-800 text-hover-primary">'
+                    + '<div class="d-flex align-items-center"><div class="symbol symbol-35px me-4">'
+                    + '<img src="' + (data.student_image || blankAvatar) + '" alt="" class="rounded-circle" style="width:35px;height:35px;object-fit:cover">'
+                    + '</div><div><div class="fs-6 fw-bold">' + (data.student_name || '') + '</div>'
+                    + '<div class="text-gray-500 fs-7">' + (data.message || '') + '</div></div></div>'
+                    + '<span class="badge badge-light fs-8">{{ __("app.now") }}</span></a>';
+                list.insertAdjacentHTML('afterbegin', html);
+                while (list.children.length > 5) list.lastElementChild.remove();
+            }
+
+            function announceProfileUpdate(data, bump) {
+                if (typeof toastr !== 'undefined') {
+                    toastr.options = {
+                        closeButton: true, newestOnTop: true, progressBar: true,
+                        rtl: {{ app()->getLocale() == 'ar' ? 'true' : 'false' }},
+                        positionClass: "toast-top-right", timeOut: "6000", escapeHtml: false
+                    };
+                    toastr.info(
+                        '<div class="d-flex align-items-center mt-2"><div class="symbol symbol-40px me-3"><img src="' + (data.student_image || blankAvatar) + '" class="rounded-circle" style="width:40px;height:40px;object-fit:cover" alt=""></div><div class="d-flex flex-column"><span class="fw-bold fs-6 text-white">' + (data.student_name || '') + '</span><span class="text-white-50 fs-7">' + (data.message || '') + '</span></div></div>',
+                        '{{ __("app.new_profile_update") }}'
+                    );
+                }
+                var audio = new Audio(profileSound);
+                audio.play().catch(function () {});
+                prependProfileUpdateItem(data);
+                if (bump) {
+                    var badge = document.getElementById('header_profile_updates_badge');
+                    setProfileUpdateCount(parseInt((badge && badge.innerText) || 0, 10) + 1);
+                }
+            }
+
+            function pollProfileUpdates(announceNew) {
+                if (!profilePulseUrl) return;
+                fetch(profilePulseUrl, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+                    .then(function (res) { return res.ok ? res.json() : null; })
+                    .then(function (data) {
+                        if (!data) return;
+                        setProfileUpdateCount(data.unread);
+                        var latest = parseInt(data.latest_id || 0, 10);
+                        if (announceNew && lastProfileChangeId > 0 && latest > lastProfileChangeId && data.items && data.items[0]) {
+                            announceProfileUpdate(data.items[0], false);
+                        }
+                        if (latest > lastProfileChangeId) {
+                            lastProfileChangeId = latest;
+                            localStorage.setItem('fma_profile_updates_latest', String(latest));
+                        }
+                    })
+                    .catch(function () {});
+            }
+
+            pollProfileUpdates(false);
+            setInterval(function () { pollProfileUpdates(true); }, 20000);
+
             // Check if Pusher is available
             if (typeof Pusher !== 'undefined') {
                 var connection = '{{ config("broadcasting.default", "pusher") }}';
@@ -544,6 +622,15 @@
                             </div>`;
                             list.insertAdjacentHTML('afterbegin', itemHtml);
                             while (list.children.length > 5) list.lastElementChild.remove();
+                        }
+                    });
+
+                    channel.bind('StudentProfileUpdatedEvent', function(data) {
+                        announceProfileUpdate(data, true);
+                        var badge = document.getElementById('notification_count_badge');
+                        if (badge) {
+                            badge.classList.remove('d-none');
+                            badge.innerText = parseInt(badge.innerText || 0) + 1;
                         }
                     });
 

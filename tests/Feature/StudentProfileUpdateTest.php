@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Models\Student;
 use App\Models\StudentProfileChange;
+use App\Notifications\StudentProfileUpdatedNotification;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
@@ -184,6 +185,57 @@ class StudentProfileUpdateTest extends TestCase
             ->assertSee('جديد', false)
             ->assertSee('الاسم بالعربية', false)
             ->assertSee('تاريخ التعديل', false);
+    }
+
+    public function test_profile_update_notifies_admins_and_pulse_returns_unread_count(): void
+    {
+        $admin = Admin::create([
+            'name' => 'Pulse Admin',
+            'email' => 'pulse-admin-'.uniqid().'@example.test',
+            'password' => 'secret-pass-123',
+            'status' => 1,
+        ]);
+        $admin->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'admin.students_profile_updates.view',
+            'guard_name' => 'admin',
+        ]));
+
+        $student = $this->verifiedStudent([
+            'full_name_ar' => 'عاصم ناصر غبن',
+            'full_name_en' => 'Asem Naser Ghaben',
+            'phone' => '0597000099',
+        ]);
+
+        $this->actingAs($student, 'student')
+            ->post(route('student.profile.update'), [
+                'full_name_ar' => 'عاصم ناصر القاضي',
+                'full_name_en' => 'Asem Naser Alqadi',
+                'email' => $student->email,
+                'phone' => $student->phone,
+                'address' => 'Gaza',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(1, $admin->fresh()->unreadNotifications()
+            ->where('type', StudentProfileUpdatedNotification::class)
+            ->count());
+
+        $this->actingAs($admin, 'admin')
+            ->getJson(route('students.profile-updates.pulse'))
+            ->assertOk()
+            ->assertJsonPath('unread', 1);
+
+        $html = $this->actingAs($admin, 'admin')
+            ->get(route('students.profile-updates'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('kt_app_sidebar_tray', $html);
+        $this->assertStringContainsString('sidebar_profile_updates_link', $html);
+        $this->assertStringContainsString('header_profile_updates_badge', $html);
+        $this->assertSame(0, $admin->fresh()->unreadNotifications()
+            ->where('type', StudentProfileUpdatedNotification::class)
+            ->count());
     }
 
     /**

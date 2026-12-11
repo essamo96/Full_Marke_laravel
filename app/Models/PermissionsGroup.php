@@ -16,6 +16,14 @@ class PermissionsGroup extends Model
      */
     public const ACTIONS = ['view', 'add', 'edit', 'delete', 'status', 'import', 'export'];
 
+    /**
+     * Sidebar groups rendered in the pinned tray under the main menu,
+     * not inside their parent accordion.
+     */
+    public const SIDEBAR_TRAY = [
+        'students_profile_updates',
+    ];
+
     protected $table = 'permissions_groups';
 
     protected $fillable = [
@@ -121,6 +129,40 @@ class PermissionsGroup extends Model
      * Named Laravel route this sidebar row should open.
      * Default is `{name}.view`; a few student screens keep shorter historical names.
      */
+    public function isSidebarTrayItem(): bool
+    {
+        return in_array($this->name, self::SIDEBAR_TRAY, true);
+    }
+
+    /**
+     * @param  iterable<int, self>  $parents
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public static function collectTrayItems(iterable $parents)
+    {
+        $tray = collect();
+
+        foreach ($parents as $parent) {
+            if ($parent->isSidebarTrayItem()) {
+                $tray->push($parent);
+            }
+
+            foreach ($parent->mychild ?? [] as $child) {
+                if ($child->isSidebarTrayItem()) {
+                    $tray->push($child);
+                }
+
+                foreach ($child->mychild ?? [] as $grand) {
+                    if ($grand->isSidebarTrayItem()) {
+                        $tray->push($grand);
+                    }
+                }
+            }
+        }
+
+        return $tray->unique('id')->values();
+    }
+
     public function sidebarRouteName(): string
     {
         return match ($this->name) {
