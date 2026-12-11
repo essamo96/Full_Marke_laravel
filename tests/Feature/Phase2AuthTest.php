@@ -19,8 +19,8 @@ class Phase2AuthTest extends TestCase
         $branch = Branch::create(['name_ar' => 'Test', 'name_en' => 'Test', 'status' => 1, 'region_id' => $region->id]);
 
         $response = $this->postJson(route('student.register.submit'), [
-            'fullnameAr' => 'طالب جديد',
-            'fullnameEn' => 'New Student',
+            'fullnameAr' => 'طالب اختبار جديد',
+            'fullnameEn' => 'New Test Student',
             'email' => 'newstudent@example.com',
             'phone' => '123456789',
             'dob' => '2005-01-01',

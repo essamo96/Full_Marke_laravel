@@ -33,6 +33,21 @@ class StudentIdentityTest extends TestCase
         $this->assertSame('Asem Naser Hamed Ghaben', $student->name);
     }
 
+    public function test_tripartite_name_requires_three_letter_parts(): void
+    {
+        $this->assertFalse(StudentIdentity::isTripartiteName(null));
+        $this->assertFalse(StudentIdentity::isTripartiteName(''));
+        $this->assertFalse(StudentIdentity::isTripartiteName('-'));
+        $this->assertFalse(StudentIdentity::isTripartiteName('َ'));
+        $this->assertFalse(StudentIdentity::isTripartiteName('- - -'));
+        $this->assertFalse(StudentIdentity::isTripartiteName('َ َ َ'));
+        $this->assertFalse(StudentIdentity::isTripartiteName('عاصم القاضي'));
+        $this->assertFalse(StudentIdentity::isTripartiteName('Asem Alqadi'));
+        $this->assertTrue(StudentIdentity::isTripartiteName('عاصم ناصر غبن'));
+        $this->assertTrue(StudentIdentity::isTripartiteName('Asem Naser Ghaben'));
+        $this->assertTrue(StudentIdentity::isTripartiteName('  محمد   علي   أحمد  '));
+    }
+
     public function test_phone_normalization_strips_spaces(): void
     {
         $this->assertSame('0597158835', StudentIdentity::normalizePhone('059 715 8835'));

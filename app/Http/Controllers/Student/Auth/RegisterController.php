@@ -8,6 +8,7 @@ use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use App\Rules\TripartiteFullName;
 use Illuminate\Validation\Rule;
 use App\Models\Admin;
 use App\Notifications\NewStudentRegisteredNotification;
@@ -109,8 +110,8 @@ class RegisterController extends Controller
         }
 
         $data = $request->validate([
-            'fullnameAr' => 'required|string|max:255',
-            'fullnameEn' => 'required|string|max:255',
+            'fullnameAr' => ['required', 'string', 'max:255', new TripartiteFullName],
+            'fullnameEn' => ['required', 'string', 'max:255', new TripartiteFullName],
             // A row only blocks re-registration once its owner has verified the
             // email — an abandoned, unverified signup must not lock the address.
             'nationalId' => ['nullable', 'string', 'max:20', Rule::unique('students', 'national_id')->where(fn ($q) => $q->whereNotNull('email_verified_at'))],

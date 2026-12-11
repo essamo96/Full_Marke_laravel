@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Guardian\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Guardian;
 use App\Models\Student;
+use App\Rules\TripartiteFullName;
 use App\Services\OtpService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -30,7 +31,7 @@ class RegisterController extends Controller
     public function register(Request $request, OtpService $otp)
     {
         $data = $request->validate([
-            'childName' => 'required|string|max:255',
+            'childName' => ['required', 'string', 'max:255', new TripartiteFullName],
             'childDob' => 'required|date',
             'childGender' => 'required|in:male,female',
             'fullName' => 'required|string|max:255',

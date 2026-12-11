@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Rules\TripartiteFullName;
 use App\Support\StudentIdentity;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,8 +28,8 @@ class StudentRequest extends FormRequest
         }
 
         return [
-            'full_name_ar' => 'required|string|max:255',
-            'full_name_en' => 'required|string|max:255',
+            'full_name_ar' => ['required', 'string', 'max:255', new TripartiteFullName],
+            'full_name_en' => ['required', 'string', 'max:255', new TripartiteFullName],
             'email' => ['required', 'email', Rule::unique('students', 'email')->ignore($id)],
             'phone' => 'required|string|max:30',
             'password' => $id ? 'nullable|string|min:8' : 'required|string|min:8',

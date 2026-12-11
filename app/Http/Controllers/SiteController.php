@@ -10,6 +10,7 @@ use App\Models\Student;
 use App\Models\News;
 use App\Models\Contact;
 use App\Models\EmailVerificationCode;
+use App\Rules\TripartiteFullName;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -96,8 +97,8 @@ class SiteController extends Controller
     public function storeApplication(Request $request, \App\Actions\SendVerificationCodeAction $sendCodeAction)
     {
         $data = $request->validate([
-            'full_name_en' => 'required|string|max:255',
-            'full_name_ar' => 'required|string|max:255',
+            'full_name_en' => ['required', 'string', 'max:255', new TripartiteFullName],
+            'full_name_ar' => ['required', 'string', 'max:255', new TripartiteFullName],
             // A row only blocks re-application once its owner has verified the
             // email — an abandoned, unverified application (e.g. the student
             // closed the OTP screen by mistake) must not lock the address and

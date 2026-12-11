@@ -343,6 +343,7 @@ return [
     'category_id' => 'Category ID',
     'col_no' => 'Column Number',
     'full_name' => 'Full Name',
+    'tripartite_full_name' => 'The name must contain at least three letter parts (first, father, and family). A dash or diacritics alone are not accepted.',
     'contact_type' => 'Contact Type',
     'message' => 'Message',
     'question' => 'Question',

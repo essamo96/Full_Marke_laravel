@@ -20,11 +20,15 @@
       <div class="row g-3">
         <div class="col-md-6">
           <label class="form-label" data-en="Full Name (English)" data-ar="الاسم الكامل (إنجليزي)">Full Name (English)</label>
-          <input type="text" name="full_name_en" value="{{ old('full_name_en', $student->full_name_en) }}" class="form-control" required>
+          <input type="text" name="full_name_en" id="profileNameEn" value="{{ old('full_name_en', $student->full_name_en) }}" class="form-control @error('full_name_en') is-invalid @enderror" required autocomplete="name">
+          <div class="invalid-feedback" id="profileNameEnError">{{ $errors->first('full_name_en') }}</div>
+          <small class="text-muted" data-en="At least three parts: first, father, family." data-ar="ثلاثة مقاطع على الأقل: الاسم واسم الأب والعائلة.">ثلاثة مقاطع على الأقل: الاسم واسم الأب والعائلة.</small>
         </div>
         <div class="col-md-6">
           <label class="form-label" data-en="Full Name (Arabic)" data-ar="الاسم الكامل (عربي)">Full Name (Arabic)</label>
-          <input type="text" name="full_name_ar" value="{{ old('full_name_ar', $student->full_name_ar) }}" class="form-control" required>
+          <input type="text" name="full_name_ar" id="profileNameAr" value="{{ old('full_name_ar', $student->full_name_ar) }}" class="form-control @error('full_name_ar') is-invalid @enderror" required autocomplete="name">
+          <div class="invalid-feedback" id="profileNameArError">{{ $errors->first('full_name_ar') }}</div>
+          <small class="text-muted" data-en="At least three parts: first, father, family." data-ar="ثلاثة مقاطع على الأقل: الاسم واسم الأب والعائلة.">ثلاثة مقاطع على الأقل: الاسم واسم الأب والعائلة.</small>
         </div>
         <div class="col-md-6">
           <label class="form-label" data-en="Email" data-ar="البريد الإلكتروني">Email</label>
@@ -99,8 +103,12 @@
     var form = document.getElementById('studentProfileForm');
     var phoneInput = document.getElementById('profilePhone');
     var emailInput = document.getElementById('profileEmail');
+    var nameArInput = document.getElementById('profileNameAr');
+    var nameEnInput = document.getElementById('profileNameEn');
     var phoneError = document.getElementById('profilePhoneError');
     var emailError = document.getElementById('profileEmailError');
+    var nameArError = document.getElementById('profileNameArError');
+    var nameEnError = document.getElementById('profileNameEnError');
     var saveBtn = document.getElementById('profileSaveBtn');
     if (!form || !phoneInput || !emailInput) return;
 
@@ -112,6 +120,22 @@
 
     function stripPhone() {
       phoneInput.value = (phoneInput.value || '').replace(/\s+/g, '');
+    }
+
+    function isTripartiteName(value) {
+      var parts = String(value || '').trim().replace(/\s+/g, ' ').split(' ');
+      if (parts.length < 3) return false;
+      return parts.every(function (part) { return /[\p{L}]/u.test(part); });
+    }
+
+    var nameMessage = @json(__('app.tripartite_full_name'));
+
+    function namesAreTripartite() {
+      var arOk = !nameArInput || isTripartiteName(nameArInput.value);
+      var enOk = !nameEnInput || isTripartiteName(nameEnInput.value);
+      if (nameArInput) setFieldState(nameArInput, nameArError, arOk, nameMessage);
+      if (nameEnInput) setFieldState(nameEnInput, nameEnError, enOk, nameMessage);
+      return arOk && enOk;
     }
 
     function setFieldState(input, errorEl, ok, message) {
@@ -168,9 +192,18 @@
     phoneInput.addEventListener('blur', checkUnique);
     emailInput.addEventListener('blur', checkUnique);
 
+    if (nameArInput) nameArInput.addEventListener('input', namesAreTripartite);
+    if (nameEnInput) nameEnInput.addEventListener('input', namesAreTripartite);
+
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       stripPhone();
+      if (!namesAreTripartite()) {
+        if (window.Swal) {
+          Swal.fire({ icon: 'error', title: ar ? 'لا يمكن الحفظ' : 'Cannot save', text: nameMessage });
+        }
+        return;
+      }
       if (saveBtn) saveBtn.disabled = true;
       checkUnique().then(function (state) {
         if (!state.phone || !state.email) {

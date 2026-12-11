@@ -30,7 +30,7 @@
                 <div class="col-md-6">
                   <div class="floating-input-group">
                     <input class="fi-input" type="text" id="childName" name="childName" value="{{ old('childName') }}" placeholder=" " required>
-                    <label class="fi-label" for="childName" data-en="Child's Full Name" data-ar="اسم الطفل الكامل">Child's Full Name</label>
+                    <label class="fi-label" for="childName" data-en="Child's Full Name (3 parts)" data-ar="اسم الطفل الثلاثي">Child's Full Name (3 parts)</label>
                   </div>
                 </div>
                 <div class="col-md-3">

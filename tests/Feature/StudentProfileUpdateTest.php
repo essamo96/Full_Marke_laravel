@@ -16,8 +16,8 @@ class StudentProfileUpdateTest extends TestCase
     public function test_profile_update_strips_phone_spaces_and_records_the_change(): void
     {
         $student = $this->verifiedStudent([
-            'full_name_ar' => 'عاصم',
-            'full_name_en' => 'Asem',
+            'full_name_ar' => 'عاصم ناصر غبن',
+            'full_name_en' => 'Asem Naser Ghaben',
             'phone' => '0597000001',
             'email' => 'asem-profile-'.uniqid().'@example.test',
         ]);
@@ -25,8 +25,8 @@ class StudentProfileUpdateTest extends TestCase
         $this->actingAs($student, 'student')
             ->from(route('student.profile'))
             ->post(route('student.profile.update'), [
-                'full_name_ar' => 'عاصم القاضي',
-                'full_name_en' => 'Asem Alqadi',
+                'full_name_ar' => 'عاصم ناصر القاضي',
+                'full_name_en' => 'Asem Naser Alqadi',
                 'email' => $student->email,
                 'phone' => '059 700 0002',
                 'address' => 'Gaza',
@@ -36,13 +36,13 @@ class StudentProfileUpdateTest extends TestCase
 
         $student->refresh();
         $this->assertSame('0597000002', $student->phone);
-        $this->assertSame('عاصم القاضي', $student->full_name_ar);
+        $this->assertSame('عاصم ناصر القاضي', $student->full_name_ar);
 
         $change = StudentProfileChange::query()->where('student_id', $student->id)->latest('id')->first();
         $this->assertNotNull($change);
         $this->assertEqualsCanonicalizing(['full_name_ar', 'full_name_en', 'phone', 'address'], $change->changed_fields);
-        $this->assertSame('عاصم', $change->old_values['full_name_ar']);
-        $this->assertSame('عاصم القاضي', $change->new_values['full_name_ar']);
+        $this->assertSame('عاصم ناصر غبن', $change->old_values['full_name_ar']);
+        $this->assertSame('عاصم ناصر القاضي', $change->new_values['full_name_ar']);
         $this->assertSame('0597000001', $change->old_values['phone']);
         $this->assertSame('0597000002', $change->new_values['phone']);
     }
@@ -114,6 +114,29 @@ class StudentProfileUpdateTest extends TestCase
             ->assertOk()
             ->assertJsonPath('phone.available', true)
             ->assertJsonPath('email.available', true);
+    }
+
+    public function test_profile_update_rejects_dash_and_two_part_names(): void
+    {
+        $student = $this->verifiedStudent([
+            'full_name_ar' => 'عاصم ناصر غبن',
+            'full_name_en' => 'Asem Naser Ghaben',
+        ]);
+
+        $this->actingAs($student, 'student')
+            ->from(route('student.profile'))
+            ->post(route('student.profile.update'), [
+                'full_name_ar' => '-',
+                'full_name_en' => 'Asem Alqadi',
+                'email' => $student->email,
+                'phone' => $student->phone,
+                'address' => $student->address,
+            ])
+            ->assertRedirect(route('student.profile'))
+            ->assertSessionHasErrors(['full_name_ar', 'full_name_en']);
+
+        $this->assertSame('عاصم ناصر غبن', $student->fresh()->full_name_ar);
+        $this->assertSame(0, StudentProfileChange::query()->where('student_id', $student->id)->count());
     }
 
     public function test_admin_profile_updates_screen_requires_permission_and_shows_old_and_new_values(): void

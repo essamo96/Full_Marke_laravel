@@ -272,8 +272,24 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Handle Registration Form via AJAX
     if (regForm) {
+        function isTripartiteName(value) {
+            var parts = String(value || '').trim().replace(/\s+/g, ' ').split(' ');
+            if (parts.length < 3) return false;
+            return parts.every(function (part) { return /[\p{L}]/u.test(part); });
+        }
+
         regForm.addEventListener('submit', function(e) {
             e.preventDefault();
+            var nameAr = (document.getElementById('applyNameAr') || {}).value || '';
+            var nameEn = (document.getElementById('applyNameEn') || {}).value || '';
+            if (!isTripartiteName(nameAr) || !isTripartiteName(nameEn)) {
+                Swal.fire({
+                    icon: 'error',
+                    title: document.documentElement.lang === 'ar' ? 'خطأ' : 'Error',
+                    text: @json(__('app.tripartite_full_name')),
+                });
+                return;
+            }
             const originalContent = submitBtn.innerHTML;
             submitBtn.disabled = true;
             submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> <span data-en="Processing..." data-ar="جاري المعالجة...">Processing...</span>';

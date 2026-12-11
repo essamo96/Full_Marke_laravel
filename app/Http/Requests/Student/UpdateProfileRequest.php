@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Student;
 
+use App\Rules\TripartiteFullName;
 use App\Support\StudentIdentity;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -33,8 +34,8 @@ class UpdateProfileRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'full_name_en' => ['required', 'string', 'max:255'],
-            'full_name_ar' => ['required', 'string', 'max:255'],
+            'full_name_en' => ['required', 'string', 'max:255', new TripartiteFullName],
+            'full_name_ar' => ['required', 'string', 'max:255', new TripartiteFullName],
             'email' => ['required', 'email', 'max:255'],
             'phone' => ['required', 'string', 'max:30'],
             'address' => ['nullable', 'string'],
@@ -62,11 +63,6 @@ class UpdateProfileRequest extends FormRequest
                 $student = $this->user('student');
                 if (! $student) {
                     return;
-                }
-
-                if (StudentIdentity::isBlankName($this->input('full_name_ar'))
-                    && StudentIdentity::isBlankName($this->input('full_name_en'))) {
-                    $validator->errors()->add('full_name_ar', 'أدخل اسماً واضحاً بالعربية أو الإنجليزية.');
                 }
 
                 if (StudentIdentity::emailTaken((string) $this->input('email'), (int) $student->id)) {

@@ -32,6 +32,38 @@ class StudentIdentity
         return $stripped === null || $stripped === '';
     }
 
+    /**
+     * Full student names must have at least three whitespace-separated parts,
+     * and every part must contain a letter so "-", diacritics-only, and
+     * two-word names are rejected.
+     */
+    public static function isTripartiteName(?string $name): bool
+    {
+        $normalized = trim(preg_replace('/[\s\p{Z}]+/u', ' ', (string) $name) ?? '');
+        if ($normalized === '') {
+            return false;
+        }
+
+        $parts = explode(' ', $normalized);
+        if (count($parts) < 3) {
+            return false;
+        }
+
+        foreach ($parts as $part) {
+            $letters = preg_replace('/[^\p{L}]/u', '', $part) ?? '';
+            if ($letters === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static function tripartiteNameMessage(): string
+    {
+        return __('app.tripartite_full_name');
+    }
+
     public static function displayName(Student $student): string
     {
         $preferred = app()->getLocale() === 'ar'

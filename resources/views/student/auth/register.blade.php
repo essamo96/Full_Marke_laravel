@@ -49,7 +49,7 @@
                 <div class="col-md-6">
                   <div class="floating-input-group">
                     <input class="fi-input" type="text" id="fullnameAr" name="fullnameAr" value="{{ old('fullnameAr') }}" placeholder=" " required autocomplete="name">
-                    <label class="fi-label" for="fullnameAr" data-en="Full Name (Arabic)" data-ar="الاسم الرباعي بالعربية">Full Name (Arabic)</label>
+                    <label class="fi-label" for="fullnameAr" data-en="Full Name (Arabic)" data-ar="الاسم الثلاثي بالعربية">Full Name (Arabic)</label>
                     <i class="bi bi-person fi-icon"></i>
                   </div>
                 </div>
@@ -451,9 +451,25 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function isTripartiteName(value) {
+        var parts = String(value || '').trim().replace(/\s+/g, ' ').split(' ');
+        if (parts.length < 3) return false;
+        return parts.every(function (part) { return /[\p{L}]/u.test(part); });
+    }
+
     // Handle Registration Form via AJAX
     regForm.addEventListener('submit', function(e) {
         e.preventDefault();
+        var nameAr = (document.getElementById('fullnameAr') || {}).value || '';
+        var nameEn = (document.getElementById('fullnameEn') || {}).value || '';
+        if (!isTripartiteName(nameAr) || !isTripartiteName(nameEn)) {
+            Swal.fire({
+                icon: 'error',
+                title: document.documentElement.lang === 'ar' ? 'خطأ' : 'Error',
+                text: @json(__('app.tripartite_full_name')),
+            });
+            return;
+        }
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> <span data-en="Processing..." data-ar="جاري المعالجة...">Processing...</span>';
 

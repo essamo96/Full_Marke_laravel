@@ -28,12 +28,16 @@
                                         <div class="col-md-6">
                                             <label class="p-2 required">الاسم الكامل (عربي)</label>
                                             <input type="text" name="full_name_ar" value="{{ old('full_name_ar', $info->full_name_ar ?? '') }}"
-                                                class="form-control" required>
+                                                class="form-control @error('full_name_ar') is-invalid @enderror" required>
+                                            <div class="form-text">ثلاثة مقاطع حرفية على الأقل (الاسم واسم الأب والعائلة).</div>
+                                            @error('full_name_ar') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                                         </div>
                                         <div class="col-md-6">
                                             <label class="p-2 required">الاسم الكامل (انجليزي)</label>
                                             <input type="text" name="full_name_en" value="{{ old('full_name_en', $info->full_name_en ?? '') }}"
-                                                class="form-control" required>
+                                                class="form-control @error('full_name_en') is-invalid @enderror" required>
+                                            <div class="form-text">At least three letter parts (first, father, family).</div>
+                                            @error('full_name_en') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                                         </div>
                                     </div>
                                     <div class="row mb-3">
