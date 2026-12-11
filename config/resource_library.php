@@ -99,15 +99,16 @@ return [
     |
     | Two HLS renditions. Default encoder.mode is sequential (one FFmpeg
     | process per rendition) for shared hosting. Encoder flags live here so
-    | the job never hardcodes bitrates or GOP length. `connection` should be
-    | `database_videos` (see config/queue.php) so retry_after outlives the
-    | four-hour timeout; leave it empty in tests.
+    | the job never hardcodes bitrates or GOP length. `connection` defaults
+    | to `database_videos` (see config/queue.php) so retry_after outlives the
+    | four-hour timeout. phpunit.xml sets VIDEO_QUEUE_CONNECTION empty so
+    | tests stay on the sync driver.
     |
     */
     'video' => [
         'enabled' => filter_var(env('VIDEO_TRANSCODE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
         'queue' => env('VIDEO_QUEUE', 'videos'),
-        'connection' => env('VIDEO_QUEUE_CONNECTION') ?: null,
+        'connection' => env('VIDEO_QUEUE_CONNECTION', 'database_videos') ?: null,
         'timeout' => (int) env('VIDEO_TRANSCODE_TIMEOUT', 4 * 3600),
         'tries' => 2,
         'keep_original' => true,
@@ -136,7 +137,7 @@ return [
             'threads' => (int) env('VIDEO_THREADS', 2),
             'filter_threads' => (int) env('VIDEO_FILTER_THREADS', 1),
             'rc_lookahead' => (int) env('VIDEO_RC_LOOKAHEAD', 20),
-            'preset' => env('VIDEO_PRESET', 'medium'),
+            'preset' => env('VIDEO_PRESET', 'veryfast'),
             'mode' => env('VIDEO_TRANSCODE_MODE', 'sequential'),
             'nice' => (int) env('VIDEO_NICE', 10),
         ],
@@ -147,7 +148,7 @@ return [
             // 8-bit 4:2:0: width and height MUST be even. The filter graph
             // (HlsTranscodeCommandBuilder) force-evenifies and setsar=1.
             'pix_fmt' => 'yuv420p',
-            'preset' => env('VIDEO_PRESET', 'medium'),
+            'preset' => env('VIDEO_PRESET', 'veryfast'),
             'max_fps' => 30,
             'keyframe_seconds' => 4,
             'force_key_frames' => 'expr:gte(t,n_forced*4)',

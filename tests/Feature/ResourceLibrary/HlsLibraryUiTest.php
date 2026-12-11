@@ -7,6 +7,7 @@ use App\Jobs\ProcessLessonVideo;
 use App\Services\ResourceLibrary\LibraryHealth;
 use App\Services\ResourceLibrary\ResourceCatalog;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
@@ -148,10 +149,59 @@ class HlsLibraryUiTest extends TestCase
     {
         config(['resource_library.video.enabled' => false]);
 
-        $this->artisan('library:doctor')
-            ->assertSuccessful()
-            ->expectsOutputToContain('Video / HLS')
-            ->expectsOutputToContain('disabled');
+        $code = Artisan::call('library:doctor');
+        $output = Artisan::output();
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('Video / HLS', $output);
+        $this->assertStringContainsString('disabled', $output);
+        $this->assertStringContainsString('upload_max_filesize', $output);
+        $this->assertStringContainsString('post_max_size', $output);
+        $this->assertStringContainsString('max_execution_time', $output);
+        $this->assertStringContainsString('hls_status', $output);
+        $this->assertStringContainsString('none=', $output);
+        $this->assertStringContainsString('queued=', $output);
+        $this->assertStringContainsString('processing=', $output);
+        $this->assertStringContainsString('ready=', $output);
+        $this->assertStringContainsString('failed=', $output);
+    }
+
+    public function test_doctor_warns_loudly_when_video_queue_falls_back_to_short_retry_after(): void
+    {
+        config([
+            'resource_library.video.enabled' => true,
+            'resource_library.video.connection' => 'database',
+        ]);
+
+        $code = Artisan::call('library:doctor');
+        $output = Artisan::output();
+
+        $this->assertNotSame(0, $code, $output);
+        $this->assertStringContainsString('VIDEO_QUEUE_CONNECTION is not database_videos', $output);
+        $this->assertStringContainsString('retry_after (90s)', $output);
+        $this->assertStringContainsString('marked failed/stalled', $output);
+    }
+
+    public function test_doctor_reports_queued_hls_when_no_videos_worker_is_listening(): void
+    {
+        $s = $this->scenario();
+        $this->makeResource($s, $s['lesson1'], [$s['groupA']], [
+            'type' => 'video',
+            'url' => 'resources/clip.mp4',
+            'hls_status' => HlsStatus::Queued,
+        ]);
+
+        config([
+            'resource_library.video.enabled' => true,
+            'resource_library.video.connection' => 'database_videos',
+        ]);
+
+        Artisan::call('library:doctor');
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('queued=', $output, $output);
+        $this->assertStringContainsString('no worker is listening to the `videos` queue', $output, $output);
+        $this->assertStringContainsString('queue:work database_videos --queue=videos --timeout=14500', $output, $output);
     }
 
     public function test_doctor_warns_when_app_url_is_http_and_rp_id_mismatches(): void
@@ -165,8 +215,8 @@ class HlsLibraryUiTest extends TestCase
         $this->assertSame('http://wrong.example', (string) config('app.url'));
         $this->assertSame('academy.example.com', (string) config('passkeys.relying_party_id'));
 
-        $code = \Illuminate\Support\Facades\Artisan::call('library:doctor');
-        $output = \Illuminate\Support\Facades\Artisan::output();
+        $code = Artisan::call('library:doctor');
+        $output = Artisan::output();
 
         $this->assertSame(0, $code, $output);
         $this->assertStringContainsString('WebAuthn', $output, $output);

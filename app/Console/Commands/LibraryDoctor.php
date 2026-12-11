@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\HlsStatus;
 use App\Services\ResourceLibrary\IncomingUploads;
 use App\Services\ResourceLibrary\ResourceFileStore;
 use App\Services\Video\FfmpegErrorClassifier;
@@ -13,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -32,6 +34,14 @@ class LibraryDoctor extends Command
         {--encode-test : run a 2s lavfi encode with production encoder settings}';
 
     protected $description = 'Check the server settings the resource library depends on (uploads, storage, FFmpeg, videos worker, scheduler)';
+
+    private const MERGE_EXECUTION_SECONDS = 300;
+
+    private const CHUNK_INPUT_SECONDS = 120;
+
+    private const VIDEO_WORKER_TIMEOUT_PADDING = 100;
+
+    private const VIDEO_RETRY_AFTER_PADDING = 200;
 
     private int $errors = 0;
 
@@ -65,12 +75,28 @@ class LibraryDoctor extends Command
         $chunk = UploadLimits::chunkBytes();
         $uploadMax = UploadLimits::iniBytes('upload_max_filesize');
         $postMax = UploadLimits::iniBytes('post_max_size');
+        $requiredBody = $configured + UploadLimits::MARGIN_BYTES;
+        $minBody = UploadLimits::MIN_CHUNK_BYTES + UploadLimits::MARGIN_BYTES;
 
         $this->row('upload_max_filesize', UploadLimits::human($uploadMax));
         $this->row('post_max_size', UploadLimits::human($postMax));
         $this->row('configured chunk', UploadLimits::human($configured));
         $this->row('chunk used by the browser', UploadLimits::human($chunk));
+        $this->row('one-chunk request needs', UploadLimits::human($requiredBody).' (chunk + '.UploadLimits::human(UploadLimits::MARGIN_BYTES).' multipart margin)');
         $this->row('largest file accepted', UploadLimits::human(UploadLimits::maxFileBytes()));
+
+        foreach (['upload_max_filesize' => $uploadMax, 'post_max_size' => $postMax] as $ini => $bytes) {
+            if ($bytes === null) {
+                continue;
+            }
+            if ($bytes < $minBody) {
+                $this->error("  ✗ {$ini} (".UploadLimits::human($bytes).') cannot accept even the minimum chunk ('.UploadLimits::human($minBody).').');
+                $this->errors++;
+            } elseif ($bytes < $requiredBody) {
+                $this->warn("  ! {$ini} (".UploadLimits::human($bytes).') is below one configured chunk ('.UploadLimits::human($requiredBody).'). The browser will send smaller chunks.');
+                $this->warnings++;
+            }
+        }
 
         if ($uploadMax && $postMax && $postMax < $uploadMax) {
             $this->warn('  ! post_max_size is smaller than upload_max_filesize: raise post_max_size to at least upload_max_filesize + 1M.');
@@ -78,21 +104,21 @@ class LibraryDoctor extends Command
         }
         if ($chunk < $configured) {
             $this->warn('  ! PHP limits force smaller chunks than configured (more requests per video). Raise upload_max_filesize/post_max_size to at least '
-                .UploadLimits::human($configured + UploadLimits::MARGIN_BYTES).' for full speed.');
+                .UploadLimits::human($requiredBody).' for full speed.');
             $this->warnings++;
         }
         $this->line('  · the web server must accept a body of '.UploadLimits::human($chunk + UploadLimits::MARGIN_BYTES).' (nginx: client_max_body_size 16M or more).');
 
         $execution = (int) ini_get('max_execution_time');
         $input = (int) ini_get('max_input_time');
-        $this->row('max_execution_time', $execution === 0 ? 'unlimited' : $execution.'s');
+        $this->row('max_execution_time', $execution === 0 ? 'unlimited' : $execution.'s ('.self::MERGE_EXECUTION_SECONDS.'s recommended to merge the last chunk)');
         $this->row('max_input_time', $input <= 0 ? 'unlimited' : $input.'s');
-        if ($execution > 0 && $execution < 120) {
-            $this->warn('  ! max_execution_time < 120s: merging the last chunk of a multi-GB video may time out (300 recommended).');
+        if ($execution > 0 && $execution < self::MERGE_EXECUTION_SECONDS) {
+            $this->warn('  ! max_execution_time < '.self::MERGE_EXECUTION_SECONDS.'s: merging the last chunk of a large video may time out.');
             $this->warnings++;
         }
-        if ($input > 0 && $input < 120) {
-            $this->warn('  ! max_input_time < 120s: one chunk on a slow connection may be cut off.');
+        if ($input > 0 && $input < self::CHUNK_INPUT_SECONDS) {
+            $this->warn('  ! max_input_time < '.self::CHUNK_INPUT_SECONDS.'s: one chunk on a slow connection may be cut off.');
             $this->warnings++;
         }
 
@@ -180,25 +206,7 @@ class LibraryDoctor extends Command
             }
         }
 
-        $queue = (string) config('resource_library.video.queue', 'videos');
-        $connection = (string) (config('resource_library.video.connection') ?: config('queue.default'));
-        $timeout = (int) config('resource_library.video.timeout', 14400);
-        $this->row('queue', $connection.' / '.$queue);
-        $this->row('job timeout', $timeout.'s (worker --timeout should be ≥ this)');
-
-        try {
-            $pending = DB::table('jobs')->where('queue', $queue)->whereNull('reserved_at')->count();
-            $working = DB::table('jobs')->where('queue', $queue)->whereNotNull('reserved_at')->count();
-            $this->row('videos jobs', $working.' running, '.$pending.' waiting');
-            if ($enabled && $pending > 0 && $working === 0) {
-                $this->warn('  ! videos queue has waiting jobs and none reserved. Start one worker:');
-                $this->line("    php artisan queue:work {$connection} --queue={$queue} --timeout=".($timeout + 100).' --tries=2');
-                $this->warnings++;
-            }
-        } catch (Throwable $e) {
-            $this->warn('  ! could not read the jobs table: '.$e->getMessage());
-            $this->warnings++;
-        }
+        $this->videoQueue($enabled);
 
         $free = @disk_free_space($disk->path(''));
         if ($free !== false) {
@@ -207,8 +215,178 @@ class LibraryDoctor extends Command
 
         $encoder = (array) config('resource_library.video.encoder', []);
         $this->row('encoder mode', (string) ($encoder['mode'] ?? 'sequential'));
-        $this->row('encoder preset', (string) ($encoder['preset'] ?? 'medium'));
+        $this->row('encoder preset', (string) ($encoder['preset'] ?? 'veryfast'));
         $this->row('encoder threads', (string) ($encoder['threads'] ?? 2));
+    }
+
+    private function videoQueue(bool $enabled): void
+    {
+        $queue = (string) config('resource_library.video.queue', 'videos');
+        $configuredConnection = config('resource_library.video.connection');
+        $connection = is_string($configuredConnection) && $configuredConnection !== ''
+            ? $configuredConnection
+            : (string) config('queue.default');
+        $timeout = (int) config('resource_library.video.timeout', 14400);
+        $workerTimeout = $timeout + self::VIDEO_WORKER_TIMEOUT_PADDING;
+        $requiredRetryAfter = $timeout + self::VIDEO_RETRY_AFTER_PADDING;
+        $retryAfter = (int) (config("queue.connections.{$connection}.retry_after") ?? 90);
+
+        $this->row('VIDEO_QUEUE_CONNECTION', is_string($configuredConnection) && $configuredConnection !== ''
+            ? $configuredConnection
+            : '(empty → '.$connection.')');
+        $this->row('queue', $connection.' / '.$queue);
+        $this->row('job timeout', $timeout.'s');
+        $this->row('worker --timeout', $workerTimeout.'s (must stay below retry_after)');
+        $this->row('retry_after', $retryAfter.'s on connection '.$connection);
+
+        if ($enabled && $connection !== 'database_videos') {
+            $this->error('  ✗ VIDEO_QUEUE_CONNECTION is not database_videos (resolved: '.$connection.').');
+            $this->line('    The default `database` connection uses retry_after=90s. A 4h FFmpeg job is then marked stalled and retried while the first process is still running.');
+            $this->line('    Set VIDEO_QUEUE_CONNECTION=database_videos in .env, then php artisan config:clear && config:cache.');
+            $this->warnings++;
+        }
+
+        if ($enabled && $retryAfter > 0 && $retryAfter < $requiredRetryAfter) {
+            $this->error('  ✗ retry_after ('.$retryAfter.'s) is shorter than the job timeout ('.$timeout.'s) + padding. Long FFmpeg jobs will be marked failed/stalled.');
+            $this->line("    Use database_videos (DB_VIDEOS_QUEUE_RETRY_AFTER={$requiredRetryAfter}) and restart the videos worker.");
+            $this->errors++;
+        }
+
+        $pending = 0;
+        $working = 0;
+        $process = null;
+
+        try {
+            $pending = DB::table('jobs')->where('queue', $queue)->whereNull('reserved_at')->count();
+            $working = DB::table('jobs')->where('queue', $queue)->whereNotNull('reserved_at')->count();
+            $this->row('videos jobs', $working.' reserved, '.$pending.' waiting');
+
+            $process = $this->queueWorkerProcess($connection, $queue);
+            if ($working > 0) {
+                $this->row('videos worker', 'active ('.$working.' reserved job(s) on `'.$queue.'`)');
+            } elseif ($process === true) {
+                $this->row('videos worker', 'process listening to '.$connection.' / '.$queue);
+            } elseif ($process === false) {
+                $this->row('videos worker', 'no queue:work process matched');
+            } else {
+                $this->row('videos worker', 'idle / cannot confirm a listener from this OS');
+            }
+        } catch (Throwable $e) {
+            $this->warn('  ! could not read the jobs table: '.$e->getMessage());
+            $this->warnings++;
+        }
+
+        $hlsCounts = $this->hlsStatusBreakdown();
+        $this->videoWorkerHint($enabled, $connection, $queue, $workerTimeout, $pending, $working, $hlsCounts, $process ?? null);
+    }
+
+    /**
+     * @param  array<string, int>  $hlsCounts
+     */
+    private function videoWorkerHint(
+        bool $enabled,
+        string $connection,
+        string $queue,
+        int $workerTimeout,
+        int $pending,
+        int $working,
+        array $hlsCounts = [],
+        ?bool $processListening = null,
+    ): void {
+        if (! $enabled) {
+            return;
+        }
+
+        $queued = (int) ($hlsCounts[HlsStatus::Queued->value] ?? 0);
+        $processing = (int) ($hlsCounts[HlsStatus::Processing->value] ?? 0);
+        $needsWorker = $pending > 0 || $queued > 0 || $processing > 0;
+
+        if ($working > 0 || $processListening === true) {
+            return;
+        }
+
+        if (! $needsWorker) {
+            $this->line("  · keep one worker running: php artisan queue:work {$connection} --queue={$queue} --timeout={$workerTimeout} --sleep=5 --tries=2 --max-time=3600");
+
+            return;
+        }
+
+        $this->error('  ✗ no worker is listening to the `'.$queue.'` queue, but work is waiting (jobs: '.$pending.', hls queued: '.$queued.', processing: '.$processing.').');
+        $this->line('    Start exactly one dedicated worker (numprocs=1 — a global flock serializes FFmpeg):');
+        $this->line("    php artisan queue:work {$connection} --queue={$queue} --timeout={$workerTimeout} --sleep=5 --tries=2 --max-time=3600");
+        $this->warnings++;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function hlsStatusBreakdown(): array
+    {
+        if (! Schema::hasColumn('subject_resources', 'hls_status')) {
+            $this->error('  ✗ subject_resources.hls_status is missing. Run: php artisan migrate');
+            $this->errors++;
+
+            return [];
+        }
+
+        try {
+            $raw = DB::table('subject_resources')
+                ->select('hls_status')
+                ->selectRaw('COUNT(*) as aggregate')
+                ->groupBy('hls_status')
+                ->pluck('aggregate', 'hls_status');
+        } catch (Throwable $e) {
+            $this->warn('  ! could not count hls_status: '.$e->getMessage());
+            $this->warnings++;
+
+            return [];
+        }
+
+        $counts = array_fill_keys(array_map(fn (HlsStatus $s) => $s->value, HlsStatus::cases()), 0);
+        foreach ($raw as $status => $n) {
+            $key = $status === null || $status === '' ? HlsStatus::None->value : (string) $status;
+            if (! array_key_exists($key, $counts)) {
+                $counts[$key] = 0;
+            }
+            $counts[$key] += (int) $n;
+        }
+
+        $parts = [];
+        foreach (HlsStatus::cases() as $status) {
+            $parts[] = $status->value.'='.$counts[$status->value];
+        }
+        $this->row('hls_status', implode('  ', $parts));
+
+        return $counts;
+    }
+
+    /**
+     * True when a matching queue:work process is visible, false when the scan ran
+     * and found none, null when this OS cannot tell.
+     */
+    private function queueWorkerProcess(string $connection, string $queue): ?bool
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return null;
+        }
+
+        $haystack = $this->shellText(['bash', '-lc', 'ps -eo args='])
+            ?? $this->shellText(['ps', '-eo', 'args=']);
+
+        if ($haystack === null) {
+            return null;
+        }
+
+        foreach (preg_split('/\r\n|\r|\n/', $haystack) ?: [] as $line) {
+            if (! str_contains($line, 'queue:work')) {
+                continue;
+            }
+            if (str_contains($line, $connection) && str_contains($line, $queue)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function encodeTest(MediaBinaries $binaries): void
