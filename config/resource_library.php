@@ -78,6 +78,24 @@ return [
         'encrypted_extensions' => ['mp4', 'mov', 'mkv', 'webm'],
         'orphan_grace_hours' => (int) env('LIBRARY_ORPHAN_GRACE_HOURS', 168),
         'keepalive_seconds' => 300,
+
+        /*
+         * The admin's browser shrinks a video to H.264/AAC (max_height, video_bitrate) before it is
+         * uploaded, with WebCodecs (public/assets/vendor/mediabunny). The server then stream-copies
+         * that file as the "high" rendition instead of encoding it. A file that is already H.264 at
+         * or under max_height and skip_below_bitrate is sent as it is, and so is any file the browser
+         * cannot convert or that would not come out at least `min_saving` smaller.
+         */
+        'browser_compress' => [
+            'enabled' => filter_var(env('LIBRARY_BROWSER_COMPRESS', true), FILTER_VALIDATE_BOOLEAN),
+            'max_height' => (int) env('LIBRARY_BROWSER_COMPRESS_HEIGHT', 720),
+            'video_bitrate' => (int) env('LIBRARY_BROWSER_COMPRESS_BITRATE', 1_500_000),
+            'audio_bitrate' => 96_000,
+            'max_fps' => 30,
+            'skip_below_bitrate' => 2_500_000,
+            'min_saving' => 0.2,
+            'memory_limit_bytes' => 600 * 1024 * 1024,
+        ],
     ],
 
     /*
@@ -153,6 +171,16 @@ return [
             'keyframe_seconds' => 4,
             'force_key_frames' => 'expr:gte(t,n_forced*4)',
             'sc_threshold' => 0,
+        ],
+        /*
+         * A source that is already H.264 8-bit 4:2:0 at a rendition's height and
+         * within its bitrate ceiling (× tolerance) is packaged into HLS without
+         * re-encoding — seconds instead of minutes. The browser-side compressor
+         * produces exactly such files.
+         */
+        'copy' => [
+            'enabled' => filter_var(env('VIDEO_COPY_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+            'bitrate_tolerance' => 1.3,
         ],
         'renditions' => [
             'low' => [

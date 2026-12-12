@@ -35,10 +35,90 @@ final class HlsTranscodeCommandBuilder
         ?array $encoderOverride = null,
     ): HlsFfmpegPlan {
         $encoder = $this->encoder($encoderOverride);
+        $layout = $this->layout($probe);
 
-        return $encoder['mode'] === 'single_pass'
+        $singlePass = $encoder['mode'] === 'single_pass'
+            && count($layout) === 2
+            && ! in_array(true, array_column($layout, 'copy'), true);
+
+        return $singlePass
             ? $this->buildSinglePass($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder)
-            : $this->buildSequential($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder);
+            : $this->buildSequential($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder, $layout);
+    }
+
+    /**
+     * Which renditions to produce, at what height, and whether the source video
+     * can be copied into HLS as-is. A rendition no taller than one already kept
+     * is dropped (a 360p source gets one rendition, not two identical ones).
+     * Copied renditions come first: they finish in seconds and make the lesson
+     * playable while the encoded ones run.
+     *
+     * @return array<string, array{height:int, copy:bool}>
+     */
+    public function layout(VideoProbe $probe): array
+    {
+        $ids = array_keys((array) ($this->config['renditions'] ?? ['low' => [], 'high' => []]));
+        if ($ids === []) {
+            $ids = ['low', 'high'];
+        }
+
+        $outputFps = $this->outputFps($probe);
+        $kept = [];
+        $tallest = 0;
+
+        foreach ($ids as $id) {
+            $cfg = (array) ($this->config['renditions'][$id] ?? []);
+            $useCrf = array_key_exists('crf', $cfg);
+            $height = $this->cappedEvenHeight($probe->height, (int) ($cfg['height'] ?? ($useCrf ? 1080 : 480)));
+            if ($kept !== [] && $height <= $tallest) {
+                continue;
+            }
+
+            $kept[$id] = ['height' => $height, 'copy' => $this->canCopy($probe, $cfg, $height, $outputFps)];
+            $tallest = max($tallest, $height);
+        }
+
+        uasort($kept, fn (array $a, array $b) => (int) $b['copy'] <=> (int) $a['copy']);
+
+        return $kept;
+    }
+
+    /**
+     * The source stream already matches what this rendition would encode to:
+     * H.264 8-bit 4:2:0, same height, no fps cap, no rotation, and a bitrate
+     * within the rendition's ceiling.
+     *
+     * @param  array<string, mixed>  $cfg
+     */
+    public function canCopy(VideoProbe $probe, array $cfg, int $height, float $outputFps): bool
+    {
+        $copy = (array) ($this->config['copy'] ?? []);
+        if (! ($copy['enabled'] ?? true)) {
+            return false;
+        }
+
+        if (strtolower((string) $probe->videoCodec) !== 'h264'
+            || ! in_array(strtolower((string) $probe->pixFmt), ['yuv420p', 'yuvj420p'], true)
+            || $probe->avcCodecString() === null
+            || $probe->rotation !== 0) {
+            return false;
+        }
+
+        if ($height !== $probe->height || $probe->height % 2 !== 0 || $probe->width % 2 !== 0) {
+            return false;
+        }
+
+        if ($probe->fps > $outputFps + 0.05) {
+            return false;
+        }
+
+        $ceiling = $this->kToBits((string) ($cfg['maxrate'] ?? $cfg['video_bitrate'] ?? '0'));
+        $bits = $probe->videoBitrate ?? ($probe->bitrate !== null ? $probe->bitrate - ($probe->hasAudio ? 128_000 : 0) : null);
+        if ($ceiling <= 0 || $bits === null || $bits <= 0) {
+            return false;
+        }
+
+        return $bits <= $ceiling * (float) ($copy['bitrate_tolerance'] ?? 1.3);
     }
 
     /**
@@ -64,40 +144,55 @@ final class HlsTranscodeCommandBuilder
     /**
      * @param  array<string, mixed>  $encoder
      */
+    /**
+     * @param  array<string, mixed>  $encoder
+     * @param  array<string, array{height:int, copy:bool}>  $layout
+     */
     private function buildSequential(
         VideoProbe $probe,
         string $inputPath,
         string $tmpDir,
         string $keyInfoPath,
         array $encoder,
+        array $layout,
     ): HlsFfmpegPlan {
-        $ids = array_keys((array) ($this->config['renditions'] ?? ['low' => [], 'high' => []]));
-        if ($ids === []) {
-            $ids = ['low', 'high'];
-        }
-
         $outputFps = $this->outputFps($probe);
         $steps = [];
         $renditions = [];
         $filters = [];
-        $count = count($ids);
 
-        foreach (array_values($ids) as $i => $id) {
-            $cfg = (array) (($this->config['renditions'][$id] ?? []));
+        // a copy is a fraction of an encode's work: weight progress accordingly
+        $weights = array_map(fn (array $l) => $l['copy'] ? 1 : 4, $layout);
+        $totalWeight = max(1, array_sum($weights));
+        $done = 0;
+        $last = array_key_last($layout);
+
+        foreach ($layout as $id => $plan) {
+            $cfg = (array) ($this->config['renditions'][$id] ?? []);
             $useCrf = array_key_exists('crf', $cfg);
-            $height = $this->cappedEvenHeight($probe->height, (int) ($cfg['height'] ?? ($useCrf ? 1080 : 480)));
-            $filter = $this->videoFilter($height, $probe, $outputFps);
-            $meta = $this->renditionMeta($id, $cfg, $probe, $height, $outputFps, $probe->hasAudio);
-            $from = (int) floor(($i / $count) * 100);
-            $to = (int) floor((($i + 1) / $count) * 100);
-            if ($i === $count - 1) {
-                $to = 100;
-            }
+            $height = $plan['height'];
+            $from = (int) floor(($done / $totalWeight) * 100);
+            $done += $weights[$id];
+            $to = $id === $last ? 100 : (int) floor(($done / $totalWeight) * 100);
 
             $args = $this->prefixArgs($inputPath, $probe, $encoder);
-            $args[] = '-filter_complex';
-            $args[] = '[0:v]'.$filter.'[v]';
-            $this->appendVideoStream($args, 0, '[v]', $cfg, $encoder, $outputFps, crf: $useCrf);
+
+            if ($plan['copy']) {
+                $meta = $this->copyMeta($id, $cfg, $probe, $outputFps);
+                $filter = '';
+                $args[] = '-map';
+                $args[] = '0:v:0';
+                $args[] = '-c:v:0';
+                $args[] = 'copy';
+            } else {
+                $meta = $this->renditionMeta($id, $cfg, $probe, $height, $outputFps, $probe->hasAudio);
+                $filter = $this->videoFilter($height, $probe, $outputFps);
+                $args[] = '-filter_complex';
+                $args[] = '[0:v]'.$filter.'[v]';
+                $this->appendVideoStream($args, 0, '[v]', $cfg, $encoder, $outputFps, crf: $useCrf);
+                $filters[] = $filter;
+            }
+
             if ($probe->hasAudio) {
                 $this->appendAudioStream($args, 0, $cfg, $probe, $this->audioInputIndex($inputPath));
             }
@@ -106,14 +201,16 @@ final class HlsTranscodeCommandBuilder
             $steps[] = new HlsEncodeStep(
                 id: $id,
                 arguments: $args,
-                filterComplex: '[0:v]'.$filter.'[v]',
+                filterComplex: $filter === '' ? '' : '[0:v]'.$filter.'[v]',
                 meta: $meta,
                 progressFrom: $from,
                 progressTo: min(99, $to),
             );
             $renditions[$id] = $meta;
-            $filters[] = $filter;
         }
+
+        // master.m3u8 lists variants lowest first, whatever order they were produced in
+        uasort($renditions, fn (array $a, array $b) => $a['height'] <=> $b['height']);
 
         return new HlsFfmpegPlan(
             mode: 'sequential',
@@ -480,6 +577,38 @@ final class HlsTranscodeCommandBuilder
             'video' => $video,
             'audio' => $audio,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $cfg
+     * @return array<string, mixed>
+     */
+    private function copyMeta(string $id, array $cfg, VideoProbe $probe, float $fps): array
+    {
+        $meta = $this->renditionMeta($id, $cfg, $probe, $probe->height, $fps, $probe->hasAudio);
+        $bits = $probe->videoBitrate ?? max(1, (int) $probe->bitrate - ($probe->hasAudio ? 128_000 : 0));
+        $meta['width'] = $probe->width;
+        $meta['video'] = [
+            'copy' => 1,
+            'bitrate' => (int) ceil($bits / 1000).'k',
+            'maxrate' => (int) ceil($bits * 1.25 / 1000).'k',
+        ];
+        $meta['codecs'] = (string) $probe->avcCodecString();
+
+        return $meta;
+    }
+
+    private function kToBits(string $value): int
+    {
+        $value = strtolower(trim($value));
+        if (str_ends_with($value, 'k')) {
+            return (int) round(((float) substr($value, 0, -1)) * 1000);
+        }
+        if (str_ends_with($value, 'm')) {
+            return (int) round(((float) substr($value, 0, -1)) * 1_000_000);
+        }
+
+        return max(0, (int) $value);
     }
 
     private function even(int $value): int

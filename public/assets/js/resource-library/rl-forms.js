@@ -33,9 +33,11 @@
           '<div class="d-flex justify-content-between align-items-center gap-2"><div class="rl-upload-name"></div>' +
           '<button type="button" class="rl-btn rl-btn--sm rl-btn--ghost rl-btn--icon" data-cancel title="إلغاء الرفع"><i class="bi bi-x-lg"></i></button></div>' +
           '<div class="rl-help rl-upload-state mb-0"></div>' +
+          '<button type="button" class="rl-btn rl-btn--sm rl-btn--primary mt-1" data-resume hidden><i class="bi bi-arrow-repeat"></i> استئناف الرفع</button>' +
           '<div class="rl-upload-bar"><div class="rl-upload-fill"></div></div>' +
           '<div class="rl-upload-stats"><span class="rl-pct">0%</span><span class="rl-speed">—</span><span class="rl-eta">—</span><span class="rl-size">—</span></div>' +
           '<div class="rl-hls-steps rl-upload-pipe">' +
+            '<span class="rl-hls-step" data-st="prep" hidden>ضغط على الجهاز</span>' +
             '<span class="rl-hls-step" data-st="up">رفع</span>' +
             '<span class="rl-hls-step" data-st="low">480p إنترنت ضعيف</span>' +
             '<span class="rl-hls-step" data-st="enc">تشفير AES</span>' +
@@ -48,17 +50,30 @@
         onCancel = null;
         api.hide();
       });
+      el.querySelector('[data-resume]').addEventListener('click', function () {
+        const resume = onResume;
+        onResume = null;
+        this.hidden = true;
+        if (resume) resume();
+      });
       return el;
     }
 
+    let onResume = null;
+    let prepStarted = 0;
     const set = function (selector, text) { ensure().querySelector(selector).textContent = text; };
 
     function pipe(stage) {
       const host = ensure();
-      ['up', 'low', 'enc'].forEach(function (id) {
+      ['prep', 'up', 'low', 'enc'].forEach(function (id) {
         const node = host.querySelector('[data-st="' + id + '"]');
         if (!node) return;
         node.classList.remove('is-on', 'is-done');
+        if (id === 'prep') {
+          if (stage === 'prep') node.classList.add('is-on');
+          else if (!node.hidden) node.classList.add('is-done');
+          return;
+        }
         if (stage === 'up' && id === 'up') node.classList.add('is-on');
         if (stage === 'queued') {
           if (id === 'up') node.classList.add('is-done');
@@ -68,14 +83,39 @@
       });
     }
 
+    function reset(name, cancel, compressed) {
+      ensure();
+      clearTimeout(hideTimer);
+      onCancel = cancel || null;
+      onResume = null;
+      el.querySelector('[data-resume]').hidden = true;
+      el.querySelector('[data-st="prep"]').hidden = !compressed;
+      el.classList.remove('is-done', 'is-error', 'is-queued');
+      el.hidden = false;
+      set('.rl-upload-name', name || 'ملف');
+    }
+
     const api = {
-      start: function (name, size, cancel) {
-        ensure();
-        clearTimeout(hideTimer);
-        total = size || 0; lastLoaded = 0; lastTime = Date.now(); rate = 0; onCancel = cancel || null;
-        el.classList.remove('is-done', 'is-error', 'is-queued');
-        el.hidden = false;
-        set('.rl-upload-name', name || 'ملف');
+      /** The video is being shrunk on this device before its upload starts. */
+      preparing: function (name, cancel) {
+        reset(name, cancel, true);
+        prepStarted = Date.now();
+        set('.rl-upload-state', 'جارٍ ضغط الفيديو على جهازك ليصبح الرفع أسرع… أبقِ الصفحة مفتوحة.');
+        pipe('prep');
+        api.prepProgress(0, 0, 0);
+      },
+      prepProgress: function (ratio, sourceSize, estimate) {
+        const pct = Math.min(100, Math.floor(ratio * 100));
+        const elapsed = (Date.now() - prepStarted) / 1000;
+        ensure().querySelector('.rl-upload-fill').style.width = pct + '%';
+        set('.rl-pct', pct + '%');
+        set('.rl-speed', '—');
+        set('.rl-eta', ratio > 0.02 && elapsed > 2 ? RL.formatDuration(elapsed * (1 - ratio) / ratio) : '—');
+        set('.rl-size', sourceSize && estimate ? '\u2066' + RL.formatBytes(sourceSize) + ' → ~' + RL.formatBytes(estimate) + '\u2069' : '—');
+      },
+      start: function (name, size, cancel, compressed) {
+        reset(name, cancel, !!compressed);
+        total = size || 0; lastLoaded = 0; lastTime = Date.now(); rate = 0;
         set('.rl-upload-state', 'جارٍ رفع الملف على أجزاء…');
         pipe('up');
         api.update(0, total);
@@ -112,7 +152,16 @@
       queued: function (text) {
         api.done(text || 'تم الحفظ. التحويل إلى HLS يعمل في الخلفية — يمكنك مغادرة الصفحة');
       },
-      error: function (text) { ensure(); el.hidden = false; el.classList.add('is-error'); set('.rl-upload-state', text || 'فشل الرفع'); },
+      /** `resume`: offered as a button when the upload stopped on a lost connection. */
+      error: function (text, resume) {
+        ensure();
+        clearTimeout(hideTimer);
+        el.hidden = false;
+        el.classList.add('is-error');
+        set('.rl-upload-state', text || 'فشل الرفع');
+        onResume = resume || null;
+        el.querySelector('[data-resume]').hidden = !resume;
+      },
       hide: function () { if (el) el.hidden = true; },
     };
 
@@ -373,7 +422,7 @@
     // ---- source (file / video / link)
     // `owned`: the parked file was uploaded by this form, so closing the form without saving deletes it.
     // An adopted upload (options.upload, from the "uploaded files" panel) is left alone.
-    const upload = { path: null, name: null, size: 0, busy: false, resumable: null, file: null, owned: false, keepalive: null };
+    const upload = { path: null, name: null, size: 0, busy: false, resumable: null, file: null, owned: false, keepalive: null, prep: null };
     const adopted = options.upload || null;
     let saved = false;
 
@@ -389,8 +438,11 @@
     function renderSource() {
       discardParked();
       upload.file = null;
+      stopPrep();
       if (upload.resumable) { try { upload.resumable.cancel(); } catch (e) { /* idle */ } upload.resumable = null; }
       stopKeepalive();
+      upload.busy = false;
+      saveBtn.disabled = false;
 
       let html = '';
       if (adopted && type === adopted.type) {
@@ -471,7 +523,8 @@
       }
     }
 
-    function videoUploadError(file) {
+    /** `ignoreSize`: the file may still be shrunk in the browser, its final size is checked then. */
+    function videoUploadError(file, ignoreSize) {
       const limits = RL.config.upload || {};
       const mode = selectedStorageMode();
       const name = String(file && file.name ? file.name : '').toLowerCase();
@@ -497,40 +550,87 @@
       const max = mode === 'mp4'
         ? (limits.max_mp4_bytes || limits.max_video_bytes)
         : (limits.max_encrypted_bytes || limits.max_video_bytes);
-      if (max && file.size > max) {
+      if (max && file.size > max && !ignoreSize) {
         return 'حجم الفيديو (' + RL.formatBytes(file.size) + ') أكبر من الحد المسموح (' + RL.formatBytes(max) + ').';
       }
       return null;
     }
 
-    function startVideoUpload(file) {
+    function stopPrep() {
+      if (upload.prep) { upload.prep.cancel(); upload.prep = null; }
+    }
+
+    function startVideoUpload(source) {
       if (typeof window.Resumable !== 'function') return RL.toast({ message: 'أداة الرفع المجزّأ غير محمّلة، حدّث الصفحة.', type: 'error' });
 
-      const blocked = videoUploadError(file);
+      const canShrink = !!(RL.VideoPrep && RL.VideoPrep.supported());
+      const blocked = videoUploadError(source, canShrink);
       if (blocked) {
         showVideoError(blocked);
         return RL.toast({ message: blocked, type: 'error', duration: 7000 });
       }
       showVideoError(null);
 
-      const limits = RL.config.upload || {};
-
+      stopPrep();
+      if (upload.resumable) { try { upload.resumable.cancel(); } catch (e) { /* idle */ } upload.resumable = null; }
       discardParked();
-      upload.size = file.size;
+      upload.size = source.size;
       upload.busy = true;
-      sourceHost.querySelector('[data-fname]').textContent = file.name;
+      sourceHost.querySelector('[data-fname]').textContent = source.name;
       const bar = sourceHost.querySelector('[data-bar]');
       bar.classList.remove('d-none');
       const fill = bar.querySelector('.rl-upload-fill');
       fill.style.width = '0%';
       saveBtn.disabled = true;
-      if (!titleEl.value.trim()) titleEl.value = file.name.replace(/\.[^/.]+$/, '');
+      if (!titleEl.value.trim()) titleEl.value = source.name.replace(/\.[^/.]+$/, '');
+
+      const abandon = function () { stopPrep(); stopKeepalive(); upload.busy = false; saveBtn.disabled = false; bar.classList.add('d-none'); };
+
+      if (!canShrink) return sendVideo({ file: source, compressed: false, identifier: null }, source, bar, fill, abandon);
+
+      monitor.preparing(source.name, abandon);
+      const job = RL.VideoPrep.prepare(source, {
+        onProgress: function (ratio, estimate) {
+          fill.style.width = Math.floor(ratio * 100) + '%';
+          monitor.prepProgress(ratio, source.size, estimate);
+        },
+      });
+      upload.prep = job;
+      job.promise.then(function (prepared) {
+        if (upload.prep !== job) return;
+        upload.prep = null;
+        const tooBig = videoUploadError(prepared.file);
+        if (tooBig) {
+          abandon();
+          showVideoError(tooBig);
+          monitor.error(tooBig);
+          return RL.toast({ message: tooBig, type: 'error', duration: 7000 });
+        }
+        sendVideo(prepared, source, bar, fill, abandon);
+      }, function (err) {
+        if (upload.prep !== job) return;
+        upload.prep = null;
+        abandon();
+        if (!err || !err.cancelled) monitor.error('تعذّر تجهيز الفيديو — أعد اختيار الملف.');
+      });
+    }
+
+    /** Chunked upload of the (possibly shrunk) file; chunks already on the server are skipped. */
+    function sendVideo(prepared, source, bar, fill, abandon) {
+      const limits = RL.config.upload || {};
+      const file = prepared.file;
+      const identifier = prepared.identifier
+        || (RL.VideoPrep ? RL.VideoPrep.identifierFor(file, false) : file.size + '-' + file.name.replace(/[^0-9a-zA-Z_-]/g, ''));
+      upload.size = file.size;
+      fill.style.width = '0%';
 
       const r = new window.Resumable({
         target: RL.url('upload-chunk'),
         chunkSize: limits.chunk_bytes || 5 * 1024 * 1024,
         simultaneousUploads: 3,
-        testChunks: false,
+        // ask first: after a lost connection or a reload, chunks the server already holds are not sent again
+        testChunks: true,
+        generateUniqueIdentifier: function () { return identifier; },
         maxChunkRetries: 8,
         chunkRetryInterval: 3000,
         // too big / refused / rejected file: retrying the same chunk cannot help
@@ -542,11 +642,19 @@
       upload.resumable = r;
 
       // a long upload must not outlive the session: touch it regularly and pick up a renewed token
-      stopKeepalive();
-      upload.keepalive = setInterval(function () { RL.refreshCsrf().catch(function () { /* next tick */ }); }, (limits.keepalive_seconds || 300) * 1000);
+      function keepAlive() {
+        stopKeepalive();
+        upload.keepalive = setInterval(function () { RL.refreshCsrf().catch(function () { /* next tick */ }); }, (limits.keepalive_seconds || 300) * 1000);
+      }
+      keepAlive();
+
+      const cancel = function () { try { r.cancel(); } catch (e) { /* idle */ } abandon(); };
+      const savedNote = prepared.compressed
+        ? ' (ضُغط على جهازك من ' + RL.formatBytes(source.size) + ' إلى ' + RL.formatBytes(file.size) + ')'
+        : '';
 
       r.on('fileAdded', function () {
-        monitor.start(file.name, file.size, function () { r.cancel(); stopKeepalive(); upload.busy = false; saveBtn.disabled = false; bar.classList.add('d-none'); });
+        monitor.start(file.name, file.size, cancel, prepared.compressed);
         r.upload();
       });
       r.on('fileProgress', function () {
@@ -567,10 +675,11 @@
         upload.busy = false;
         fill.style.width = '100%';
         saveBtn.disabled = false;
+        if (prepared.cacheKey && upload.path) RL.VideoPrep.forget(prepared.cacheKey);
         const mp4Mode = storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value === 'mp4';
-        monitor.done(mp4Mode
+        monitor.done((mp4Mode
           ? 'تم الرفع — اضغط حفظ ليُحفظ كملف MP4 دون تحويل HLS'
-          : 'تم الرفع — اضغط حفظ. التحويل إلى HLS يبدأ بعد الحفظ في الخلفية');
+          : 'تم الرفع — اضغط حفظ. التحويل إلى HLS يبدأ بعد الحفظ في الخلفية') + savedNote);
       });
       r.on('fileError', function (f, response) {
         let data = {};
@@ -578,7 +687,14 @@
         stopKeepalive();
         upload.busy = false; saveBtn.disabled = false;
         const reason = data.errors ? Object.keys(data.errors).map(function (k) { return data.errors[k][0]; }).join(' — ') : data.message;
-        monitor.error(reason || 'تعذّر رفع الفيديو — تحقق من الاتصال ثم أعد اختيار الملف.');
+        if (reason) return monitor.error(reason);
+        // no answer from the server: the parts already sent stay there, carry on from where it stopped
+        monitor.error('انقطع الاتصال أثناء الرفع. ما رُفع محفوظ — اضغط «استئناف الرفع» عند عودة الاتصال، أو أعد اختيار الملف نفسه لاحقاً.', function () {
+          upload.busy = true; saveBtn.disabled = true;
+          keepAlive();
+          monitor.start(file.name, file.size, cancel, prepared.compressed);
+          RL.refreshCsrf().catch(function () { /* the chunks retry */ }).then(function () { f.retry(); });
+        });
       });
       r.addFile(file);
     }
@@ -681,6 +797,7 @@
     modal.el.addEventListener('hidden.bs.modal', function () {
       if (picker) picker.destroy();
       if (audience) audience.destroy();
+      if (upload.prep) { stopPrep(); monitor.hide(); }
       if (upload.resumable && upload.busy) { try { upload.resumable.cancel(); } catch (e) { /* idle */ } monitor.hide(); }
       stopKeepalive();
       if (!saved) discardParked();

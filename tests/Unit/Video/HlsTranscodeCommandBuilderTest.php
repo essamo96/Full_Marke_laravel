@@ -39,7 +39,7 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame('2', $this->valueAfter($high, '-threads:v:0'));
         $this->assertSame('1', $this->valueAfter($low, '-filter_threads'));
         $this->assertStringContainsString('threads=2:lookahead-threads=1:rc-lookahead=20', (string) $this->valueAfter($low, '-x264-params:v:0'));
-        $this->assertSame('medium', $this->valueAfter($low, '-preset:v:0'));
+        $this->assertSame(config('resource_library.video.encoder.preset'), $this->valueAfter($low, '-preset:v:0'));
         $this->assertSame('main', $this->valueAfter($low, '-profile:v:0'));
         $this->assertSame('yuv420p', $this->valueAfter($low, '-pix_fmt:v:0'));
         $this->assertSame('30', $this->valueAfter($low, '-r:v:0'));
@@ -79,18 +79,107 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame(1280, $plan->renditions['high']['width']);
     }
 
-    public function test_360p_source_keeps_both_renditions_at_360_with_low_bitrate(): void
+    public function test_360p_source_gets_a_single_rendition_instead_of_two_identical_ones(): void
     {
         $plan = $this->plan($this->probe(640, 360, 24));
 
+        $this->assertSame(['low'], array_keys($plan->renditions));
+        $this->assertCount(1, $plan->steps);
         $this->assertSame(360, $plan->renditions['low']['height']);
-        $this->assertSame(360, $plan->renditions['high']['height']);
         $this->assertSame('600k', $this->valueAfter($plan->steps[0]->arguments, '-b:v:0'));
-        $this->assertSame('21', $this->valueAfter($plan->steps[1]->arguments, '-crf:v:0'));
         $this->assertEqualsWithDelta(24.0, $plan->outputFps, 0.01);
         $this->assertSame('96', $this->valueAfter($plan->steps[0]->arguments, '-g:v:0'));
         $this->assertStringContainsString('min(ih\,360)', $plan->steps[0]->filterComplex);
         $this->assertStringNotContainsString('min(ih\,480)', $plan->steps[0]->filterComplex);
+    }
+
+    public function test_480p_source_drops_the_duplicate_high_rendition(): void
+    {
+        $plan = $this->plan($this->probe(854, 480, 30));
+
+        $this->assertSame(['low'], array_keys($plan->renditions));
+        $this->assertCount(1, $plan->steps);
+    }
+
+    public function test_single_pass_falls_back_to_sequential_when_only_one_rendition_remains(): void
+    {
+        $config = config('resource_library.video');
+        $config['encoder']['mode'] = 'single_pass';
+        $plan = (new HlsTranscodeCommandBuilder($config))
+            ->build($this->probe(640, 360), '/in.mp4', '/tmp/x', '/tmp/x/key.info');
+
+        $this->assertTrue($plan->isSequential());
+        $this->assertSame(['low'], array_keys($plan->renditions));
+    }
+
+    public function test_web_friendly_720p_h264_is_copied_first_and_480p_is_encoded_after(): void
+    {
+        $plan = $this->plan($this->webProbe(1280, 720, videoBitrate: 1_800_000));
+
+        $this->assertSame(['high', 'low'], array_map(fn ($s) => $s->id, $plan->steps));
+        $copy = $plan->steps[0]->arguments;
+        $this->assertSame('copy', $this->valueAfter($copy, '-c:v:0'));
+        $this->assertSame('0:v:0', $this->valueAfter($copy, '-map'));
+        $this->assertNull($this->valueAfter($copy, '-filter_complex'));
+        $this->assertNull($this->valueAfter($copy, '-crf:v:0'));
+        $this->assertSame('aac', $this->valueAfter($copy, '-c:a:0'));
+        $this->assertContains('-hls_key_info_file', $copy);
+        $this->assertSame('', $plan->steps[0]->filterComplex);
+
+        $low = $plan->steps[1]->arguments;
+        $this->assertSame('libx264', $this->valueAfter($low, '-c:v:0'));
+        $this->assertStringContainsString('min(ih\,480)', $plan->steps[1]->filterComplex);
+
+        $this->assertSame(['low', 'high'], array_keys($plan->renditions));
+        $this->assertSame(720, $plan->renditions['high']['height']);
+        $this->assertSame('avc1.64001f', $plan->renditions['high']['codecs']);
+        $this->assertSame('1800k', $plan->renditions['high']['video']['bitrate']);
+        $this->assertLessThan($plan->steps[1]->progressFrom + 1, $plan->steps[0]->progressTo);
+    }
+
+    public function test_low_bitrate_360p_h264_is_copied_without_any_encode(): void
+    {
+        $plan = $this->plan($this->webProbe(640, 360, videoBitrate: 500_000));
+
+        $this->assertCount(1, $plan->steps);
+        $this->assertSame('low', $plan->steps[0]->id);
+        $this->assertSame('copy', $this->valueAfter($plan->steps[0]->arguments, '-c:v:0'));
+        $this->assertSame('64k', $this->valueAfter($plan->steps[0]->arguments, '-b:a:0'));
+    }
+
+    public function test_copy_is_refused_for_high_bitrate_rotation_10bit_or_60fps_sources(): void
+    {
+        $builder = new HlsTranscodeCommandBuilder;
+
+        $this->assertFalse($builder->layout($this->webProbe(1920, 1080, videoBitrate: 17_000_000))['high']['copy']);
+        $this->assertFalse($builder->layout($this->webProbe(1280, 720, rotation: 90))['high']['copy']);
+        $this->assertFalse($builder->layout($this->webProbe(1280, 720, pixFmt: 'yuv420p10le'))['high']['copy']);
+        $this->assertFalse($builder->layout($this->webProbe(1280, 720, fps: 60))['high']['copy']);
+        $this->assertFalse($builder->layout($this->probe(1280, 720))['high']['copy']);
+
+        $config = config('resource_library.video');
+        $config['copy']['enabled'] = false;
+        $this->assertFalse((new HlsTranscodeCommandBuilder($config))->layout($this->webProbe(1280, 720))['high']['copy']);
+    }
+
+    public function test_probe_reads_profile_level_pix_fmt_and_rotation_from_ffprobe_json(): void
+    {
+        $probe = VideoProbe::fromFfprobeJson([
+            'format' => ['duration' => '12.5', 'bit_rate' => '1900000'],
+            'streams' => [
+                [
+                    'codec_type' => 'video', 'codec_name' => 'h264', 'width' => 1280, 'height' => 720,
+                    'avg_frame_rate' => '30/1', 'pix_fmt' => 'yuv420p', 'profile' => 'Main', 'level' => 31,
+                    'bit_rate' => '1750000', 'side_data_list' => [['rotation' => -90]],
+                ],
+                ['codec_type' => 'audio', 'codec_name' => 'aac', 'channels' => 2],
+            ],
+        ]);
+
+        $this->assertSame('yuv420p', $probe->pixFmt);
+        $this->assertSame(1_750_000, $probe->videoBitrate);
+        $this->assertSame(270, $probe->rotation);
+        $this->assertSame('avc1.4d401f', $probe->avcCodecString());
     }
 
     public function test_odd_source_dimensions_become_even_for_libx264(): void
@@ -205,6 +294,32 @@ class HlsTranscodeCommandBuilderTest extends TestCase
             hasAudio: $audio,
             audioChannels: $audio ? 2 : null,
             audioCodec: $audio ? 'aac' : null,
+        );
+    }
+
+    private function webProbe(
+        int $width,
+        int $height,
+        float $fps = 30.0,
+        int $videoBitrate = 1_800_000,
+        string $pixFmt = 'yuv420p',
+        int $rotation = 0,
+    ): VideoProbe {
+        return new VideoProbe(
+            width: $width,
+            height: $height,
+            fps: $fps,
+            duration: 600.0,
+            videoCodec: 'h264',
+            bitrate: $videoBitrate + 96_000,
+            hasAudio: true,
+            audioChannels: 2,
+            audioCodec: 'aac',
+            pixFmt: $pixFmt,
+            profile: 'High',
+            level: 31,
+            videoBitrate: $videoBitrate,
+            rotation: $rotation,
         );
     }
 

@@ -304,13 +304,14 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
                 $this->runStep($step, $duration, $binaries, $resource, $inputAbs, $classifier);
             } catch (HlsTranscodeException $e) {
                 if ($published !== []) {
-                    Log::error("HLS higher rendition failed resource=#{$resource->id} step={$step->id}; 480p stays playable", [
+                    Log::error("HLS rendition failed resource=#{$resource->id} step={$step->id}; published renditions stay playable", [
                         'resource_id' => $resource->id,
                         'step' => $step->id,
+                        'published' => $published,
                         'error' => $e->getMessage(),
                     ]);
                     $resource->forceFill([
-                        'hls_error' => 'الجودة العالية تعذّرت؛ نسخة 480p جاهزة للطلاب.',
+                        'hls_error' => 'تعذّرت إحدى الجودات؛ الجودة المتاحة جاهزة للطلاب.',
                     ])->save();
 
                     return;

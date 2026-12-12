@@ -20,7 +20,33 @@ final readonly class VideoProbe
         public bool $hasAudio,
         public ?int $audioChannels = null,
         public ?string $audioCodec = null,
+        public ?string $pixFmt = null,
+        public ?string $profile = null,
+        public ?int $level = null,
+        public ?int $videoBitrate = null,
+        public int $rotation = 0,
     ) {}
+
+    /**
+     * RFC 6381 codec string of the source H.264 stream ("avc1.64001f"), or null
+     * when the profile or level is unknown.
+     */
+    public function avcCodecString(): ?string
+    {
+        if (strtolower((string) $this->videoCodec) !== 'h264' || $this->level === null || $this->level <= 0) {
+            return null;
+        }
+
+        $prefix = match (strtolower((string) $this->profile)) {
+            'constrained baseline' => '42e0',
+            'baseline' => '4200',
+            'main' => '4d40',
+            'high' => '6400',
+            default => null,
+        };
+
+        return $prefix === null ? null : sprintf('avc1.%s%02x', $prefix, $this->level);
+    }
 
     /**
      * @param  array<string, mixed>  $json  ffprobe -print_format json -show_format -show_streams
@@ -73,7 +99,31 @@ final readonly class VideoProbe
             hasAudio: $audio !== null,
             audioChannels: isset($audio['channels']) ? (int) $audio['channels'] : null,
             audioCodec: isset($audio['codec_name']) ? (string) $audio['codec_name'] : null,
+            pixFmt: isset($video['pix_fmt']) ? (string) $video['pix_fmt'] : null,
+            profile: isset($video['profile']) ? (string) $video['profile'] : null,
+            level: isset($video['level']) && (int) $video['level'] > 0 ? (int) $video['level'] : null,
+            videoBitrate: isset($video['bit_rate']) && (int) $video['bit_rate'] > 0 ? (int) $video['bit_rate'] : null,
+            rotation: self::parseRotation($video),
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $video
+     */
+    public static function parseRotation(array $video): int
+    {
+        $raw = $video['tags']['rotate'] ?? null;
+        foreach ((array) ($video['side_data_list'] ?? []) as $side) {
+            if (is_array($side) && isset($side['rotation'])) {
+                $raw = $side['rotation'];
+            }
+        }
+
+        if ($raw === null || ! is_numeric($raw)) {
+            return 0;
+        }
+
+        return ((int) round((float) $raw) % 360 + 360) % 360;
     }
 
     public static function parseFrameRate(?string $rate): ?float

@@ -97,6 +97,34 @@ class IncomingUploadsTest extends TestCase
         $this->assertSame($s['teacher']->id, $meta['uploaded_by_id']);
     }
 
+    public function test_an_interrupted_upload_reports_the_chunks_already_received(): void
+    {
+        $s = $this->scenario();
+        $first = array_merge($this->chunk('lecture.mp4', 3 * 2048), [
+            'resumableTotalChunks' => 3,
+            'resumableChunkSize' => 2048,
+            'resumableIdentifier' => 'c1a2b3-6144',
+        ]);
+
+        $response = $this->actingAs($s['teacher'], 'teacher')
+            ->post($this->t('upload-chunk'), $first, ['Accept' => 'application/json'])
+            ->assertOk();
+        $this->assertNull($response->json('path'));
+
+        $session = $response->getCookie(config('session.cookie'));
+        $probe = fn (int $number, int $size = 2048) => $this->actingAs($s['teacher'], 'teacher')
+            ->withCookie(config('session.cookie'), $session->getValue())
+            ->get($this->t('upload-chunk.status', array_merge(
+                array_diff_key($first, ['file' => true]),
+                ['resumableChunkNumber' => $number, 'resumableCurrentChunkSize' => $size],
+            )));
+
+        $probe(1)->assertOk();
+        $probe(1, 999)->assertNoContent();
+        $probe(2)->assertNoContent();
+        $probe(3)->assertNoContent();
+    }
+
     public function test_a_file_bigger_than_the_limit_is_refused_on_its_first_chunk(): void
     {
         $s = $this->scenario();

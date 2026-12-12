@@ -42,6 +42,8 @@
     <script>window.RL_CONFIG = @json($config);</script>
     <script src="{{ asset_ver($jsBase.'rl-core.js') }}"></script>
     <script src="{{ asset_ver($jsBase.'rl-panels.js') }}"></script>
+    {{-- loads assets/vendor/mediabunny (MPL-2.0) on demand, only when a video is picked --}}
+    <script src="{{ asset_ver($jsBase.'rl-compress.js') }}"></script>
     <script src="{{ asset_ver($jsBase.'rl-forms.js') }}"></script>
     <script src="{{ asset_ver($jsBase.($mode === 'library' ? 'rl-library.js' : 'rl-manager.js')) }}"></script>
     <script>

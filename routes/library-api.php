@@ -53,6 +53,7 @@ return function (string $controller): void {
     Route::post('subjects/{subject}/resources', [$controller, 'storeResource'])->name('resources.store');
     Route::post('units/{key}/lessons', [$controller, 'storeLesson'])->name('lessons.store');
     Route::post('upload-chunk', [$controller, 'uploadChunk'])->name('upload-chunk');
+    Route::get('upload-chunk', [$controller, 'uploadChunkStatus'])->name('upload-chunk.status');
     Route::delete('upload-chunk', [$controller, 'discardUpload'])->name('upload-chunk.discard');
 
     // ---- uploads parked in incoming/ that no resource uses (admin: all; teacher: their own)

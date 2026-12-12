@@ -60,6 +60,28 @@ final class UploadLimits
             'mp4_extensions' => VideoUploadRules::extensionsFor(SubjectResource::STORAGE_MP4),
             'encrypted_extensions' => VideoUploadRules::extensionsFor(SubjectResource::STORAGE_ENCRYPTED),
             'keepalive_seconds' => max(30, (int) config('resource_library.upload.keepalive_seconds')),
+            'compress' => self::browserCompression(),
+        ];
+    }
+
+    /** Settings of the in-browser video shrink (null when it is switched off). */
+    public static function browserCompression(): ?array
+    {
+        $cfg = (array) config('resource_library.upload.browser_compress', []);
+        if (empty($cfg['enabled'])) {
+            return null;
+        }
+
+        return [
+            'script' => asset_ver('assets/vendor/mediabunny/mediabunny.min.js'),
+            'max_height' => max(240, (int) ($cfg['max_height'] ?? 720)),
+            'video_bitrate' => max(300_000, (int) ($cfg['video_bitrate'] ?? 1_500_000)),
+            'audio_bitrate' => max(48_000, (int) ($cfg['audio_bitrate'] ?? 96_000)),
+            'max_fps' => max(15, (int) ($cfg['max_fps'] ?? 30)),
+            'keyframe_seconds' => max(1, (int) config('resource_library.video.hls_time', 4)),
+            'skip_below_bitrate' => (int) ($cfg['skip_below_bitrate'] ?? 2_500_000),
+            'min_saving' => (float) ($cfg['min_saving'] ?? 0.2),
+            'memory_limit_bytes' => (int) ($cfg['memory_limit_bytes'] ?? 600 * 1024 * 1024),
         ];
     }
 

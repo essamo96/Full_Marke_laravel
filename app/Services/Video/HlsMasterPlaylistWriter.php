@@ -70,7 +70,9 @@ final class HlsMasterPlaylistWriter
             'width' => max(2, $width),
             'height' => max(2, $height),
             'fps' => $fps > 0 ? $fps : 30.0,
-            'codecs' => $this->codecs($height, $fps, $hasAudio),
+            'codecs' => ! empty($meta['codecs'])
+                ? $meta['codecs'].($hasAudio ? ',mp4a.40.2' : '')
+                : $this->codecs($height, $fps, $hasAudio),
         ];
     }
 

@@ -65,10 +65,11 @@
     return code === 'E-SES-01' || code === 'E-SES-02';
   }
 
+  // Lowest quality until the student picks another one; the choice is remembered.
   function qualityPreference() {
     var v = null;
     try { v = localStorage.getItem(QUALITY_KEY); } catch (e) {}
-    return v === 'low' || v === 'high' ? v : 'auto';
+    return v === 'auto' || v === 'high' ? v : 'low';
   }
 
   function saveQualityPreference(v) {
@@ -823,7 +824,7 @@
     var mobile = isMobilePlayer();
     return {
       enableWorker: !mobile,
-      startLevel: -1,
+      startLevel: initialQuality === 'auto' || initialQuality === 'high' ? -1 : 0,
       abrEwmaDefaultEstimate: 400000,
       capLevelToPlayerSize: mobile,
       testBandwidth: !mobile,
@@ -946,6 +947,10 @@
       if (!body || !body.hls_renditions) return;
       session.hls_renditions = body.hls_renditions;
       if (body.hls_renditions.indexOf('high') !== -1) promoteHighIfNeeded();
+      // a copied rendition is published before the encoded one: pick up the late arrival
+      if (!pinnedSaved && hls && session.master_url && body.hls_renditions.length > (hls.levels || []).length) {
+        attachSource(session.master_url, video.currentTime || 0);
+      }
     });
 
     var sessionQuality = (opts.initialQuality === 'low' || opts.initialQuality === 'high' || opts.initialQuality === 'auto')
@@ -1125,7 +1130,7 @@
     }, 10000);
 
     heartbeat.start(data.heartbeat_interval || 120);
-    if (!pinnedSaved && !highAttached && session.master_url) {
+    if (!pinnedSaved && !highAttached && session.master_url && (session.hls_progress | 0) < 100) {
       highPoll = setInterval(function () {
         if (destroyed) return;
         if (hls && (hls.levels || []).length > 1) {

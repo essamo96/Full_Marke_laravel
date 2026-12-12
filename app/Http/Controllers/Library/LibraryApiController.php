@@ -461,6 +461,14 @@ abstract class LibraryApiController extends Controller
         return $response;
     }
 
+    /** resumable.js asks which chunks of an interrupted upload are already here. */
+    public function uploadChunkStatus(Request $request)
+    {
+        $this->actor();
+
+        return $this->chunkUploadStatus($request);
+    }
+
     /** The resource form was closed without saving: drop the video it had already uploaded. */
     public function discardUpload(Request $request): JsonResponse
     {
