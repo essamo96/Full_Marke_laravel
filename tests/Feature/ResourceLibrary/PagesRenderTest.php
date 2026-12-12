@@ -4,6 +4,8 @@ namespace Tests\Feature\ResourceLibrary;
 
 use App\Models\Registration;
 use App\Models\Student;
+use App\Models\SubjectResource;
+use App\Models\Teacher;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Crypt;
 use Spatie\Permission\Models\Permission;
@@ -101,7 +103,7 @@ class PagesRenderTest extends TestCase
     {
         $s = $this->scenario();
         $student = $this->verified($s['students']['A']);
-        \App\Models\SubjectResource::factory()->forUnit($s['unit'])->create(['subject_id' => $s['subject']->id, 'is_shared' => true, 'title' => 'مورد على الوحدة', 'type' => 'link', 'url' => 'https://example.com/u']);
+        SubjectResource::factory()->forUnit($s['unit'])->create(['subject_id' => $s['subject']->id, 'is_shared' => true, 'title' => 'مورد على الوحدة', 'type' => 'link', 'url' => 'https://example.com/u']);
         $this->makeResource($s, null, [], ['title' => 'مورد عام', 'type' => 'link', 'url' => 'https://example.com/g']);
 
         $this->actingAs($student, 'student')->get(route('student.resources'))
@@ -164,7 +166,7 @@ class PagesRenderTest extends TestCase
     public function test_a_teacher_cannot_open_the_manage_screen_of_a_subject_they_do_not_teach(): void
     {
         $s = $this->scenario();
-        $stranger = \App\Models\Teacher::factory()->create();
+        $stranger = Teacher::factory()->create();
 
         $this->actingAs($stranger, 'teacher')->get(route('teacher.content.manage', $s['subject']))->assertForbidden();
     }
@@ -199,7 +201,7 @@ class PagesRenderTest extends TestCase
 
         // new route key and the serialized Crypt::encrypt() id older links carry
         foreach ([$s['subject']->getRouteKey(), Crypt::encrypt($s['subject']->id)] as $key) {
-            $page = $admin->get(route('subject_content.manage', $key))->assertOk()->assertSee('rl-app', false);
+            $page = $admin->get(route('subject_content.manage', $key))->assertOk()->assertSee('rl-app', false)->assertSee('hls.min.js', false);
             $this->assertSame('درس تجريبي للأدمن', $this->configOf($page->getContent())['tree']['units'][0]['lessons'][0]['resources'][0]['title']);
         }
 
@@ -221,6 +223,6 @@ class PagesRenderTest extends TestCase
 
         $video->delete();
         $admin->delete(route('resource-archive.force-delete', $video->id))->assertRedirect();
-        $this->assertNull(\App\Models\SubjectResource::withTrashed()->find($video->id));
+        $this->assertNull(SubjectResource::withTrashed()->find($video->id));
     }
 }

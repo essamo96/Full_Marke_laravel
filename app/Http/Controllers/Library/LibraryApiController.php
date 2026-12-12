@@ -22,7 +22,10 @@ use App\Services\ResourceLibrary\ResourceExplainer;
 use App\Services\ResourceLibrary\ResourceFileStore;
 use App\Services\ResourceLibrary\VisibilityManager;
 use App\Services\StudentContentGate;
+use App\Services\Video\HlsArtifactStore;
+use App\Services\Video\HlsPlaylistRewriter;
 use App\Services\Video\HlsTranscodeDispatcher;
+use App\Services\Video\ProtectedMediaSender;
 use App\Support\Library\VideoUploadRules;
 use App\Support\RouteKey;
 use App\Traits\HandlesChunkedUploads;
@@ -305,8 +308,10 @@ abstract class LibraryApiController extends Controller
     /**
      * Stream the stored file for the admin / teacher preview (Range requests supported, so a
      * video can be scrubbed). Students never use this: they go through StudentContentGate.
+     * Videos use X-Accel / X-Sendfile when VIDEO_ACCEL is set; prefer the HLS
+     * preview routes once the 480p package is ready.
      */
-    public function file(string $key)
+    public function file(string $key, ProtectedMediaSender $sender)
     {
         $actor = $this->actor();
         $resource = $this->targets->resolve($actor, 'resources', $key);
@@ -315,22 +320,94 @@ abstract class LibraryApiController extends Controller
         $files = app(ResourceFileStore::class);
         abort_unless($files->exists($resource), 404);
 
-        $headers = [
-            'Content-Disposition' => 'inline; filename="'.addslashes($resource->original_filename ?: basename($resource->url)).'"',
-            // rendered inside the page only: keep it out of caches and other sites' frames
-            'X-Content-Type-Options' => 'nosniff',
+        $frameHeaders = [
             'X-Frame-Options' => 'SAMEORIGIN',
             'Referrer-Policy' => 'same-origin',
-            'Cache-Control' => 'private, no-store, max-age=0',
-            'Pragma' => 'no-cache',
+            'Content-Disposition' => 'inline; filename="'.addslashes($resource->original_filename ?: basename($resource->url)).'"',
         ];
 
         if ($resource->isVideo()) {
-            $headers['Content-Type'] = 'video/mp4';
-            $headers['Accept-Ranges'] = 'bytes';
+            return $sender->send(
+                (string) $resource->url,
+                'video/mp4',
+                'private, max-age=120',
+                allowAccel: true,
+                extraHeaders: $frameHeaders + ['Accept-Ranges' => 'bytes'],
+            );
         }
 
-        return response()->file($files->disk()->path($resource->url), $headers);
+        return response()->file($files->disk()->path($resource->url), $frameHeaders + [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'Pragma' => 'no-cache',
+        ]);
+    }
+
+    public function hlsMaster(string $key, HlsPlaylistRewriter $rewriter, HlsArtifactStore $store)
+    {
+        $resource = $this->previewHlsResource($key);
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $store->paths()->masterPath($uuid);
+        abort_unless($store->disk()->exists($relative), 404);
+
+        $body = $rewriter->rewriteMaster(
+            $store->disk()->get($relative),
+            fn (string $rendition) => route($this->libraryRoute('resources.hls.variant'), [
+                'key' => $key,
+                'rendition' => $rendition,
+            ]),
+        );
+
+        return response($body, 200, $this->hlsPlaylistHeaders());
+    }
+
+    public function hlsVariant(string $key, string $rendition, HlsPlaylistRewriter $rewriter, HlsArtifactStore $store)
+    {
+        $resource = $this->previewHlsResource($key);
+        $rendition = $this->assertPreviewRendition($store, $rendition);
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $store->paths()->variantIndex($uuid, $rendition);
+        abort_unless($store->disk()->exists($relative), 404);
+
+        $body = $rewriter->rewriteVariant(
+            $store->disk()->get($relative),
+            fn (string $segment) => route($this->libraryRoute('resources.hls.segment'), [
+                'key' => $key,
+                'rendition' => $rendition,
+                'segment' => $segment,
+            ]),
+            route($this->libraryRoute('resources.hls.key'), ['key' => $key]),
+        );
+
+        return response($body, 200, $this->hlsPlaylistHeaders());
+    }
+
+    public function hlsSegment(string $key, string $rendition, string $segment, HlsArtifactStore $store, ProtectedMediaSender $sender)
+    {
+        $resource = $this->previewHlsResource($key);
+        $rendition = $this->assertPreviewRendition($store, $rendition);
+        abort_unless(preg_match('/^seg_\d{4}\.ts$/', $segment) === 1, 404);
+
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = $store->paths()->hlsDir($uuid).'/'.$rendition.'/'.$segment;
+        $cache = (int) config('resource_library.video.segment_cache_seconds', 3600);
+
+        return $sender->send($relative, 'video/mp2t', 'private, max-age='.$cache, allowAccel: true);
+    }
+
+    public function hlsKey(string $key, HlsArtifactStore $store)
+    {
+        $resource = $this->previewHlsResource($key);
+        $uuid = $store->paths()->uuidFromResource($resource);
+        $relative = app(ProtectedMediaSender::class)->safeRelative($store->paths()->keyPath($uuid));
+        $disk = $store->disk();
+        abort_unless($disk->exists($relative), 404);
+
+        return response($disk->get($relative), 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /** Re-queue a failed (or stale) HLS transcode. Students keep the original MP4 until it is ready. */
@@ -716,5 +793,40 @@ abstract class LibraryApiController extends Controller
     protected function json(LibraryResult $result): JsonResponse
     {
         return response()->json($result->toArray());
+    }
+
+    private function previewHlsResource(string $key): SubjectResource
+    {
+        $resource = $this->targets->resolve($this->actor(), 'resources', $key);
+        abort_unless($resource->isVideo() && $resource->hasHls(), 404);
+
+        return $resource;
+    }
+
+    private function assertPreviewRendition(HlsArtifactStore $store, string $rendition): string
+    {
+        abort_unless(in_array($rendition, $store->paths()->allowedRenditions(), true), 404);
+
+        return $rendition;
+    }
+
+    private function libraryRoute(string $name): string
+    {
+        $current = (string) request()->route()?->getName();
+        $prefix = str_starts_with($current, 'teacher.library.') ? 'teacher.library.' : 'library.';
+
+        return $prefix.$name;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function hlsPlaylistHeaders(): array
+    {
+        return [
+            'Content-Type' => 'application/vnd.apple.mpegurl',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
     }
 }

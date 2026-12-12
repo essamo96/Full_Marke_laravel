@@ -851,6 +851,12 @@
 
     const stage = modal.body.querySelector('#rl-viewer');
     let node = null;
+    let hls = null;
+
+    function attachProtectedMedia(el) {
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      stage.appendChild(el);
+    }
 
     if (resource.is_external) {
       const embed = embeddable(resource.url || '');
@@ -866,29 +872,19 @@
         node.setAttribute('allowfullscreen', '');
         node.setAttribute('referrerpolicy', 'no-referrer');
         node.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+        attachProtectedMedia(node);
       }
+    } else if (resource.type === 'video') {
+      node = mountPreviewVideo(stage, resource, function (instance) { hls = instance; });
+    } else if (resource.type === 'image') {
+      node = document.createElement('img');
+      node.src = RL.url('resources/' + resource.key + '/file');
+      node.alt = resource.title;
+      attachProtectedMedia(node);
     } else {
-      const src = RL.url('resources/' + resource.key + '/file');
-      if (resource.type === 'video') {
-        node = document.createElement('video');
-        node.src = src;
-        node.controls = true;
-        node.playsInline = true;
-        node.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
-        node.disablePictureInPicture = true;
-      } else if (resource.type === 'image') {
-        node = document.createElement('img');
-        node.src = src;
-        node.alt = resource.title;
-      } else {
-        node = document.createElement('iframe');
-        node.src = src;
-      }
-    }
-
-    if (node) {
-      node.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-      stage.appendChild(node);
+      node = document.createElement('iframe');
+      node.src = RL.url('resources/' + resource.key + '/file');
+      attachProtectedMedia(node);
     }
 
     let destroyWatermark = null;
@@ -899,11 +895,94 @@
     });
 
     modal.el.addEventListener('hidden.bs.modal', function () {
+      if (hls) {
+        try { hls.destroy(); } catch (e) {}
+        hls = null;
+      }
       if (node && node.tagName === 'VIDEO') { node.pause(); node.removeAttribute('src'); node.load(); }
       if (typeof destroyWatermark === 'function') destroyWatermark();
     });
 
     modal.show();
   };
+
+  function mountPreviewVideo(stage, resource, onHls) {
+    const video = document.createElement('video');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
+    video.disablePictureInPicture = true;
+    video.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+    const wait = document.createElement('div');
+    wait.className = 'rl-viewer-wait';
+    wait.innerHTML = '<span class="rl-spinner" aria-hidden="true"></span><span>جاري تجهيز المعاينة…</span>';
+
+    function ready() {
+      wait.classList.add('is-done');
+    }
+    video.addEventListener('canplay', ready, { once: true });
+    video.addEventListener('loadeddata', ready, { once: true });
+    video.addEventListener('playing', ready, { once: true });
+
+    stage.appendChild(wait);
+    stage.appendChild(video);
+
+    const mp4Url = RL.url('resources/' + resource.key + '/file');
+    const masterUrl = RL.url('resources/' + resource.key + '/hls/master.m3u8');
+    const useHls = resource.has_hls || resource.hls_status === 'ready';
+
+    function playMp4(message) {
+      wait.classList.remove('is-done');
+      if (message) wait.querySelector('span:last-child').textContent = message;
+      video.src = mp4Url;
+      video.load();
+    }
+
+    if (!useHls) {
+      const preparing = resource.hls_status === 'queued' || resource.hls_status === 'processing';
+      playMp4(preparing
+        ? 'الجودة الأصلية — البث المتدرج ما زال يُجهَّز'
+        : 'جاري تجهيز المعاينة…');
+      return video;
+    }
+
+    const Hls = window.Hls;
+    if (Hls && Hls.isSupported()) {
+      const instance = new Hls({
+        enableWorker: true,
+        startLevel: -1,
+        abrEwmaDefaultEstimate: 400000,
+        startFragPrefetch: true,
+        autoStartLoad: true,
+        maxBufferLength: 18,
+        fragLoadingMaxRetry: 4,
+        xhrSetup: function (xhr) { xhr.withCredentials = true; },
+      });
+      onHls(instance);
+      instance.attachMedia(video);
+      instance.on(Hls.Events.MEDIA_ATTACHED, function () {
+        instance.loadSource(masterUrl);
+      });
+      instance.on(Hls.Events.FRAG_LOADED, ready);
+      instance.on(Hls.Events.ERROR, function (_ev, error) {
+        if (!error || !error.fatal) return;
+        try { instance.destroy(); } catch (e) {}
+        onHls(null);
+        playMp4('تعذّر البث المتدرج — جاري فتح الملف الأصلي');
+      });
+      return video;
+    }
+
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = masterUrl;
+      video.addEventListener('error', function () { playMp4('تعذّر البث المتدرج — جاري فتح الملف الأصلي'); }, { once: true });
+      return video;
+    }
+
+    playMp4('جاري تجهيز المعاينة…');
+    return video;
+  }
 
 })(window, document);

@@ -411,6 +411,7 @@ final class ResourceCatalog
                 ? $resource->hls_status->value
                 : (string) ($resource->hls_status ?: HlsStatus::None->value),
             'hls_progress' => (int) $resource->hls_progress,
+            'has_hls' => $resource->hasHls(),
             'hls_error' => $resource->hls_error,
             'original_filename' => $resource->original_filename,
             'size_bytes' => $resource->size_bytes,

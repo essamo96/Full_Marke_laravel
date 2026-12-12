@@ -15,6 +15,7 @@ use App\Services\Telegram\TelegramSettings;
 use App\Services\Telegram\TelegramSignedToken;
 use App\Services\Video\HlsArtifactStore;
 use App\Services\Video\HlsPlaylistRewriter;
+use App\Services\Video\ProtectedMediaSender;
 use App\Support\StudentAccessError;
 use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
@@ -556,45 +557,12 @@ class VideoStreamController extends Controller
 
     private function serveProtectedFile(string $relative, string $contentType, string $cacheControl, bool $allowAccel = true): Response
     {
-        $relative = $this->safeRelative($relative);
-        $disk = Storage::disk('protected_videos');
-        abort_unless($disk->exists($relative), 404);
-
-        $headers = [
-            'Content-Type' => $contentType,
-            'Cache-Control' => $cacheControl,
-            'X-Content-Type-Options' => 'nosniff',
-        ];
-
-        $accel = $allowAccel ? (string) config('resource_library.video.accel', 'none') : 'none';
-        $absolute = $disk->path($relative);
-
-        if ($accel === 'nginx') {
-            $prefix = '/'.trim((string) config('resource_library.video.accel_uri_prefix', '/internal-protected-videos'), '/');
-
-            return response('', 200, $headers + [
-                'X-Accel-Redirect' => $prefix.'/'.$relative,
-            ]);
-        }
-
-        if ($accel === 'apache') {
-            return response('', 200, $headers + [
-                'X-Sendfile' => $absolute,
-            ]);
-        }
-
-        $response = response()->file($absolute, $headers);
-        $response->headers->set('Cache-Control', $cacheControl);
-
-        return $response;
+        return app(ProtectedMediaSender::class)->send($relative, $contentType, $cacheControl, $allowAccel);
     }
 
     private function safeRelative(string $relative): string
     {
-        $relative = str_replace('\\', '/', ltrim($relative, '/'));
-        abort_if($relative === '' || str_contains($relative, '..'), 404);
-
-        return $relative;
+        return app(ProtectedMediaSender::class)->safeRelative($relative);
     }
 
     private function videoRoutePrefix(Request $request): string
