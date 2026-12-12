@@ -1,7 +1,7 @@
 <?php
 
 return [
-'insert_success' => 'Added successfully.',
+    'insert_success' => 'Added successfully.',
     'update_success' => 'Updated successfully.',
     'delete_success' => 'Deleted successfully.',
     'not_found' => 'Record not found.',
@@ -492,7 +492,7 @@ return [
     'all' => 'All',
     'upload_custom' => 'Upload Custom Image',
     'preset_logo' => 'Preset Logo',
-    
+
     // Admin Login Layout Translations
     'Sign In' => 'Sign In',
     'Admin Panel' => 'Admin Panel',
@@ -559,7 +559,14 @@ return [
     'students_profile_updates' => 'Profile Update Requests',
     'sidebar_main_menu' => 'Main menu',
     'sidebar_requests' => 'Requests',
-    'new_profile_update' => 'Student profile updated',
+    'new_profile_update' => 'Student profile update request',
+    'profile_update_submitted' => 'Your profile update was sent for admin review. Changes apply only after approval.',
+    'profile_update_approved' => 'The request was approved and the profile was updated.',
+    'profile_update_rejected' => 'The request was rejected and the student was notified.',
+    'profile_change_pending_notice' => 'Your request is waiting for admin review. Current data stays unchanged until approval.',
+    'rejection_reason' => 'Rejection reason',
+    'approve_request' => 'Approve',
+    'reject_request' => 'Reject',
     'new_student_registered' => 'New student registered',
     'new' => 'New',
     'now' => 'Now',
@@ -573,7 +580,7 @@ return [
     'subject' => 'Subject',
     'current_group' => 'Current Group',
     'target_group' => 'Target Group',
-    
+
     'registration_number' => 'Registration Number',
     'remaining_amount' => 'Remaining Amount',
     'date_from' => 'Date From',

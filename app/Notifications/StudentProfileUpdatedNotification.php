@@ -73,7 +73,7 @@ class StudentProfileUpdatedNotification extends Notification implements ShouldBr
             'student_name' => $name,
             'student_image' => $image,
             'fields' => $fields,
-            'message' => $name.' حدّث: '.(implode('، ', $fields) ?: 'بيانات الملف الشخصي'),
+            'message' => $name.' أرسل طلب تحديث: '.(implode('، ', $fields) ?: 'بيانات الملف الشخصي'),
             'url' => route('students.profile-updates'),
         ];
     }

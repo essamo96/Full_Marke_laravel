@@ -13,6 +13,19 @@
   @if ($errors->any())
     <div class="alert alert-danger">{{ $errors->first() }}</div>
   @endif
+  @if (!empty($pending))
+    <div class="alert alert-warning">
+      <div class="fw-bold mb-1">{{ __('app.profile_change_pending_notice') }}</div>
+      <ul class="mb-0 ps-3">
+        @foreach(($pending->changed_fields ?? []) as $field)
+          <li>
+            {{ \App\Models\StudentProfileChange::fieldLabel($field) }}:
+            {{ $field === 'image' ? basename((string) ($pending->new_values[$field] ?? '')) : ($pending->new_values[$field] ?? '—') }}
+          </li>
+        @endforeach
+      </ul>
+    </div>
+  @endif
 
   <div class="glass-panel rounded-4 p-4 mb-4">
     <form method="POST" action="{{ route('student.profile.update') }}" enctype="multipart/form-data" id="studentProfileForm">

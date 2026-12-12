@@ -481,7 +481,7 @@ return [
     'all' => 'الكل',
     'upload_custom' => 'رفع أيقونة خاصة',
     'preset_logo' => 'شعار جاهز',
-    
+
     // Sliders
     'sliders' => 'السلايدرات',
     'media_and_backgrounds' => 'صورة الشريحة',
@@ -535,11 +535,18 @@ return [
     'students_profile_updates' => 'طلبات تحديث البيانات',
     'sidebar_main_menu' => 'القائمة الرئيسية',
     'sidebar_requests' => 'طلبات',
-    'new_profile_update' => 'تحديث بيانات طالب',
+    'new_profile_update' => 'طلب تحديث بيانات طالب',
+    'profile_update_submitted' => 'تم إرسال طلب تحديث البيانات. سيظهر التغيير بعد موافقة الإدارة.',
+    'profile_update_approved' => 'تم قبول الطلب وتطبيق البيانات.',
+    'profile_update_rejected' => 'تم رفض الطلب وإشعار الطالب بالسبب.',
+    'profile_change_pending_notice' => 'طلبك قيد مراجعة الإدارة. البيانات الحالية تبقى كما هي حتى القبول.',
+    'rejection_reason' => 'سبب الرفض',
+    'approve_request' => 'قبول',
+    'reject_request' => 'رفض',
     'new_student_registered' => 'طالب جديد قام بالتسجيل',
     'new' => 'جديد',
     'now' => 'الآن',
-    
+
     // File Manager
     'file_manager' => 'مدير الملفات',
     'items' => 'عناصر',
@@ -583,7 +590,7 @@ return [
     'subject' => 'المادة',
     'current_group' => 'المجموعة الحالية',
     'target_group' => 'المجموعة الهدف',
-    
+
     'registration_number' => 'رقم التسجيل',
     'remaining_amount' => 'المبلغ المتبقي',
     'date_from' => 'من تاريخ',

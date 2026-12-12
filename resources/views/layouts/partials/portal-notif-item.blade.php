@@ -12,6 +12,7 @@
     'NewContactMessageNotification'       => ['fa-envelope', 'hue-cyan'],
     'StudentForceLogoutNotification'      => ['fa-right-from-bracket', 'hue-red'],
     'StudentNewPasswordNotification'      => ['fa-key', 'hue-indigo'],
+    'StudentProfileChangeReviewedNotification' => ['fa-id-card', 'hue-teal'],
   ][class_basename((string) $notification->type)] ?? ['fa-bell', 'hue-blue'];
   $notifMessage = $notification->data['message'] ?? '';
 @endphp

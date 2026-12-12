@@ -3,9 +3,7 @@
     $sidebarTray = \App\Models\PermissionsGroup::collectTrayItems($sidebar ?? []);
     $profileUpdatesUnread = 0;
     if (auth('admin')->check() && auth('admin')->user()?->can('admin.students_profile_updates.view')) {
-        $profileUpdatesUnread = auth('admin')->user()->unreadNotifications
-            ->where('type', \App\Notifications\StudentProfileUpdatedNotification::class)
-            ->count();
+        $profileUpdatesUnread = \App\Models\StudentProfileChange::pendingCount();
     }
 @endphp
 <div id="kt_app_sidebar" class="app-sidebar flex-column" data-kt-drawer="true" data-kt-drawer-name="app-sidebar" data-kt-drawer-activate="{default: true, lg: false}" data-kt-drawer-overlay="true" data-kt-drawer-width="265px" data-kt-drawer-direction="start" data-kt-drawer-toggle="#kt_app_sidebar_mobile_toggle">

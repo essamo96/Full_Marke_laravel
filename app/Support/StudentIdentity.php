@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Student;
+use App\Models\StudentProfileChange;
 use Illuminate\Database\Eloquent\Builder;
 
 class StudentIdentity
@@ -86,10 +87,14 @@ class StudentIdentity
             return false;
         }
 
-        return Student::query()
+        if (Student::query()
             ->when($ignoreId, fn (Builder $q) => $q->where('id', '!=', $ignoreId))
             ->whereRaw("REPLACE(COALESCE(phone, ''), ' ', '') = ?", [$normalized])
-            ->exists();
+            ->exists()) {
+            return true;
+        }
+
+        return StudentProfileChange::pendingUses('phone', $normalized, $ignoreId);
     }
 
     public static function emailTaken(string $email, ?int $ignoreId = null): bool
@@ -99,9 +104,13 @@ class StudentIdentity
             return false;
         }
 
-        return Student::query()
+        if (Student::query()
             ->when($ignoreId, fn (Builder $q) => $q->where('id', '!=', $ignoreId))
             ->whereRaw('LOWER(email) = ?', [$normalized])
-            ->exists();
+            ->exists()) {
+            return true;
+        }
+
+        return StudentProfileChange::pendingUses('email', $normalized, $ignoreId);
     }
 }

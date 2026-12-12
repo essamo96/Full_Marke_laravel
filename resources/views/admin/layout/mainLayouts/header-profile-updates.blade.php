@@ -8,9 +8,7 @@
             ->get()
         : collect();
     $profileUpdatesUnread = auth('admin')->check()
-        ? auth('admin')->user()->unreadNotifications
-            ->where('type', \App\Notifications\StudentProfileUpdatedNotification::class)
-            ->count()
+        ? \App\Models\StudentProfileChange::pendingCount()
         : 0;
 @endphp
 <div class="app-navbar-item ms-2 ms-lg-4" id="kt_header_profile_updates">

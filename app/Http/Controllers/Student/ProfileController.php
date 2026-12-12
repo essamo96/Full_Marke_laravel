@@ -20,8 +20,13 @@ class ProfileController extends Controller
     {
         $student = Auth::guard('student')->user();
         $student->load('passkeys');
+        $pending = StudentProfileChange::query()
+            ->where('student_id', $student->id)
+            ->pending()
+            ->latest('id')
+            ->first();
 
-        return view('student.profile.edit', ['student' => $student]);
+        return view('student.profile.edit', ['student' => $student, 'pending' => $pending]);
     }
 
     public function checkUnique(Request $request): JsonResponse
@@ -61,9 +66,8 @@ class ProfileController extends Controller
             $data['image'] = $request->file('image')->store('students', 'public');
         }
 
-        $before = $student->only(StudentProfileChange::TRACKED);
-        $student->update($data);
-        $change = StudentProfileChange::record($student, $before, $student->fresh()->only(StudentProfileChange::TRACKED));
+        $proposed = array_merge($student->only(StudentProfileChange::TRACKED), $data);
+        $change = StudentProfileChange::submit($student, $proposed);
 
         if ($change) {
             try {
@@ -74,6 +78,8 @@ class ProfileController extends Controller
             } catch (\Throwable $e) {
                 logger()->error('Profile update notify failed: '.$e->getMessage());
             }
+
+            return back()->with('success', __('app.profile_update_submitted'));
         }
 
         return back()->with('success', __('app.update_success'));

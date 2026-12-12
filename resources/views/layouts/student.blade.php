@@ -203,7 +203,8 @@
         StudentPaymentConfirmedEvent: ['fa-circle-check', 'hue-emerald'],
         NewExamPublishedEvent: ['fa-file-pen', 'hue-orange'],
         NewGroupNoteEvent: ['fa-note-sticky', 'hue-violet'],
-        ExamStartingNowEvent: ['fa-stopwatch', 'hue-red']
+        ExamStartingNowEvent: ['fa-stopwatch', 'hue-red'],
+        ProfileChangeReviewedEvent: ['fa-id-card', 'hue-teal']
       };
 
       function handleIncoming(data, eventName) {
@@ -287,6 +288,21 @@
       channel.bind('NewExamPublishedEvent', function (d) { handleNewExam(d, 'NewExamPublishedEvent'); });
       channel.bind('NewGroupNoteEvent', function (d) { handleIncoming(d, 'NewGroupNoteEvent'); });
       channel.bind('ExamStartingNowEvent', function (d) { handleNewExam(d, 'ExamStartingNowEvent'); });
+      channel.bind('ProfileChangeReviewedEvent', function (d) {
+        handleIncoming(d, 'ProfileChangeReviewedEvent');
+        if (typeof Swal === 'undefined') return;
+        var payload = (d && d.data && typeof d.data === 'object') ? Object.assign({}, d, d.data) : d;
+        var approved = !!payload.approved;
+        var rawMessage = payload.message;
+        Swal.fire({
+          title: approved ? 'تم قبول تحديث بياناتك' : 'تم رفض تحديث بياناتك',
+          text: (typeof rawMessage === 'object' ? rawMessage.message : rawMessage) || '',
+          icon: approved ? 'success' : 'error',
+          confirmButtonText: 'حسناً'
+        }).then(function (result) {
+          if (result.isConfirmed && payload.url) window.location.href = payload.url;
+        });
+      });
 
       // Admin cleared this student's locked device — sign this open tab out
       // immediately instead of waiting for its next request. logout is a
