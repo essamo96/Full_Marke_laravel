@@ -136,6 +136,8 @@
         set('.rl-eta', rate > 0 && total ? RL.formatDuration((total - loaded) / rate) : '—');
         set('.rl-size', total ? RL.formatBytes(loaded) + ' / ' + RL.formatBytes(total) : RL.formatBytes(loaded));
       },
+      /** Replaces the status line only (retry / stall / waiting for the server). */
+      note: function (text) { if (el && !el.hidden) set('.rl-upload-state', text); },
       finishing: function (text) { set('.rl-upload-state', text || 'اكتمل الرفع، جارٍ الحفظ…'); ensure().querySelector('.rl-upload-fill').style.width = '100%'; },
       done: function (text) {
         ensure();
@@ -422,9 +424,17 @@
     // ---- source (file / video / link)
     // `owned`: the parked file was uploaded by this form, so closing the form without saving deletes it.
     // An adopted upload (options.upload, from the "uploaded files" panel) is left alone.
-    const upload = { path: null, name: null, size: 0, busy: false, resumable: null, file: null, owned: false, keepalive: null, prep: null };
+    const upload = { path: null, name: null, size: 0, busy: false, resumable: null, file: null, owned: false, keepalive: null, prep: null, stopVideo: null };
     const adopted = options.upload || null;
     let saved = false;
+
+    // leaving the page drops the upload in flight (its parts stay a day, picking the file again resumes)
+    const leaveGuard = function (event) {
+      if (!upload.busy) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', leaveGuard);
 
     function discardParked() {
       if (upload.path && upload.owned) RL.del('upload-chunk', { path: upload.path }).catch(function () { /* the nightly cleanup gets it */ });
@@ -439,7 +449,7 @@
       discardParked();
       upload.file = null;
       stopPrep();
-      if (upload.resumable) { try { upload.resumable.cancel(); } catch (e) { /* idle */ } upload.resumable = null; }
+      stopVideoUpload(upload.busy);
       stopKeepalive();
       upload.busy = false;
       saveBtn.disabled = false;
@@ -572,7 +582,8 @@
       showVideoError(null);
 
       stopPrep();
-      if (upload.resumable) { try { upload.resumable.cancel(); } catch (e) { /* idle */ } upload.resumable = null; }
+      // the parts of an interrupted upload stay: picking the same file again resumes it
+      stopVideoUpload(false);
       discardParked();
       upload.size = source.size;
       upload.busy = true;
@@ -615,30 +626,124 @@
       });
     }
 
-    /** Chunked upload of the (possibly shrunk) file; chunks already on the server are skipped. */
+    /** Stops the running video upload; `discard` also deletes the parts it left on the server. */
+    function stopVideoUpload(discard) {
+      if (upload.stopVideo) { upload.stopVideo(discard); upload.stopVideo = null; }
+      upload.resumable = null;
+    }
+
+    /**
+     * Chunked upload of the (possibly shrunk) file. Parts the server already holds are skipped, a
+     * part that stops moving is dropped and sent again, failures back off, and what the server
+     * cannot see (timeouts, stalls, giving up) is reported to its log.
+     */
     function sendVideo(prepared, source, bar, fill, abandon) {
       const limits = RL.config.upload || {};
       const file = prepared.file;
       const identifier = prepared.identifier
         || (RL.VideoPrep ? RL.VideoPrep.identifierFor(file, false) : file.size + '-' + file.name.replace(/[^0-9a-zA-Z_-]/g, ''));
+      const chunkBytes = limits.chunk_bytes || 5 * 1024 * 1024;
+      const stallMs = (limits.stall_seconds || 45) * 1000;
+      const MAX_STALLS = 4;
+      const MAX_REPORTS = 15;
       upload.size = file.size;
       fill.style.width = '0%';
 
-      const r = new window.Resumable({
+      let failures = 0;
+      let stalls = 0;
+      let reports = 0;
+      let lastProgress = -1;
+      let lastMove = Date.now();
+      let watchdog = null;
+      let retriedNoPath = false;
+      let stopped = false;
+      let noted = false;
+      const startedAt = Date.now();
+
+      // a retry / stall / waiting note stays until the upload moves again
+      function say(text) { noted = true; monitor.note(text); }
+      function moving() {
+        if (!noted) return;
+        noted = false;
+        monitor.note('جارٍ رفع الملف على أجزاء…');
+      }
+
+      const ids = { resumableIdentifier: identifier, resumableFilename: file.name };
+
+      function report(reason, chunk, status) {
+        if (reports++ >= MAX_REPORTS) return;
+        const body = Object.assign({}, ids, {
+          reason: reason,
+          resumableChunkNumber: chunk ? chunk.offset + 1 : 0,
+          resumableTotalChunks: r.files[0] ? r.files[0].chunks.length : 0,
+          resumableTotalSize: file.size,
+          status: status || 0,
+          attempt: chunk ? chunk.retries : failures,
+          seconds: Math.round((Date.now() - startedAt) / 1000),
+          compressed: prepared.compressed ? 1 : 0,
+        });
+        postReport(body).catch(function () { if (unsent.length < 5) unsent.push(body); });
+      }
+
+      // a report about a dropped connection usually cannot leave either: it goes with the next answered part
+      const unsent = [];
+      function postReport(body) {
+        return fetch(RL.url('upload-chunk/report'), {
+          method: 'POST',
+          keepalive: true,
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': RL.config.csrf },
+          body: JSON.stringify(body),
+        }).then(function (res) { if (!res.ok) throw new Error(String(res.status)); });
+      }
+      function flushReports() {
+        unsent.splice(0).forEach(function (body) { postReport(body).catch(function () { /* best effort */ }); });
+      }
+
+      // Watches every request a part makes; resumable.js hands the chunk to `headers` right after open().
+      function watch(chunk) {
+        const xhr = chunk && chunk.xhr;
+        if (!xhr || xhr.__rlWatched) return;
+        xhr.__rlWatched = true;
+        // read on readystatechange: resumable.js aborts a finished probe in its own load listener, which zeroes xhr.status
+        let status = 0;
+        xhr.addEventListener('readystatechange', function () { if (xhr.readyState === 4) status = xhr.status; });
+        xhr.addEventListener('timeout', function () { failures++; report('timeout', chunk, 0); });
+        xhr.addEventListener('error', function () { failures++; report('network', chunk, 0); });
+        xhr.addEventListener('load', function () {
+          if (status >= 400) { failures++; report('http', chunk, status); return; }
+          if (status > 0 && unsent.length) flushReports();
+          if (status > 0 && failures) { failures = 0; moving(); }
+        });
+      }
+
+      const options = {
         target: RL.url('upload-chunk'),
-        chunkSize: limits.chunk_bytes || 5 * 1024 * 1024,
-        simultaneousUploads: 3,
+        chunkSize: chunkBytes,
+        simultaneousUploads: limits.parallel || 2,
         // ask first: after a lost connection or a reload, chunks the server already holds are not sent again
         testChunks: true,
         generateUniqueIdentifier: function () { return identifier; },
-        maxChunkRetries: 8,
-        chunkRetryInterval: 3000,
+        maxChunkRetries: 10,
+        // a hung request (half-open connection, a proxy holding the body) never ends by itself;
+        // generous enough for one part at ~16 KB/s, the stall watchdog below reacts much sooner
+        xhrTimeout: Math.max(120, Math.ceil(chunkBytes / (16 * 1024))) * 1000,
         // too big / refused / rejected file: retrying the same chunk cannot help
         permanentErrors: [400, 403, 404, 413, 415, 422, 500, 501],
         // read the token on every chunk: it is renewed while the upload runs
         query: function () { return { _token: RL.config.csrf, storage_mode: selectedStorageMode() }; },
-        headers: function () { return { 'X-CSRF-TOKEN': RL.config.csrf, 'Accept': 'application/json' }; },
+        headers: function (fileObj, chunk) {
+          watch(chunk);
+          return { 'X-CSRF-TOKEN': RL.config.csrf, 'Accept': 'application/json' };
+        },
+      };
+      // read by resumable.js before every retry: 2s, 4s, 8s, 16s, then 30s, plus jitter
+      Object.defineProperty(options, 'chunkRetryInterval', {
+        enumerable: true,
+        get: function () { return Math.min(30000, 2000 * Math.pow(2, Math.max(0, Math.min(failures, 5) - 1))) + Math.floor(Math.random() * 1000); },
       });
+
+      const r = new window.Resumable(options);
       upload.resumable = r;
 
       // a long upload must not outlive the session: touch it regularly and pick up a renewed token
@@ -646,36 +751,134 @@
         stopKeepalive();
         upload.keepalive = setInterval(function () { RL.refreshCsrf().catch(function () { /* next tick */ }); }, (limits.keepalive_seconds || 300) * 1000);
       }
-      keepAlive();
 
-      const cancel = function () { try { r.cancel(); } catch (e) { /* idle */ } abandon(); };
+      function inFlight() {
+        const f = r.files[0];
+        return f ? f.chunks.filter(function (c) { return !c.pendingRetry && c.xhr && c.xhr.readyState > 0 && c.xhr.readyState < 4; }) : [];
+      }
+
+      // A part whose bytes stop moving is dropped and sent again; resumable.js alone would wait forever.
+      function tick() {
+        if (stopped || !r.files[0]) return;
+        const progress = r.progress();
+        if (progress !== lastProgress) {
+          lastProgress = progress;
+          lastMove = Date.now();
+          if (progress < 0.999) moving();
+          return;
+        }
+        const active = inFlight();
+        if (!active.length) { lastMove = Date.now(); return; }
+        const sent = active.every(function (c) { return c.loaded >= c.endByte - c.startByte; });
+        if (sent) {
+          say(progress > 0.97 ? 'اكتمل الإرسال، جارٍ تجميع الملف على السيرفر…' : 'أُرسل الجزء، بانتظار ردّ السيرفر…');
+          return;
+        }
+        if (Date.now() - lastMove < stallMs) return;
+
+        stalls++;
+        lastMove = Date.now();
+        active.forEach(function (c) { report('stalled', c, 0); c.abort(); });
+        if (stalls > MAX_STALLS) return giveUp(r.files[0], 'توقف الإرسال عدة مرات دون تقدّم.');
+        say('توقف الإرسال — إعادة إرسال الجزء تلقائياً (محاولة ' + stalls + ' من ' + MAX_STALLS + ')…');
+        active.forEach(function () { r.uploadNextChunk(); });
+      }
+
+      function startWatching() {
+        stopWatching();
+        lastMove = Date.now();
+        watchdog = setInterval(tick, 5000);
+      }
+      function stopWatching() {
+        if (watchdog) { clearInterval(watchdog); watchdog = null; }
+      }
+
+      function discardParts(reason) {
+        RL.del('upload-chunk/parts', Object.assign({ reason: reason }, ids)).catch(function () { /* stale parts are pruned within a day */ });
+      }
+
+      function finish() {
+        stopWatching();
+        stopKeepalive();
+        upload.busy = false;
+        saveBtn.disabled = false;
+      }
+
+      // nothing more comes from this attempt: keep the parts already sent and offer to carry on
+      function giveUp(f, why) {
+        try { f.abort(); } catch (e) { /* idle */ }
+        finish();
+        report('gave-up', null, 0);
+        monitor.error((why ? why + ' ' : '') + 'ما رُفع محفوظ على السيرفر — اضغط «استئناف الرفع» عند عودة الاتصال، أو أعد اختيار الملف نفسه لاحقاً.', function () {
+          resume(f);
+        });
+      }
+
+      function resume(f) {
+        upload.busy = true; saveBtn.disabled = true;
+        stalls = 0; failures = 0;
+        keepAlive();
+        startWatching();
+        monitor.start(file.name, file.size, cancel, prepared.compressed);
+        RL.refreshCsrf().catch(function () { /* the chunks retry */ }).then(function () { f.retry(); });
+      }
+
+      const cancel = function () {
+        stopVideoUpload(true);
+        abandon();
+      };
+      upload.stopVideo = function (discard) {
+        stopped = true;
+        stopWatching();
+        try { r.cancel(); } catch (e) { /* idle */ }
+        if (discard) discardParts('cancelled');
+      };
+
       const savedNote = prepared.compressed
         ? ' (ضُغط على جهازك من ' + RL.formatBytes(source.size) + ' إلى ' + RL.formatBytes(file.size) + ')'
         : '';
 
       r.on('fileAdded', function () {
         monitor.start(file.name, file.size, cancel, prepared.compressed);
+        keepAlive();
+        startWatching();
         r.upload();
       });
       r.on('fileProgress', function () {
         const ratio = r.progress();
         fill.style.width = Math.floor(ratio * 100) + '%';
         monitor.update(Math.round(ratio * file.size), file.size);
+        if (ratio >= 0.999) say('اكتمل الإرسال، جارٍ تجميع الملف على السيرفر…');
       });
-      // a chunk refused with 419 (token expired) is retried after chunkRetryInterval: renew the token meanwhile
-      r.on('fileRetry', function () { RL.refreshCsrf().catch(function () { /* the retry reports it */ }); });
+      // a refused / dropped part waits chunkRetryInterval: renew the token (419) meanwhile and say so
+      r.on('fileRetry', function () {
+        RL.refreshCsrf().catch(function () { /* the retry reports it */ });
+        say('تعذّر إرسال جزء — إعادة المحاولة تلقائياً بعد لحظات…');
+      });
       r.on('fileSuccess', function (f, response) {
         let data = {};
         try { data = JSON.parse(response); } catch (e) { /* ignore */ }
-        stopKeepalive();
-        upload.path = data.path || null;
+
+        // every part was answered but the merge result was not: ask again (the server remembers it)
+        if (!data.path) {
+          report('no-path', null, 0);
+          if (!retriedNoPath) {
+            retriedNoPath = true;
+            say('جارٍ التحقق من اكتمال الملف على السيرفر…');
+            return f.retry();
+          }
+          finish();
+          return monitor.error('اكتمل الإرسال لكن السيرفر لم يؤكد تجميع الملف.', function () { retriedNoPath = false; resume(f); });
+        }
+
+        finish();
+        upload.stopVideo = null;
+        upload.path = data.path;
         upload.name = data.original_filename || file.name;
         upload.size = file.size;
-        upload.owned = !!upload.path;
-        upload.busy = false;
+        upload.owned = true;
         fill.style.width = '100%';
-        saveBtn.disabled = false;
-        if (prepared.cacheKey && upload.path) RL.VideoPrep.forget(prepared.cacheKey);
+        if (prepared.cacheKey) RL.VideoPrep.forget(prepared.cacheKey);
         const mp4Mode = storageHost && storageHost.querySelector('[name="storage_mode"]:checked')?.value === 'mp4';
         monitor.done((mp4Mode
           ? 'تم الرفع — اضغط حفظ ليُحفظ كملف MP4 دون تحويل HLS'
@@ -684,17 +887,14 @@
       r.on('fileError', function (f, response) {
         let data = {};
         try { data = JSON.parse(response); } catch (e) { /* html error page */ }
-        stopKeepalive();
-        upload.busy = false; saveBtn.disabled = false;
         const reason = data.errors ? Object.keys(data.errors).map(function (k) { return data.errors[k][0]; }).join(' — ') : data.message;
-        if (reason) return monitor.error(reason);
-        // no answer from the server: the parts already sent stay there, carry on from where it stopped
-        monitor.error('انقطع الاتصال أثناء الرفع. ما رُفع محفوظ — اضغط «استئناف الرفع» عند عودة الاتصال، أو أعد اختيار الملف نفسه لاحقاً.', function () {
-          upload.busy = true; saveBtn.disabled = true;
-          keepAlive();
-          monitor.start(file.name, file.size, cancel, prepared.compressed);
-          RL.refreshCsrf().catch(function () { /* the chunks retry */ }).then(function () { f.retry(); });
-        });
+        if (reason) {
+          // refused for good (too big, wrong type, ...): its parts are useless
+          finish();
+          discardParts('refused');
+          return monitor.error(reason);
+        }
+        giveUp(f, 'انقطع الاتصال أثناء الرفع.');
       });
       r.addFile(file);
     }
@@ -798,7 +998,10 @@
       if (picker) picker.destroy();
       if (audience) audience.destroy();
       if (upload.prep) { stopPrep(); monitor.hide(); }
-      if (upload.resumable && upload.busy) { try { upload.resumable.cancel(); } catch (e) { /* idle */ } monitor.hide(); }
+      if (upload.busy && upload.stopVideo) monitor.hide();
+      stopVideoUpload(upload.busy);
+      upload.busy = false;
+      window.removeEventListener('beforeunload', leaveGuard);
       stopKeepalive();
       if (!saved) discardParked();
     });

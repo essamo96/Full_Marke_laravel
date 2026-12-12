@@ -60,6 +60,8 @@ final class UploadLimits
             'mp4_extensions' => VideoUploadRules::extensionsFor(SubjectResource::STORAGE_MP4),
             'encrypted_extensions' => VideoUploadRules::extensionsFor(SubjectResource::STORAGE_ENCRYPTED),
             'keepalive_seconds' => max(30, (int) config('resource_library.upload.keepalive_seconds')),
+            'parallel' => max(1, (int) config('resource_library.upload.parallel_chunks', 2)),
+            'stall_seconds' => max(15, (int) config('resource_library.upload.stall_seconds', 45)),
             'compress' => self::browserCompression(),
         ];
     }

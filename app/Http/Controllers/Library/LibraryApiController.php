@@ -469,6 +469,22 @@ abstract class LibraryApiController extends Controller
         return $this->chunkUploadStatus($request);
     }
 
+    /** The form cancelled an unfinished upload, or the server refused it: drop its parts. */
+    public function discardUploadParts(Request $request): JsonResponse
+    {
+        $this->actor();
+
+        return $this->discardChunkParts($request);
+    }
+
+    /** The browser reports a chunk that timed out / stalled, or an upload it gave up on. */
+    public function reportUploadProblemFromClient(Request $request)
+    {
+        $this->actor();
+
+        return $this->reportUploadProblem($request);
+    }
+
     /** The resource form was closed without saving: drop the video it had already uploaded. */
     public function discardUpload(Request $request): JsonResponse
     {

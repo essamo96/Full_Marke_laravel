@@ -79,6 +79,14 @@ return [
         'orphan_grace_hours' => (int) env('LIBRARY_ORPHAN_GRACE_HOURS', 168),
         'keepalive_seconds' => 300,
 
+        // Parallel chunk requests. On a slow uplink more requests do not add speed, they only make
+        // each one slower and closer to the proxy's timeout (and use more PHP processes on shared hosting).
+        'parallel_chunks' => max(1, (int) env('LIBRARY_UPLOAD_PARALLEL', 2)),
+        // No byte sent for this long while a part is in flight: the browser drops and resends it.
+        'stall_seconds' => max(15, (int) env('LIBRARY_UPLOAD_STALL_SECONDS', 45)),
+        // Parts of an unfinished upload are kept this long (resume window), then library:prune-chunks deletes them.
+        'stale_chunk_hours' => max(1, (int) env('LIBRARY_STALE_CHUNK_HOURS', 24)),
+
         /*
          * The admin's browser shrinks a video to H.264/AAC (max_height, video_bitrate) before it is
          * uploaded, with WebCodecs (public/assets/vendor/mediabunny). The server then stream-copies
