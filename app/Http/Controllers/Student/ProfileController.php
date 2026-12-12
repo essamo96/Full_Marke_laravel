@@ -67,7 +67,12 @@ class ProfileController extends Controller
         }
 
         $proposed = array_merge($student->only(StudentProfileChange::TRACKED), $data);
-        $change = StudentProfileChange::submit($student, $proposed);
+
+        try {
+            $change = StudentProfileChange::submit($student, $proposed);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['full_name_ar' => $e->getMessage()])->withInput();
+        }
 
         if ($change) {
             try {

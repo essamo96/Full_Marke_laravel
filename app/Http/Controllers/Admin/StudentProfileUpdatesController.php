@@ -35,10 +35,10 @@ class StudentProfileUpdatesController extends AdminController
         }
 
         $query = StudentProfileChange::query()
-            ->with(['student', 'reviewer'])
+            ->with(StudentProfileChange::hasReviewColumns() ? ['student', 'reviewer'] : ['student'])
             ->latest();
 
-        if ($status !== 'all') {
+        if (StudentProfileChange::hasReviewColumns() && $status !== 'all') {
             $query->where('status', $status);
         }
 

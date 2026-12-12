@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -26,10 +27,6 @@ class StudentProfileChange extends Model
     public const STATUS_APPROVED = 'approved';
 
     public const STATUS_REJECTED = 'rejected';
-
-    protected $attributes = [
-        'status' => self::STATUS_PENDING,
-    ];
 
     protected $fillable = [
         'student_id',
@@ -59,18 +56,43 @@ class StudentProfileChange extends Model
         return $this->belongsTo(Admin::class, 'reviewed_by');
     }
 
+    public static function hasReviewColumns(): bool
+    {
+        static $ready = null;
+
+        if ($ready !== null) {
+            return $ready;
+        }
+
+        try {
+            $ready = Schema::hasColumn((new static)->getTable(), 'status');
+        } catch (\Throwable) {
+            $ready = false;
+        }
+
+        return $ready;
+    }
+
     public function scopePending(Builder $query): Builder
     {
+        if (! self::hasReviewColumns()) {
+            return $query->whereRaw('1 = 0');
+        }
+
         return $query->where('status', self::STATUS_PENDING);
     }
 
     public function isPending(): bool
     {
-        return $this->status === self::STATUS_PENDING;
+        return self::hasReviewColumns() && $this->status === self::STATUS_PENDING;
     }
 
     public static function pendingCount(): int
     {
+        if (! self::hasReviewColumns()) {
+            return 0;
+        }
+
         return self::query()->pending()->count();
     }
 
@@ -95,6 +117,10 @@ class StudentProfileChange extends Model
         [$changed, $old, $new] = self::diff($before, $proposed);
         if ($changed === []) {
             return null;
+        }
+
+        if (! self::hasReviewColumns()) {
+            throw new RuntimeException('تعذر حفظ طلب التحديث. نفّذ php artisan migrate على السيرفر.');
         }
 
         $pending = self::query()
@@ -190,7 +216,7 @@ class StudentProfileChange extends Model
 
     public static function pendingUses(string $field, string $value, ?int $exceptStudentId = null): bool
     {
-        if ($value === '' || ! in_array($field, ['email', 'phone'], true)) {
+        if ($value === '' || ! in_array($field, ['email', 'phone'], true) || ! self::hasReviewColumns()) {
             return false;
         }
 

@@ -150,3 +150,9 @@ jobs:
           echo "This points to a network/firewall block between GitHub Actions and the host, not a code issue — check FTP/FTPS access with the hosting provider."
           exit 1
 
+      - name: 🗄️ Migrate and clear caches on the server
+        if: steps.ftp-deploy.outcome == 'success' || steps.ftp-deploy-retry-1.outcome == 'success' || steps.ftp-deploy-retry-2.outcome == 'success'
+        continue-on-error: true
+        run: |
+          curl -fsS "https://fullmarkacademy.com/deploy/clear-cache?token=${{ secrets.DEPLOY_CACHE_TOKEN }}"
+
