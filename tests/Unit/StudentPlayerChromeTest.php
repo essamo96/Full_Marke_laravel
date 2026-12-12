@@ -68,4 +68,27 @@ class StudentPlayerChromeTest extends TestCase
         // A cancelled touch on the seek bar no longer freezes it.
         $this->assertStringContainsString("seek.addEventListener('pointercancel'", $player);
     }
+
+    public function test_rebuffer_spinner_shows_when_playback_waits_on_student_and_admin(): void
+    {
+        $root = dirname(__DIR__, 2).'/public/assets/';
+        $player = (string) file_get_contents($root.'js/student-secure-media-player.js');
+        $admin = (string) file_get_contents($root.'js/resource-library/rl-panels.js');
+        $css = (string) file_get_contents($root.'css/resource-library.css');
+
+        $this->assertStringContainsString('smp-rebuffer', $player);
+        $this->assertStringContainsString('setBuffering', $player);
+        $this->assertStringContainsString("addEventListener('waiting'", $player);
+        $this->assertStringContainsString('START_AHEAD_SECONDS', $player);
+        $this->assertStringContainsString('tryAutoStart', $player);
+        $this->assertStringContainsString('YT.PlayerState.BUFFERING', $player);
+        $this->assertDoesNotMatchRegularExpression(
+            '/FRAG_LOADED, function \(_ev, data\) \{[^}]*markReady\(\)/',
+            $player
+        );
+
+        $this->assertStringContainsString('rl-rebuffer', $admin);
+        $this->assertStringContainsString("addEventListener('waiting'", $admin);
+        $this->assertStringContainsString('.rl-rebuffer.is-on', $css);
+    }
 }

@@ -919,14 +919,55 @@
     wait.className = 'rl-viewer-wait';
     wait.innerHTML = '<span class="rl-spinner" aria-hidden="true"></span><span>جاري تجهيز المعاينة…</span>';
 
-    function ready() {
-      wait.classList.add('is-done');
+    const stall = document.createElement('div');
+    stall.className = 'rl-rebuffer';
+    stall.setAttribute('role', 'status');
+    stall.setAttribute('aria-hidden', 'true');
+    stall.innerHTML = '<span class="rl-spinner" aria-hidden="true"></span>';
+
+    let opened = false;
+    let stallTimer = null;
+    function hideStall() {
+      if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+      stall.classList.remove('is-on');
+      stall.setAttribute('aria-hidden', 'true');
+      stall.removeAttribute('aria-label');
     }
-    video.addEventListener('canplay', ready, { once: true });
-    video.addEventListener('loadeddata', ready, { once: true });
-    video.addEventListener('playing', ready, { once: true });
+    function showStall(immediate) {
+      if (!opened || video.ended) return;
+      if (!immediate && stallTimer) return;
+      if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+      function paint() {
+        stallTimer = null;
+        if (!opened || video.ended) return;
+        if (video.paused && !video.seeking) return;
+        if (!immediate && video.readyState >= 3 && !video.seeking) return;
+        stall.classList.add('is-on');
+        stall.setAttribute('aria-hidden', 'false');
+        stall.setAttribute('aria-label', 'جاري تحميل استمرار الفيديو');
+      }
+      if (immediate) paint();
+      else stallTimer = setTimeout(paint, 250);
+    }
+    function ready() {
+      opened = true;
+      wait.classList.add('is-done');
+      if (!video.seeking) hideStall();
+    }
+    video.addEventListener('canplay', ready);
+    video.addEventListener('loadeddata', ready);
+    video.addEventListener('playing', ready);
+    video.addEventListener('waiting', function () { showStall(false); });
+    video.addEventListener('stalled', function () { showStall(false); });
+    video.addEventListener('seeking', function () { showStall(true); });
+    video.addEventListener('seeked', function () {
+      if (video.paused || video.readyState >= 3) hideStall();
+    });
+    video.addEventListener('pause', function () { if (!video.seeking) hideStall(); });
+    video.addEventListener('ended', hideStall);
 
     stage.appendChild(wait);
+    stage.appendChild(stall);
     stage.appendChild(video);
 
     const mp4Url = RL.url('resources/' + resource.key + '/file');
@@ -934,6 +975,8 @@
     const useHls = resource.has_hls || resource.hls_status === 'ready';
 
     function playMp4(message) {
+      opened = false;
+      hideStall();
       wait.classList.remove('is-done');
       if (message) wait.querySelector('span:last-child').textContent = message;
       video.src = mp4Url;

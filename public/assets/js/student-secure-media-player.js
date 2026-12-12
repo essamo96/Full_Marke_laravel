@@ -148,6 +148,9 @@
       '.smp-big-play{position:absolute;top:0;left:0;right:0;bottom:84px;z-index:15;display:flex;align-items:center;justify-content:center;background:transparent;cursor:pointer;border:0;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}' +
       '.smp-big-play.hidden{display:none;}' +
       '.smp-big-play span{width:68px;height:68px;border-radius:50%;background:#e6231e;display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;padding-inline-start:4px;box-shadow:0 8px 28px rgba(0,0,0,.45);}' +
+      '.smp-rebuffer{position:absolute;left:0;right:0;top:0;bottom:84px;z-index:18;display:none;align-items:center;justify-content:center;pointer-events:none;}' +
+      '.smp-rebuffer.on{display:flex;}' +
+      '.smp-rebuffer .smp-spinner{width:64px;height:64px;border-width:4px;background:transparent;box-shadow:0 0 24px rgba(0,0,0,.35);}' +
       '.smp-loading{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;background:rgba(10,10,14,.88);color:#fff;}' +
       '.smp-loading.hidden{display:none;}' +
       '.smp-spinner{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#e6231e;animation:smpSpin .9s linear infinite;}' +
@@ -181,6 +184,7 @@
         '.smp-quality-now{display:none!important;}' +
         '.smp-resume{bottom:96px;inset-inline-end:12px;}' +
         '.smp-big-play{bottom:96px;}' +
+        '.smp-rebuffer{bottom:96px;}' +
         '.smp-big-play span{width:60px;height:60px;font-size:22px;}' +
         '.smp-ctrl-end{max-width:52%;}' +
       '}' +
@@ -191,6 +195,7 @@
         '.smp-controls button{width:44px;height:44px;}' +
         '.smp-progress-wrap{height:16px;}' +
         '.smp-big-play{bottom:88px;}' +
+        '.smp-rebuffer{bottom:88px;}' +
       '}' +
       '@media (prefers-reduced-motion:reduce){.smp-spinner{animation:none;}.smp-load-fill{transition:none;}}';
     document.head.appendChild(style);
@@ -324,6 +329,13 @@
     var prepNote = document.createElement('div');
     prepNote.className = 'smp-prep-note';
     root.appendChild(prepNote);
+
+    var rebuffer = document.createElement('div');
+    rebuffer.className = 'smp-rebuffer';
+    rebuffer.setAttribute('role', 'status');
+    rebuffer.setAttribute('aria-hidden', 'true');
+    rebuffer.innerHTML = '<div class="smp-spinner"></div>';
+    root.appendChild(rebuffer);
 
     var bar = document.createElement('div');
     bar.className = 'smp-controls';
@@ -465,6 +477,12 @@
       setBufferRatio: function (ratio) {
         bufferFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
       },
+      setBuffering: function (on) {
+        rebuffer.classList.toggle('on', !!on);
+        rebuffer.setAttribute('aria-hidden', on ? 'false' : 'true');
+        if (on) rebuffer.setAttribute('aria-label', 'جاري تحميل استمرار الفيديو');
+        else rebuffer.removeAttribute('aria-label');
+      },
       enableHls: function (api) {
         qualityWrap.classList.add('on');
         qualityWrap.classList.remove('is-soon');
@@ -565,6 +583,7 @@
         document.removeEventListener('click', onDocClick);
         big.remove();
         bar.remove();
+        rebuffer.remove();
         toast.remove();
         resumeBtn.remove();
         prepNote.remove();
@@ -695,6 +714,68 @@
 
   // Seconds buffered ahead of the playhead that count as "ready to start".
   var READY_AHEAD_SECONDS = 4;
+  // The opening overlay stays up until about this much is buffered, so it does
+  // not vanish on the first fragment and leave a frozen frame.
+  var START_AHEAD_SECONDS = 2;
+
+  function hasStartBuffer(video) {
+    if (!video || video.readyState < 3) return false;
+    var duration = video.duration;
+    if (!duration || !isFinite(duration)) return video.readyState >= 4;
+    var ahead = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
+    var remaining = Math.max(0, duration - (video.currentTime || 0));
+    if (remaining <= 0.4) return true;
+    return ahead + 0.05 >= Math.min(START_AHEAD_SECONDS, remaining);
+  }
+
+  function tryAutoStart(video, ui) {
+    if (!hasStartBuffer(video)) return;
+    if (ui.loader) ui.loader.finish();
+    if (ui.autoStartAttempted || isMobilePlayer()) return;
+    ui.autoStartAttempted = true;
+    if (video.paused && !video.ended) requestMediaPlay(video);
+  }
+
+  /**
+   * Center spinner while playback is waiting on data (YouTube-style).
+   * A user pause does not show it. Seeking shows it immediately.
+   */
+  function bindPlaybackStall(video, ui) {
+    var timer = null;
+    function hide() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      ui.controls.setBuffering(false);
+    }
+    function showSoon(immediate) {
+      if (video.ended) return;
+      if (!immediate && timer) return;
+      if (timer) { clearTimeout(timer); timer = null; }
+      function paint() {
+        timer = null;
+        if (video.ended) return;
+        if (video.paused && !video.seeking) return;
+        if (!immediate && video.readyState >= 3 && !video.seeking) return;
+        ui.controls.setBuffering(true);
+      }
+      if (immediate) paint();
+      else timer = setTimeout(paint, 250);
+    }
+    video.addEventListener('waiting', function () { showSoon(false); });
+    video.addEventListener('stalled', function () { showSoon(false); });
+    video.addEventListener('seeking', function () { showSoon(true); });
+    video.addEventListener('seeked', function () {
+      if (video.paused || video.readyState >= 3) hide();
+    });
+    video.addEventListener('playing', hide);
+    video.addEventListener('canplay', function () {
+      if (!video.seeking) hide();
+    });
+    video.addEventListener('pause', function () {
+      if (!video.seeking) hide();
+    });
+    video.addEventListener('ended', hide);
+    return hide;
+  }
 
   function makeVideoEl(stage) {
     var video = document.createElement('video');
@@ -722,8 +803,10 @@
         if (ui.loader && ui.loader.setProgress) {
           ui.loader.setProgress(Math.min(1, ahead / Math.min(READY_AHEAD_SECONDS, duration)));
         }
+        tryAutoStart(video, ui);
       }
     }, 400);
+    var hideStall = bindPlaybackStall(video, ui);
     video.addEventListener('play', function () { ui.controls.setPlaying(true); });
     video.addEventListener('pause', function () { ui.controls.setPlaying(false); });
     video.addEventListener('ended', function () { ui.controls.setPlaying(false); });
@@ -731,6 +814,7 @@
     var stopResume = attachResume(video, resourceId, ui);
     return function () {
       clearInterval(poll);
+      hideStall();
       stopResume();
     };
   }
@@ -773,11 +857,10 @@
     video.src = data.stream_url;
     video.load();
     function readyMp4() {
-      ui.loader.finish();
+      tryAutoStart(video, ui);
     }
-    video.addEventListener('canplay', readyMp4, { once: true });
-    video.addEventListener('loadeddata', readyMp4, { once: true });
-    video.addEventListener('playing', readyMp4, { once: true });
+    video.addEventListener('canplay', readyMp4);
+    video.addEventListener('playing', function () { ui.loader.finish(); });
     video.addEventListener('error', function () {
       if (!destroyed && opts.onError) opts.onError('تعذّر تشغيل الفيديو');
     });
@@ -1118,14 +1201,14 @@
     prefetchFirstHlsSegment(session);
 
     function markReady() {
-      ui.loader.finish();
+      tryAutoStart(video, ui);
     }
     video.addEventListener('canplay', markReady);
-    video.addEventListener('loadeddata', markReady);
-    video.addEventListener('playing', markReady);
+    video.addEventListener('playing', function () { ui.loader.finish(); });
     var readyWatchdog = setTimeout(function () {
       if (destroyed) return;
-      markReady();
+      ui.loader.finish();
+      ui.autoStartAttempted = true;
       if (!isMobilePlayer()) requestMediaPlay(video);
     }, 10000);
 
@@ -1170,10 +1253,8 @@
         if ((hls.levels || []).length > 1) promoteHighIfNeeded();
         else ui.controls.setHighAvailable(pinnedSaved ? savedQ === 'high' : false);
         updateQualityUi();
-        if (!isMobilePlayer()) requestMediaPlay(video);
-        // Not ready yet: only the playlist is in. The overlay stays until the
-        // first fragment arrives (FRAG_LOADED / loadeddata), so the bar does
-        // not vanish at ~10% and leave a black screen while data downloads.
+        // Playback starts only after a short buffer exists, so the opening
+        // overlay is the wait for that buffer — not a download of the lecture.
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, function () { updateQualityUi(); });
       hls.on(Hls.Events.ERROR, function (_ev, error) {
@@ -1200,7 +1281,6 @@
       hls.on(Hls.Events.FRAG_LOADED, function (_ev, data) {
         ui.controls.hideToast();
         if (data && data.frag && data.frag.duration) ui.loader.stage(0.75);
-        markReady();
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       nativeMode = true;
@@ -1378,9 +1458,14 @@
             },
             onStateChange: function (event) {
               harden();
-              if (event.data === YT.PlayerState.PLAYING) ui.controls.setPlaying(true);
-              if (event.data === YT.PlayerState.PAUSED || event.data === YT.PlayerState.ENDED) {
+              if (event.data === YT.PlayerState.BUFFERING) ui.controls.setBuffering(true);
+              if (event.data === YT.PlayerState.PLAYING) {
+                ui.controls.setPlaying(true);
+                ui.controls.setBuffering(false);
+              }
+              if (event.data === YT.PlayerState.PAUSED || event.data === YT.PlayerState.ENDED || event.data === YT.PlayerState.CUED) {
                 ui.controls.setPlaying(false);
+                ui.controls.setBuffering(false);
               }
             },
             onError: function () {
