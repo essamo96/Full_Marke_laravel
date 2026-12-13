@@ -80,7 +80,7 @@ final class HlsPaths
 
     public function allowedRenditions(): array
     {
-        $allowed = $this->hls['allowed_renditions'] ?? ['low', 'high'];
+        $allowed = $this->hls['allowed_renditions'] ?? ['saver', 'low', 'high'];
 
         return array_values(array_map('strval', $allowed));
     }

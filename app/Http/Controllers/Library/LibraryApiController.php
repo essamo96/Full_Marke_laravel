@@ -392,7 +392,7 @@ abstract class LibraryApiController extends Controller
         $relative = $store->paths()->hlsDir($uuid).'/'.$rendition.'/'.$segment;
         $cache = (int) config('resource_library.video.segment_cache_seconds', 3600);
 
-        return $sender->send($relative, 'video/mp2t', 'private, max-age='.$cache, allowAccel: true);
+        return $sender->send($relative, 'video/mp2t', 'private, max-age='.$cache.', immutable', allowAccel: true);
     }
 
     public function hlsKey(string $key, HlsArtifactStore $store)

@@ -69,10 +69,10 @@ return function (string $controller): void {
     Route::get('resources/{key}/hls/master.m3u8', [$controller, 'hlsMaster'])->name('resources.hls.master');
     Route::get('resources/{key}/hls/key', [$controller, 'hlsKey'])->name('resources.hls.key');
     Route::get('resources/{key}/hls/{rendition}/index.m3u8', [$controller, 'hlsVariant'])
-        ->where('rendition', 'low|high')
+        ->where('rendition', 'saver|low|high')
         ->name('resources.hls.variant');
     Route::get('resources/{key}/hls/{rendition}/{segment}', [$controller, 'hlsSegment'])
-        ->where(['rendition' => 'low|high', 'segment' => 'seg_[0-9]{4}\\.ts'])
+        ->where(['rendition' => 'saver|low|high', 'segment' => 'seg_[0-9]{4}\\.ts'])
         ->name('resources.hls.segment');
     Route::post('resources/{key}/hls/retry', [$controller, 'retryHls'])->name('resources.hls.retry');
     Route::put('{type}/{key}', [$controller, 'update'])->where('type', $types)->name('update');

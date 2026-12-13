@@ -109,7 +109,7 @@ final class ResourceFileStore
         return $resource->url && ! $resource->isExternalLink() && ! $this->disk()->exists($resource->url);
     }
 
-    /** A video that still plays from a complete HLS package (master, every rendition, key). */
+    /** A video that still plays from a published HLS package (master, key, and at least one rendition). */
     public function servedByHls(SubjectResource $resource): bool
     {
         if (! $resource->isVideo() || ! $resource->hasHls()) {
@@ -118,8 +118,10 @@ final class ResourceFileStore
 
         try {
             $hls = app(HlsArtifactStore::class);
+            $uuid = $hls->paths()->uuidFromResource($resource);
+            $published = $hls->publishedRenditions($uuid);
 
-            return $hls->outputLooksComplete($hls->paths()->uuidFromResource($resource));
+            return $published !== [] && $hls->outputLooksPlayable($uuid, $published);
         } catch (Throwable) {
             return false;
         }

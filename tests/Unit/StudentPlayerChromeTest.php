@@ -91,4 +91,31 @@ class StudentPlayerChromeTest extends TestCase
         $this->assertStringContainsString("addEventListener('waiting'", $admin);
         $this->assertStringContainsString('.rl-rebuffer.is-on', $css);
     }
+
+    public function test_weak_internet_player_and_offline_shelf_optimizations_are_wired(): void
+    {
+        $root = dirname(__DIR__, 2).'/public/assets/js/';
+        $player = (string) file_get_contents($root.'student-secure-media-player.js');
+        $shelf = (string) file_get_contents($root.'student-hls-shelf.js');
+        $watermark = (string) file_get_contents($root.'secure-watermark.js');
+
+        // Weak-network hls.js tuning: generous timeouts, conservative ABR, bounded back-buffer, no double-fetch.
+        $this->assertStringContainsString('fragLoadingTimeOut: 45000', $player);
+        $this->assertStringContainsString('abrBandWidthUpFactor: 0.55', $player);
+        $this->assertStringContainsString('backBufferLength:', $player);
+        $this->assertStringContainsString('startLevel: 0', $player);
+        $this->assertStringContainsString('testBandwidth: false', $player);
+        $this->assertStringContainsString("window.addEventListener('online'", $player);
+        $this->assertStringContainsString('data-q="saver"', $player);
+        $this->assertStringNotContainsString('prefetchFirstHlsSegment', $player);
+
+        // Resumable + retrying offline shelf supporting saver 360p.
+        $this->assertStringContainsString('fetchWithRetry', $shelf);
+        $this->assertStringContainsString('cache.match(key)', $shelf);
+        $this->assertStringContainsString('/\\/saver\\//', $shelf);
+
+        // Watermark sleeps during stationary dwell instead of 60fps repainting over video.
+        $this->assertStringContainsString('pose.dwelling', $watermark);
+        $this->assertStringContainsString('pose.dwellRemaining', $watermark);
+    }
 }

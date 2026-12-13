@@ -16,6 +16,7 @@ use App\Services\Video\HlsTranscodeCommandBuilder;
 use App\Services\Video\HlsTranscodeException;
 use App\Services\Video\HlsTranscodeLock;
 use App\Services\Video\MediaBinaries;
+use App\Services\Video\Mp4Faststart;
 use App\Services\Video\VideoProbe;
 use App\Support\Library\VideoUploadRules;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -173,6 +174,10 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
 
         $inputAbs = $artifacts->absolute($resource->url);
         $this->assertFreeSpace($inputAbs, $artifacts);
+
+        // Make the MP4 fallback fast-startable right away (stream copy, ~1-3s)
+        // so students watching while HLS encodes do not download the whole file first.
+        $this->ensureMp4Faststart($inputAbs, $binaries, $resource);
 
         $info = $probe->inspect($inputAbs);
         $seconds = max(0, (int) round($info->duration));
@@ -446,6 +451,25 @@ class ProcessLessonVideo implements ShouldBeUnique, ShouldQueue
         }
 
         fwrite(STDERR, "\r  HLS {$percent}%   ");
+    }
+
+    private function ensureMp4Faststart(string $inputAbs, MediaBinaries $binaries, SubjectResource $resource): void
+    {
+        if (strtolower((string) pathinfo($inputAbs, PATHINFO_EXTENSION)) !== 'mp4') {
+            return;
+        }
+
+        try {
+            $faststart = new Mp4Faststart($binaries);
+            if ($faststart->needsRewrite($inputAbs)) {
+                $faststart->rewrite($inputAbs);
+            }
+        } catch (Throwable $e) {
+            Log::warning("MP4 faststart skipped before HLS transcode resource=#{$resource->id}", [
+                'resource_id' => $resource->id,
+                'error' => mb_substr($e->getMessage(), 0, 500),
+            ]);
+        }
     }
 
     private function assertFreeSpace(string $inputAbs, HlsArtifactStore $artifacts): void

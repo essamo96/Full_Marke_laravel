@@ -995,12 +995,21 @@
     if (Hls && Hls.isSupported()) {
       const instance = new Hls({
         enableWorker: true,
-        startLevel: -1,
-        abrEwmaDefaultEstimate: 400000,
+        startLevel: 0,
+        abrEwmaDefaultEstimate: 250000,
+        abrBandWidthFactor: 0.75,
+        abrBandWidthUpFactor: 0.55,
+        testBandwidth: false,
         startFragPrefetch: true,
         autoStartLoad: true,
-        maxBufferLength: 18,
-        fragLoadingMaxRetry: 4,
+        maxBufferLength: 30,
+        backBufferLength: 30,
+        maxBufferHole: 0.8,
+        fragLoadingTimeOut: 45000,
+        manifestLoadingTimeOut: 25000,
+        levelLoadingTimeOut: 25000,
+        fragLoadingMaxRetry: 6,
+        fragLoadingRetryDelay: 1000,
         xhrSetup: function (xhr) { xhr.withCredentials = true; },
       });
       onHls(instance);

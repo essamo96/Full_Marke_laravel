@@ -43,6 +43,14 @@ final class ProtectedMediaSender
             ]);
         }
 
+        if ($accel === 'litespeed') {
+            $prefix = '/'.trim((string) config('resource_library.video.accel_uri_prefix', '/internal-protected-videos'), '/');
+
+            return response('', 200, $headers + [
+                'X-LiteSpeed-Location' => $prefix.'/'.$relative,
+            ]);
+        }
+
         if ($accel === 'apache') {
             return response('', 200, $headers + [
                 'X-Sendfile' => $absolute,

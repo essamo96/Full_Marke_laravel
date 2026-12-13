@@ -57,13 +57,17 @@
 
     var ctx = canvas.getContext('2d');
     var raf = null;
+    var wakeTimer = null;
+    var lastFrameAt = 0;
     var photo = null;
     var startedAt = Date.now() - (hashName(name) % (CYCLE_MS * ANCHORS.length));
     var pausedAt = 0;
+    var destroyed = false;
 
     if (studentPhotoUrl) {
       photo = new Image();
       photo.crossOrigin = 'anonymous';
+      photo.onload = function () { if (!destroyed && !document.hidden) renderOnce(); };
       photo.src = studentPhotoUrl;
     }
 
@@ -71,6 +75,7 @@
       var rect = container.getBoundingClientRect();
       canvas.width = rect.width;
       canvas.height = rect.height;
+      if (!destroyed && !document.hidden) renderOnce();
     }
 
     function currentPose() {
@@ -85,7 +90,9 @@
       return {
         x: lerp(from.x, to.x, t),
         y: lerp(from.y, to.y, t),
-        align: t < 0.5 ? from.align : to.align
+        align: t < 0.5 ? from.align : to.align,
+        dwelling: local < DWELL_MS,
+        dwellRemaining: local < DWELL_MS ? (DWELL_MS - local) : 0
       };
     }
 
@@ -124,20 +131,46 @@
       ctx.fillText(name, textX, y);
     }
 
-    function draw() {
+    function clearSchedule() {
+      if (raf) { cancelAnimationFrame(raf); raf = null; }
+      if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+    }
+
+    function renderOnce() {
       var width = canvas.width;
       var height = canvas.height;
+      var pose = currentPose();
       if (width && height) {
         ctx.clearRect(0, 0, width, height);
-        drawChip(width, height, currentPose());
+        drawChip(width, height, pose);
       }
-      raf = requestAnimationFrame(draw);
+      return pose;
+    }
+
+    function tick(now) {
+      raf = null;
+      if (destroyed || document.hidden) return;
+      // Throttle glide repaints to ~24fps to avoid GPU jank on low-end mobile devices.
+      if (now && lastFrameAt && (now - lastFrameAt) < 40) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      lastFrameAt = now || 0;
+      var pose = renderOnce();
+      if (pose.dwelling) {
+        // Stationary for up to 16s: sleep instead of repainting 60 times/sec over video.
+        wakeTimer = setTimeout(function () {
+          wakeTimer = null;
+          if (!destroyed && !document.hidden) raf = requestAnimationFrame(tick);
+        }, Math.max(50, pose.dwellRemaining));
+        return;
+      }
+      raf = requestAnimationFrame(tick);
     }
 
     function onVisibility() {
       if (document.hidden) {
-        if (raf) cancelAnimationFrame(raf);
-        raf = null;
+        clearSchedule();
         pausedAt = Date.now();
         return;
       }
@@ -145,17 +178,18 @@
         startedAt += Date.now() - pausedAt;
         pausedAt = 0;
       }
-      if (!raf) draw();
+      if (!raf && !wakeTimer) tick(0);
     }
 
     var resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
     document.addEventListener('visibilitychange', onVisibility);
     resize();
-    draw();
+    tick(0);
 
     return function destroy() {
-      if (raf) cancelAnimationFrame(raf);
+      destroyed = true;
+      clearSchedule();
       document.removeEventListener('visibilitychange', onVisibility);
       resizeObserver.disconnect();
       canvas.remove();

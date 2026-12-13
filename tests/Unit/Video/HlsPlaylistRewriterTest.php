@@ -60,6 +60,7 @@ class HlsPlaylistRewriterTest extends TestCase
         $this->assertNull($rewriter->segmentFromUri('../keys/secret.key'));
         $this->assertNull($rewriter->segmentFromUri('seg_abc.ts'));
         $this->assertSame('low', $rewriter->renditionFromUri('/tmp/uuid/low/index.m3u8'));
+        $this->assertSame('saver', $rewriter->renditionFromUri('/tmp/uuid/saver/index.m3u8'));
         $this->assertSame('seg_0012.ts', $rewriter->segmentFromUri('/tmp/uuid/low/seg_0012.ts'));
     }
 }

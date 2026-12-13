@@ -703,12 +703,13 @@
     document.addEventListener('fullscreenchange', onViewerFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onViewerFullscreenChange);
 
-    function mountGroupMedia(resourceId, errorEl) {
+    function mountGroupMedia(resourceId, errorEl, knownKind) {
         errorEl.classList.add('d-none');
         return mountSecureMediaPlayer({
             container: document.getElementById('groupVideoContainer'),
             resourceId: resourceId,
             title: document.getElementById('contentTitle') ? document.getElementById('contentTitle').textContent : '',
+            kind: knownKind || undefined,
             resolveUrl: '{{ url("student/resources") }}/' + encodeURIComponent(resourceId) + '/resolve',
             startUrl: '{{ url("student/videos") }}/' + encodeURIComponent(resourceId) + '/start',
             studentName: studentMediaOpts.studentName,
@@ -761,7 +762,11 @@
                 : 'badge bg-primary text-white px-3 py-2 rounded-pill';
             document.getElementById('videoWrapper').classList.remove('d-none');
             setFullscreenTarget('groupVideoContainer');
-            groupVideoDestroy = mountGroupMedia(resource.id, document.getElementById('groupVideoError'));
+            groupVideoDestroy = mountGroupMedia(
+                resource.id,
+                document.getElementById('groupVideoError'),
+                (resource.type === 'video' && !resource.is_external) ? 'mp4' : null
+            );
         } else if (resource.type === 'zoom') {
             badge.innerText = 'رابط خارجي';
             badge.className = 'badge bg-primary text-white px-3 py-2 rounded-pill';

@@ -325,6 +325,58 @@ class HlsStreamTest extends TestCase
         return $resource;
     }
 
+    public function test_saver_rendition_and_immutable_segment_cache_work_alongside_legacy_two_rendition_videos(): void
+    {
+        $s = $this->scenario();
+        $student = $this->verified($s['students']['A']);
+        $device = (string) Str::uuid();
+        $resource = $this->placedHlsVideo($s);
+        $uuid = pathinfo($resource->url, PATHINFO_FILENAME);
+        $disk = Storage::disk('protected_videos');
+
+        // Legacy 2-rendition video with pruned MP4 must still start cleanly (no false 410).
+        $disk->delete($resource->url);
+        $this->asStudent($student, $device)
+            ->postJson(route('student.video.start', $resource))
+            ->assertOk()
+            ->assertJsonPath('kind', 'hls')
+            ->assertJsonPath('hls_renditions', ['low', 'high']);
+
+        // Adding the weak-internet 360p saver rendition exposes and serves it with immutable cache.
+        $disk->put("resources/{$uuid}/hls/saver/index.m3u8", implode("\n", [
+            '#EXTM3U',
+            '#EXT-X-KEY:METHOD=AES-128,URI="key"',
+            '#EXTINF:4.0,',
+            'seg_0000.ts',
+            '#EXT-X-ENDLIST',
+        ]));
+        $disk->put("resources/{$uuid}/hls/saver/seg_0000.ts", 'saver-ts-bytes');
+
+        $token = $this->asStudent($student, $device)
+            ->postJson(route('student.video.start', $resource))
+            ->assertOk()
+            ->assertJsonPath('hls_renditions', ['saver', 'low', 'high'])
+            ->assertJsonPath('variant_urls.saver', fn ($url) => str_contains($url, '/hls/saver/index.m3u8?st='))
+            ->json('session_token');
+
+        $variant = $this->asStudent($student, $device)
+            ->get(route('student.video.hls.variant', ['resource' => $resource, 'rendition' => 'saver']).'?st='.$token)
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('/hls/saver/seg_0000.ts?st='.$token, $variant);
+
+        $res = $this->asStudent($student, $device)
+            ->get(route('student.video.hls.segment', [
+                'resource' => $resource,
+                'rendition' => 'saver',
+                'segment' => 'seg_0000.ts',
+            ]).'?st='.$token)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'video/mp2t');
+
+        $this->assertStringContainsString('immutable', (string) $res->headers->get('Cache-Control'));
+    }
+
     private function placedHlsVideo(array $s): SubjectResource
     {
         $resource = $this->placedVideo($s);

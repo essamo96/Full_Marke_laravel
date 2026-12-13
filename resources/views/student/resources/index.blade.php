@@ -224,7 +224,7 @@
     var lessonMediaModalEl = document.getElementById('lessonMediaModal');
     var lessonMediaModal = new bootstrap.Modal(lessonMediaModalEl);
 
-    function openProtectedMedia(resourceId, title) {
+    function openProtectedMedia(resourceId, title, knownKind) {
       document.getElementById('lessonMediaTitle').textContent = title;
       document.getElementById('lessonMediaError').classList.add('d-none');
       if (lessonMediaDestroy) {
@@ -238,6 +238,7 @@
           container: document.getElementById('lessonMediaContainer'),
           resourceId: resourceId,
           title: title,
+          kind: knownKind || undefined,
           resolveUrl: '{{ url('student/resources') }}/' + encodeURIComponent(resourceId) + '/resolve',
           startUrl: '{{ url('student/videos') }}/' + encodeURIComponent(resourceId) + '/start',
           studentName: studentMediaOpts.studentName,
@@ -365,7 +366,8 @@
       var id = btn.getAttribute('data-resource-id');
       var title = btn.getAttribute('data-resource-title') || '';
       if (!id) return;
-      if (kind === 'video' || kind === 'link') openProtectedMedia(id, title);
+      if (kind === 'video') openProtectedMedia(id, title, 'mp4');
+      else if (kind === 'link') openProtectedMedia(id, title);
       else if (kind === 'image') openLessonImage(id, title);
       else if (kind === 'document') openLessonDocument(id, title);
     });
@@ -396,7 +398,8 @@
     function preferredSaveQuality() {
       try {
         var v = localStorage.getItem('smpQuality');
-        return v === 'high' ? 'high' : 'low';
+        if (v === 'high' || v === 'saver') return v;
+        return 'low';
       } catch (e) {
         return 'low';
       }

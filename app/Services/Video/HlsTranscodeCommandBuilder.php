@@ -38,11 +38,11 @@ final class HlsTranscodeCommandBuilder
         $layout = $this->layout($probe);
 
         $singlePass = $encoder['mode'] === 'single_pass'
-            && count($layout) === 2
+            && count($layout) >= 2
             && ! in_array(true, array_column($layout, 'copy'), true);
 
         return $singlePass
-            ? $this->buildSinglePass($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder)
+            ? $this->buildSinglePass($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder, $layout)
             : $this->buildSequential($probe, $inputPath, $tmpDir, $keyInfoPath, $encoder, $layout);
     }
 
@@ -226,6 +226,7 @@ final class HlsTranscodeCommandBuilder
 
     /**
      * @param  array<string, mixed>  $encoder
+     * @param  array<string, array{height:int, copy:bool}>  $layout
      */
     private function buildSinglePass(
         VideoProbe $probe,
@@ -233,48 +234,54 @@ final class HlsTranscodeCommandBuilder
         string $tmpDir,
         string $keyInfoPath,
         array $encoder,
+        array $layout,
     ): HlsFfmpegPlan {
         $renditionCfg = (array) ($this->config['renditions'] ?? []);
-        $lowCfg = (array) ($renditionCfg['low'] ?? []);
-        $highCfg = (array) ($renditionCfg['high'] ?? []);
         $outputFps = $this->outputFps($probe);
+        $count = count($layout);
 
-        $lowHeight = $this->cappedEvenHeight($probe->height, (int) ($lowCfg['height'] ?? 480));
-        $highHeight = $this->cappedEvenHeight($probe->height, (int) ($highCfg['height'] ?? 1080));
-        $lowFilter = $this->videoFilter($lowHeight, $probe, $outputFps);
-        $highFilter = $this->videoFilter($highHeight, $probe, $outputFps);
-        $filterComplex = '[0:v]split=2[v0][v1];[v0]'.$lowFilter.'[lowv];[v1]'.$highFilter.'[highv]';
+        $splitOutputs = [];
+        $filterParts = [];
+        $varMapParts = [];
+        $orderedIds = array_keys($layout);
+
+        foreach ($orderedIds as $i => $id) {
+            $splitOutputs[] = "[v{$i}]";
+            $height = $layout[$id]['height'];
+            $filterParts[] = "[v{$i}]".$this->videoFilter($height, $probe, $outputFps)."[{$id}v]";
+            $varMapParts[] = $probe->hasAudio ? "v:{$i},a:{$i},name:{$id}" : "v:{$i},name:{$id}";
+        }
+
+        $filterComplex = "[0:v]split={$count}".implode('', $splitOutputs).';'.implode(';', $filterParts);
+        $varMap = implode(' ', $varMapParts);
 
         $args = $this->prefixArgs($inputPath, $probe, $encoder);
         $args[] = '-filter_complex';
         $args[] = $filterComplex;
 
-        $varMap = $probe->hasAudio
-            ? 'v:0,a:0,name:low v:1,a:1,name:high'
-            : 'v:0,name:low v:1,name:high';
         $audioIndex = $this->audioInputIndex($inputPath);
+        $renditions = [];
 
-        $this->appendVideoStream($args, 0, '[lowv]', $lowCfg, $encoder, $outputFps, crf: false);
-        if ($probe->hasAudio) {
-            $this->appendAudioStream($args, 0, $lowCfg, $probe, $audioIndex);
-        }
-        $this->appendVideoStream($args, 1, '[highv]', $highCfg, $encoder, $outputFps, crf: true);
-        if ($probe->hasAudio) {
-            $this->appendAudioStream($args, 1, $highCfg, $probe, $audioIndex);
+        foreach ($orderedIds as $i => $id) {
+            $cfg = (array) ($renditionCfg[$id] ?? []);
+            $useCrf = array_key_exists('crf', $cfg);
+            $height = $layout[$id]['height'];
+
+            $this->appendVideoStream($args, $i, "[{$id}v]", $cfg, $encoder, $outputFps, crf: $useCrf);
+            if ($probe->hasAudio) {
+                $this->appendAudioStream($args, $i, $cfg, $probe, $audioIndex);
+            }
+            $renditions[$id] = $this->renditionMeta($id, $cfg, $probe, $height, $outputFps, $probe->hasAudio);
         }
 
         $args = array_merge($args, $this->hlsArgs($tmpDir, $keyInfoPath, '%v', variantPlaceholder: true, varMap: $varMap));
 
-        $renditions = [
-            'low' => $this->renditionMeta('low', $lowCfg, $probe, $lowHeight, $outputFps, $probe->hasAudio),
-            'high' => $this->renditionMeta('high', $highCfg, $probe, $highHeight, $outputFps, $probe->hasAudio),
-        ];
-
+        $lastId = (string) array_key_last($renditions);
         $step = new HlsEncodeStep(
-            id: 'both',
+            id: 'all',
             arguments: $args,
             filterComplex: $filterComplex,
-            meta: $renditions['high'],
+            meta: $renditions[$lastId],
             progressFrom: 0,
             progressTo: 99,
         );

@@ -61,7 +61,7 @@ final class HlsPlaylistRewriter
     public function renditionFromUri(string $uri): ?string
     {
         $path = parse_url($uri, PHP_URL_PATH) ?: $uri;
-        if (preg_match('#(?:^|/)(low|high)(?:/index\.m3u8)?$#i', str_replace('\\', '/', $path), $m)) {
+        if (preg_match('#(?:^|/)(saver|low|high)(?:/index\.m3u8)?$#i', str_replace('\\', '/', $path), $m)) {
             return strtolower($m[1]);
         }
 

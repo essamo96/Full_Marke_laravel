@@ -191,6 +191,15 @@ return [
             'bitrate_tolerance' => 1.3,
         ],
         'renditions' => [
+            'saver' => [
+                'label' => 'إنترنت ضعيف',
+                'height' => 360,
+                'video_bitrate' => '280k',
+                'maxrate' => '320k',
+                'bufsize' => '640k',
+                'audio_bitrate' => '48k',
+                'audio_channels' => 1,
+            ],
             'low' => [
                 'label' => 'توفير البيانات',
                 'height' => 480,
@@ -218,7 +227,7 @@ return [
             'index_name' => 'index.m3u8',
             'segment_pattern' => 'seg_%04d.ts',
             'segment_regex' => 'seg_\\d{4}',
-            'allowed_renditions' => ['low', 'high'],
+            'allowed_renditions' => ['saver', 'low', 'high'],
             'key_uri' => 'key',
         ],
     ],

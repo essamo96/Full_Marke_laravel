@@ -65,11 +65,12 @@
     return null;
   }
 
-  // Quality of a fully stored copy ('low' | 'high'), or null for bookmarks / nothing saved.
+  // Quality of a fully stored copy ('saver' | 'low' | 'high'), or null for bookmarks / nothing saved.
   function savedQuality(id) {
     var row = find(id);
     if (!row || !(row.segments > 0)) return null;
-    return row.quality === 'high' ? 'high' : (row.quality === 'low' ? 'low' : null);
+    if (row.quality === 'high' || row.quality === 'low' || row.quality === 'saver') return row.quality;
+    return null;
   }
 
   function upsert(entry) {
@@ -84,6 +85,7 @@
 
   function qualityLabel(q) {
     if (q === 'high') return 'جودة عالية';
+    if (q === 'saver') return 'إنترنت ضعيف 360p';
     if (q === 'low') return 'توفير البيانات';
     return 'من المنصة';
   }
@@ -157,9 +159,29 @@
     var chosen = quality === 'high' ? urls[urls.length - 1] : urls[0];
     urls.forEach(function (u) {
       if (quality === 'high' && /\/high\//.test(u)) chosen = u;
-      if (quality !== 'high' && /\/low\//.test(u)) chosen = u;
+      if (quality === 'low' && /\/low\//.test(u)) chosen = u;
+      if (quality === 'saver' && /\/saver\//.test(u)) chosen = u;
     });
     try { return new URL(chosen, base).href; } catch (e) { return chosen; }
+  }
+
+  function fetchWithRetry(url, token, maxAttempts) {
+    var attempt = 0;
+    function step() {
+      if (token && token.aborted) return Promise.reject(new Error('أُلغي الحفظ'));
+      attempt++;
+      return fetch(url, { credentials: 'same-origin' }).then(function (res) {
+        if (res.ok) return res;
+        if (res.status === 403 || res.status === 404 || attempt >= maxAttempts) {
+          throw new Error('تعذّر حفظ أحد المقاطع');
+        }
+        return new Promise(function (r) { setTimeout(r, 1000 * attempt); }).then(step);
+      }, function () {
+        if (attempt >= maxAttempts) throw new Error('تعذّر حفظ أحد المقاطع — تحقّق من الاتصال وأعد المحاولة');
+        return new Promise(function (r) { setTimeout(r, 1200 * attempt); }).then(step);
+      });
+    }
+    return step();
   }
 
   function fetchText(url) {
@@ -241,7 +263,7 @@
 
   function save(opts) {
     var id = String(opts.resourceId || '');
-    var quality = opts.quality === 'high' ? 'high' : 'low';
+    var quality = (opts.quality === 'high' || opts.quality === 'saver') ? opts.quality : 'low';
     if (!id) return Promise.reject(new Error('المحاضرة غير معروفة'));
     if (jobs[id]) return Promise.reject(new Error('جاري حفظ هذه المحاضرة بالفعل'));
 
@@ -284,13 +306,22 @@
           var finished = 0;
           return runQueue(segments, 2, function (url) {
             if (token.aborted) throw new Error('أُلغي الحفظ');
-            return fetch(url, { credentials: 'same-origin' }).then(function (res) {
-              if (!res.ok) throw new Error('تعذّر حفظ أحد المقاطع');
-              bytes += Number(res.headers.get('Content-Length') || 0);
-              return cache.put(stableUrl(url), res);
-            }).then(function () {
-              finished++;
-              progress(finished, segments.length);
+            var key = stableUrl(url);
+            // Resume-friendly: skip segments already stored from an earlier interrupted attempt.
+            return cache.match(key).then(function (existing) {
+              if (existing) {
+                bytes += Number(existing.headers.get('Content-Length') || 0);
+                finished++;
+                progress(finished, segments.length);
+                return;
+              }
+              return fetchWithRetry(url, token, 3).then(function (res) {
+                bytes += Number(res.headers.get('Content-Length') || 0);
+                return cache.put(key, res);
+              }).then(function () {
+                finished++;
+                progress(finished, segments.length);
+              });
             });
           }).then(function () {
             upsert({

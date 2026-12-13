@@ -65,11 +65,23 @@
     return code === 'E-SES-01' || code === 'E-SES-02';
   }
 
-  // Lowest quality until the student picks another one; the choice is remembered.
+  function isWeakConnection() {
+    try {
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!conn) return false;
+      if (conn.saveData) return true;
+      if (conn.effectiveType && /^(slow-2g|2g|3g)$/i.test(conn.effectiveType)) return true;
+      if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.5) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  // Lowest practical quality until the student picks another one; the choice is remembered.
   function qualityPreference() {
     var v = null;
     try { v = localStorage.getItem(QUALITY_KEY); } catch (e) {}
-    return v === 'auto' || v === 'high' ? v : 'low';
+    if (v === 'auto' || v === 'high' || v === 'low' || v === 'saver') return v;
+    return isWeakConnection() ? 'saver' : 'low';
   }
 
   function saveQualityPreference(v) {
@@ -359,6 +371,7 @@
             '</button>' +
             '<div class="smp-quality-menu" data-act="quality-menu">' +
               '<button type="button" data-q="auto">تلقائي</button>' +
+              '<button type="button" data-q="saver" style="display:none">إنترنت ضعيف 360p</button>' +
               '<button type="button" data-q="low">توفير البيانات 480p</button>' +
               '<button type="button" data-q="high">جودة عالية</button>' +
             '</div>' +
@@ -407,6 +420,7 @@
     }
 
     function qualityLabel(mode) {
+      if (mode === 'saver') return 'إنترنت ضعيف 360p';
       if (mode === 'low') return 'توفير البيانات 480p';
       if (mode === 'high') return 'جودة عالية';
       return 'تلقائي';
@@ -511,6 +525,11 @@
         }
         fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة الأصلية', 'أصلية');
         qualityBtn.title = 'الجودة الأصلية';
+      },
+      setSaverAvailable: function (yes) {
+        var btn = qualityMenu.querySelector('[data-q="saver"]');
+        if (!btn) return;
+        btn.style.display = yes ? '' : 'none';
       },
       setHighAvailable: function (yes) {
         var btn = qualityMenu.querySelector('[data-q="high"]');
@@ -907,68 +926,80 @@
     var mobile = isMobilePlayer();
     return {
       enableWorker: !mobile,
-      startLevel: initialQuality === 'auto' || initialQuality === 'high' ? -1 : 0,
-      abrEwmaDefaultEstimate: 400000,
+      // Always start on the lowest rendition for fast first frame on weak links;
+      // applyHlsQuality() switches up if the student chose high or ABR confirms speed.
+      startLevel: 0,
+      abrEwmaDefaultEstimate: 250000,
+      abrBandWidthFactor: 0.75,
+      abrBandWidthUpFactor: 0.55,
+      abrMaxWithRealBitrate: true,
       capLevelToPlayerSize: mobile,
-      testBandwidth: !mobile,
+      testBandwidth: false,
       startFragPrefetch: true,
       autoStartLoad: true,
-      maxBufferLength: mobile ? 18 : 60,
-      maxMaxBufferLength: mobile ? 36 : 600,
-      fragLoadingMaxRetry: 6,
-      fragLoadingRetryDelay: 800,
-      manifestLoadingMaxRetry: 4,
-      levelLoadingMaxRetry: 4,
+      maxBufferLength: mobile ? 30 : 60,
+      maxMaxBufferLength: mobile ? 60 : 180,
+      backBufferLength: mobile ? 25 : 60,
+      maxBufferHole: 0.8,
+      nudgeMaxRetry: 8,
+      maxStarvationDelay: 4,
+      maxLoadingDelay: 4,
+      fragLoadingTimeOut: 45000,
+      manifestLoadingTimeOut: 25000,
+      levelLoadingTimeOut: 25000,
+      fragLoadingMaxRetry: 8,
+      fragLoadingRetryDelay: 1000,
+      fragLoadingMaxRetryTimeout: 16000,
+      manifestLoadingMaxRetry: 6,
+      levelLoadingMaxRetry: 6,
       xhrSetup: function (xhr) {
         xhr.withCredentials = true;
       },
     };
   }
 
+  function levelHeight(level) {
+    return (level && (level.height || (level.attrs && Number(level.attrs.RESOLUTION && level.attrs.RESOLUTION.split('x')[1])))) || 0;
+  }
+
   function levelName(level) {
-    var h = level && (level.height || (level.attrs && Number(level.attrs.RESOLUTION && level.attrs.RESOLUTION.split('x')[1])));
+    var h = levelHeight(level);
+    if (h && h <= 360) return 'إنترنت ضعيف 360p';
     if (h && h <= 480) return 'توفير البيانات 480p';
     if (h) return 'جودة عالية';
     return '';
   }
 
-  function prefetchFirstHlsSegment(session) {
-    var playlist = session && session.variant_urls && (session.variant_urls.low || session.variant_urls.high);
-    if (!playlist) return;
-    fetch(playlist, {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/vnd.apple.mpegurl' },
-    }).then(function (res) {
-      return res.ok ? res.text() : '';
-    }).then(function (text) {
-      if (!text) return;
-      var key = text.match(/URI="([^"]+)"/);
-      if (key && key[1]) {
-        fetch(key[1], { credentials: 'same-origin' }).catch(function () {});
-      }
-      var lines = text.split(/\r?\n/);
-      for (var i = 0; i < lines.length; i++) {
-        var line = lines[i].trim();
-        if (line && line.charAt(0) !== '#') {
-          fetch(line, { credentials: 'same-origin' }).catch(function () {});
-          return;
-        }
-      }
-    }).catch(function () {});
+  function hasSaverLevel(levels) {
+    if (!levels || levels.length < 2) return false;
+    for (var i = 0; i < levels.length; i++) {
+      var h = levelHeight(levels[i]);
+      if (h > 0 && h <= 360) return true;
+    }
+    return false;
   }
 
   function applyHlsQuality(hls, mode) {
     if (!hls) return;
     if (mode === 'auto') {
       hls.currentLevel = -1;
+      hls.nextLevel = -1;
       return;
     }
     var levels = hls.levels || [];
+    if (!levels.length) return;
     var idx = 0;
-    if (mode === 'high') idx = Math.max(0, levels.length - 1);
-    else {
+    if (mode === 'high') {
+      idx = Math.max(0, levels.length - 1);
+    } else if (mode === 'saver') {
+      idx = 0;
+    } else {
+      // 'low' targets 480p when available, otherwise falls back to lowest level
+      idx = 0;
       for (var i = 0; i < levels.length; i++) {
-        if ((levels[i].height || 0) <= 480) { idx = i; break; }
+        var h = levelHeight(levels[i]);
+        if (h > 360 && h <= 480) { idx = i; break; }
+        if (h > 0 && h <= 480) idx = i;
       }
     }
     hls.currentLevel = idx;
@@ -1036,7 +1067,7 @@
       }
     });
 
-    var sessionQuality = (opts.initialQuality === 'low' || opts.initialQuality === 'high' || opts.initialQuality === 'auto')
+    var sessionQuality = (opts.initialQuality === 'saver' || opts.initialQuality === 'low' || opts.initialQuality === 'high' || opts.initialQuality === 'auto')
       ? opts.initialQuality
       : null;
     function currentMode() {
@@ -1044,8 +1075,19 @@
       return qualityPreference();
     }
 
+    function hasSaverRendition() {
+      if (hls && hasSaverLevel(hls.levels)) return true;
+      return !!(session.hls_renditions && session.hls_renditions.indexOf('saver') !== -1)
+        || !!(session.variant_urls && session.variant_urls.saver);
+    }
+
+    function effectiveDisplayMode(mode) {
+      if (mode === 'saver' && !hasSaverRendition()) return 'low';
+      return mode;
+    }
+
     function updateQualityUi() {
-      var mode = currentMode();
+      var mode = effectiveDisplayMode(currentMode());
       var current = '';
       if (pinnedSaved) {
         ui.controls.setQualityUi(savedQ, null);
@@ -1105,7 +1147,16 @@
 
     function saveQuality() {
       var mode = currentMode();
-      return mode === 'high' ? 'high' : 'low';
+      if (mode === 'high') return 'high';
+      if (mode === 'saver' && hasSaverRendition()) return 'saver';
+      if (mode === 'auto' && isWeakConnection() && hasSaverRendition()) return 'saver';
+      return 'low';
+    }
+
+    function saveQualityName(q) {
+      if (q === 'high') return 'جودة عالية';
+      if (q === 'saver') return 'إنترنت ضعيف 360p';
+      return 'توفير البيانات';
     }
 
     function onSave() {
@@ -1125,7 +1176,8 @@
       saving = true;
       ui.controls.setSaveState('busy');
       var q = saveQuality();
-      ui.controls.showToast('جاري حفظ نسخة «' + (q === 'high' ? 'جودة عالية' : 'توفير البيانات') + '» على حسابك…', true);
+      var qName = saveQualityName(q);
+      ui.controls.showToast('جاري حفظ نسخة «' + qName + '» على حسابك…', true);
       shelf.save({
         resourceId: opts.resourceId,
         title: opts.title || '',
@@ -1138,7 +1190,7 @@
         saving = false;
         ui.controls.setSaveState('saved');
         ui.controls.hideToast();
-        ui.controls.setPrepNote('محفوظة بجودة «' + (q === 'high' ? 'جودة عالية' : 'توفير البيانات') + '» — التشغيل من المنصة فقط');
+        ui.controls.setPrepNote('محفوظة بجودة «' + qName + '» — التشغيل من المنصة فقط');
         ui.controls.showToast('حُفظت المحاضرة على حسابك في هذا المتصفح');
       }).catch(function (err) {
         saving = false;
@@ -1177,10 +1229,17 @@
       var t = video.currentTime || 0;
       var url = session.master_url;
       if (mode !== 'auto') {
-        var re = mode === 'high' ? /\/hls\/high\// : /\/hls\/low\//;
+        var re = mode === 'high' ? /\/hls\/high\// : (mode === 'saver' ? /\/hls\/saver\// : /\/hls\/low\//);
+        var matched = '';
         nativeMasterText.split(/\r?\n/).forEach(function (line) {
-          if (re.test(line)) url = line.trim();
+          if (re.test(line)) matched = line.trim();
         });
+        if (!matched && mode === 'saver') {
+          nativeMasterText.split(/\r?\n/).forEach(function (line) {
+            if (/\/hls\/low\//.test(line)) matched = line.trim();
+          });
+        }
+        if (matched) url = matched;
       }
       video.src = url;
       video.addEventListener('loadedmetadata', function once() {
@@ -1196,9 +1255,46 @@
       canSave: true,
       saved: !!(global.StudentHlsShelf && global.StudentHlsShelf.has(opts.resourceId)),
     });
+    ui.controls.setSaverAvailable(hasSaverRendition());
     ui.controls.setHighAvailable(pinnedSaved ? savedQ === 'high' : highAttached);
     updateQualityUi();
-    prefetchFirstHlsSegment(session);
+
+    var networkRetries = 0;
+    var retryTimer = null;
+    var stallTimes = [];
+    var stallHintShown = false;
+
+    function onOnline() {
+      if (destroyed || !hls) return;
+      networkRetries = 0;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      ui.controls.showToast('عاد الاتصال — جاري استئناف البث…');
+      try { hls.startLoad(); } catch (e) { silentRestart(); }
+    }
+    window.addEventListener('online', onOnline);
+
+    function onRepeatedStall() {
+      if (destroyed || pinnedSaved || !hls || video.paused || video.seeking) return;
+      var now = Date.now();
+      stallTimes.push(now);
+      stallTimes = stallTimes.filter(function (t) { return now - t <= 45000; });
+      if (stallTimes.length < 2) return;
+      var cur = hls.currentLevel;
+      if (!(cur > 0)) return;
+      stallTimes = [];
+      if (currentMode() === 'auto') {
+        var next = Math.max(0, cur - 1);
+        hls.nextLevel = next;
+        hls.currentLevel = next;
+        ui.controls.showToast('تم خفض الجودة تلقائياً لاستقرار التشغيل على شبكتك');
+        updateQualityUi();
+      } else if (!stallHintShown) {
+        stallHintShown = true;
+        var lower = hasSaverRendition() ? 'إنترنت ضعيف 360p' : 'توفير البيانات 480p';
+        ui.controls.showToast('الاتصال بطيء — جرّب جودة «' + lower + '» أو الحفظ على حسابك');
+      }
+    }
+    video.addEventListener('waiting', onRepeatedStall);
 
     function markReady() {
       tryAutoStart(video, ui);
@@ -1249,6 +1345,7 @@
       });
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         ui.loader.stage(0.62, pinnedSaved ? 'تشغيل من التنزيلات على هذا الجهاز…' : 'جاري تحميل أول جزء من الفيديو…');
+        ui.controls.setSaverAvailable(hasSaverRendition());
         if (!pinnedSaved) applyHlsQuality(hls, currentMode());
         if ((hls.levels || []).length > 1) promoteHighIfNeeded();
         else ui.controls.setHighAvailable(pinnedSaved ? savedQ === 'high' : false);
@@ -1265,8 +1362,20 @@
         }
         if (!error.fatal) return;
         if (error.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          ui.controls.showToast('جاري إعادة الاتصال…', true);
-          try { hls.startLoad(); } catch (e) { silentRestart(); }
+          ui.controls.showToast('انقطع الاتصال — جاري إعادة المحاولة…', true);
+          if (retryTimer) clearTimeout(retryTimer);
+          networkRetries++;
+          if (networkRetries > 5) {
+            networkRetries = 0;
+            silentRestart();
+            return;
+          }
+          var delay = Math.min(10000, 1000 * Math.pow(2, networkRetries - 1));
+          retryTimer = setTimeout(function () {
+            retryTimer = null;
+            if (destroyed || !hls) return;
+            try { hls.startLoad(); } catch (e) { silentRestart(); }
+          }, delay);
           return;
         }
         if (error.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -1279,6 +1388,8 @@
         if (opts.onError) opts.onError('تعذّر تشغيل الفيديو');
       });
       hls.on(Hls.Events.FRAG_LOADED, function (_ev, data) {
+        networkRetries = 0;
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         ui.controls.hideToast();
         if (data && data.frag && data.frag.duration) ui.loader.stage(0.75);
       });
@@ -1331,7 +1442,9 @@
       destroy: function () {
         destroyed = true;
         clearTimeout(readyWatchdog);
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         if (highPoll) { clearInterval(highPoll); highPoll = null; }
+        window.removeEventListener('online', onOnline);
         heartbeat.stop();
         if (global.StudentHlsShelf) global.StudentHlsShelf.abort(opts.resourceId);
         unbind();

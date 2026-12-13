@@ -335,7 +335,7 @@ class VideoStreamController extends Controller
 
         $cache = (int) config('resource_library.video.segment_cache_seconds', 3600);
 
-        return $this->serveProtectedFile($relative, 'video/mp2t', 'private, max-age='.$cache, allowAccel: true);
+        return $this->serveProtectedFile($relative, 'video/mp2t', 'private, max-age='.$cache.', immutable', allowAccel: true);
     }
 
     public function hlsKey(Request $request, SubjectResource $resource)

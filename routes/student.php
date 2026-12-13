@@ -74,10 +74,10 @@ Route::prefix('student')->name('student.')->middleware('student.referrer-policy'
         Route::get('videos/{resource}/hls/master.m3u8', [VideoStreamController::class, 'hlsMaster'])->name('video.hls.master');
         Route::get('videos/{resource}/hls/key', [VideoStreamController::class, 'hlsKey'])->name('video.hls.key');
         Route::get('videos/{resource}/hls/{rendition}/index.m3u8', [VideoStreamController::class, 'hlsVariant'])
-            ->whereIn('rendition', ['low', 'high'])
+            ->whereIn('rendition', ['saver', 'low', 'high'])
             ->name('video.hls.variant');
         Route::get('videos/{resource}/hls/{rendition}/{segment}', [VideoStreamController::class, 'hlsSegment'])
-            ->where(['rendition' => 'low|high', 'segment' => 'seg_[0-9]{4}\\.ts'])
+            ->where(['rendition' => 'saver|low|high', 'segment' => 'seg_[0-9]{4}\\.ts'])
             ->name('video.hls.segment');
         Route::get('resources/{resource}/file', [VideoStreamController::class, 'file'])->name('resources.file');
         Route::get('resources/{resource}/link', [VideoStreamController::class, 'link'])->name('resources.link');

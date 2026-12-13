@@ -84,6 +84,9 @@ class StudentContentGate
     /**
      * Abort the request unless the student may open the resource.
      * 404 when the resource is switched off or deleted, 403 (coded + logged) for everything else.
+     *
+     * Runs on every HLS segment request, so enrollment + group lookup are merged into one query
+     * (2 queries total instead of 4) while preserving instant revocation.
      */
     public function authorize(SubjectResource $resource, int $studentId): void
     {
@@ -91,7 +94,13 @@ class StudentContentGate
 
         $denials = app(StudentAccessDenialService::class);
 
-        if (! $this->isEnrolled($studentId, (int) $resource->subject_id)) {
+        $registrations = Registration::query()
+            ->where('student_id', $studentId)
+            ->where('subject_id', (int) $resource->subject_id)
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->pluck('group_id');
+
+        if ($registrations->isEmpty()) {
             $denials->deny(
                 StudentAccessError::GATE_NOT_ENROLLED,
                 'لست مسجّلاً في هذه المادة.',
@@ -100,7 +109,19 @@ class StudentContentGate
             );
         }
 
-        if (! $this->canAccess($resource, $studentId)) {
+        $groupIds = $registrations
+            ->filter(fn ($id) => $id !== null)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $allowed = SubjectResource::query()
+            ->whereKey($resource->getKey())
+            ->visibleToStudent($studentId, $groupIds)
+            ->exists();
+
+        if (! $allowed) {
             $mapped = app(ResourceExplainer::class)->denialFor($resource, $studentId);
             $denials->deny($mapped['code'], $mapped['message'], $studentId, $resource, $mapped['detail']);
         }
