@@ -104,6 +104,7 @@ class PermissionsGroup extends Model
             'admin.resource-library.view' => 'resource-library',
             'admin.resource-archive.view' => 'resource-archive',
             'admin.teachers.change_password' => 'teachers',
+            'admin.students.change_password' => 'students',
             'admin.exams.manage' => 'exams',
         ];
 

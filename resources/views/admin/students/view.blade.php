@@ -148,6 +148,7 @@
         </div>
     </div>
     @include('admin.students.parts.modal')
+    @include('admin.students.parts.password_modal')
 @stop
 @section('js')
     <script>

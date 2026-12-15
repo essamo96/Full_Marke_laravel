@@ -175,6 +175,25 @@ class StudentsController extends AdminController
         return redirect()->route('students.view')->with('success', __('app.update_success'));
     }
 
+    public function postChangePassword(Request $request)
+    {
+        $request->validate([
+            'id' => 'required',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        try {
+            $student = Student::findOrFail(Crypt::decrypt($request->id));
+            $student->update([
+                'password' => Hash::make($request->password),
+            ]);
+
+            return response()->json(['success' => true, 'message' => __('app.update_success')]);
+        } catch (\Exception $e) {
+            return response()->json(['success' => false, 'message' => __('app.execution_error')], 422);
+        }
+    }
+
     public function getView(Request $request, $id)
     {
         try {

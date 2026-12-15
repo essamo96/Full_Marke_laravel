@@ -14,6 +14,11 @@
 <a href="{{ route('students.edit', Crypt::encrypt($student->id)) }}" class="btn btn-icon btn-primary btn-sm">
    <i class="bi bi-pencil-square fs-5"></i></a>
 @endcan
+@can('admin.students.change_password')
+<a class="btn btn-icon btn-dark btn-sm" href="javascript:void(0)" data-id="{{ Crypt::encrypt($student->id) }}" data-name="{{ app()->getLocale() == 'ar' ? ($student->full_name_ar ?? '') : ($student->full_name_en ?? $student->full_name_ar ?? '') }}" data-bs-toggle="modal" data-bs-target="#changePasswordModal" title="تغيير كلمة المرور">
+    <i class="bi bi-key-fill fs-5"></i>
+</a>
+@endcan
 @can('admin.students.delete')
 <a class="btn btn-icon btn-danger btn-sm" href="javascript:void(0)" data-href="{{ Crypt::encrypt($student->id) }}" data-name="{{ app()->getLocale() == 'ar' ? $student->full_name_ar : $student->full_name_en }}" data-bs-toggle="modal" data-bs-target="#confirm">
     <i class="bi bi-trash3-fill fs-5"></i>
