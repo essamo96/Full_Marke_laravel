@@ -6,6 +6,7 @@ use App\Enums\HlsStatus;
 use App\Jobs\ProcessLessonVideo;
 use App\Models\SubjectResource;
 use App\Services\ResourceLibrary\ResourceFileStore;
+use App\Services\Video\HlsArtifactStore;
 use App\Services\Video\HlsTranscodeDispatcher;
 use App\Support\Library\UploadLimits;
 use Illuminate\Console\Command;
@@ -13,12 +14,15 @@ use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
- * Queue two-rendition HLS transcodes for videos that still play as MP4.
- * Newest and most-watched first; ready packages are skipped unless --force.
+ * Queue HLS transcodes for videos that still play as MP4, or backfill the
+ * weak-internet 360p "saver" rendition on older ready packages.
+ * Newest and most-watched first; ready packages are skipped unless --force
+ * or --missing-saver.
  *
  *   php artisan library:transcode-hls --dry-run --all
  *   php artisan library:transcode-hls --id=12
  *   php artisan library:transcode-hls --subject=9 --limit=20
+ *   php artisan library:transcode-hls --all --missing-saver --limit=5 --dry-run
  */
 class LibraryTranscodeHls extends Command
 {
@@ -29,6 +33,7 @@ class LibraryTranscodeHls extends Command
         {--limit= : stop after this many jobs}
         {--dry-run : list what would be queued, with size and disk estimates}
         {--force : re-queue videos that are already ready, queued, or processing}
+        {--missing-saver : re-queue ready HLS packages that lack the 360p saver rendition}
         {--sync : encode --id= in this process (no queue), print progress}';
 
     protected $description = 'Queue HLS transcode jobs for existing videos (newest and most watched first)';
@@ -63,7 +68,10 @@ class LibraryTranscodeHls extends Command
             ? max(1, (int) $this->option('limit'))
             : null;
         $force = (bool) $this->option('force');
+        $missingSaver = (bool) $this->option('missing-saver');
         $dry = (bool) $this->option('dry-run');
+        // Missing-saver backfill must re-queue already-ready packages.
+        $forceQueue = $force || $missingSaver;
 
         $query = SubjectResource::query()
             ->where('type', 'video')
@@ -83,12 +91,12 @@ class LibraryTranscodeHls extends Command
 
         // Chunked each() — never Eloquent cursor(). Breaking a MySQL cursor leaves
         // an open statement on the connection; the next UPDATE then dies with SQLSTATE HY000/2014.
-        $query->each(function (SubjectResource $resource) use (&$candidates, &$skipped, &$bytes, $files, $force, $limit) {
+        $query->each(function (SubjectResource $resource) use (&$candidates, &$skipped, &$bytes, $files, $force, $missingSaver, $limit) {
             if ($limit !== null && count($candidates) >= $limit) {
                 return false;
             }
 
-            if (! $this->eligible($resource, $files, $force)) {
+            if (! $this->eligible($resource, $files, $force, $missingSaver)) {
                 $skipped++;
 
                 return true;
@@ -137,7 +145,7 @@ class LibraryTranscodeHls extends Command
                     continue;
                 }
 
-                $ok = $dispatcher->queue($resource, $force);
+                $ok = $dispatcher->queue($resource, $forceQueue);
             } catch (Throwable $e) {
                 $failed++;
                 $this->error("  fail #{$resource->id}: ".$e->getMessage());
@@ -184,7 +192,7 @@ class LibraryTranscodeHls extends Command
         return null;
     }
 
-    private function eligible(SubjectResource $resource, ResourceFileStore $files, bool $force): bool
+    private function eligible(SubjectResource $resource, ResourceFileStore $files, bool $force, bool $missingSaver = false): bool
     {
         if (! $resource->isVideo()) {
             return false;
@@ -205,6 +213,21 @@ class LibraryTranscodeHls extends Command
         $status = $resource->hls_status instanceof HlsStatus
             ? $resource->hls_status
             : HlsStatus::tryFrom((string) $resource->hls_status) ?? HlsStatus::None;
+
+        if ($missingSaver) {
+            if ($status !== HlsStatus::Ready || ! $resource->hasHls()) {
+                return false;
+            }
+
+            $store = app(HlsArtifactStore::class);
+            $uuid = $store->paths()->uuidFromResource($resource);
+            $published = $store->publishedRenditions($uuid);
+            if (in_array('saver', $published, true)) {
+                return false;
+            }
+
+            return true;
+        }
 
         if (! $force && in_array($status, [HlsStatus::Ready, HlsStatus::Queued, HlsStatus::Processing], true)) {
             return false;

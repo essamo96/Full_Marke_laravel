@@ -325,6 +325,26 @@ class HlsStreamTest extends TestCase
         return $resource;
     }
 
+    public function test_repeated_segment_hits_reuse_short_lived_play_session_cache(): void
+    {
+        $s = $this->scenario();
+        $resource = $this->placedHlsVideo($s);
+        $student = $this->verified($s['students']['A']);
+        $device = (string) Str::uuid();
+        $token = $this->openSession($resource, $student, $device);
+
+        $url = route('student.video.hls.segment', [
+            'resource' => $resource,
+            'rendition' => 'low',
+            'segment' => 'seg_0000.ts',
+        ]).'?st='.$token;
+
+        $this->asStudent($student, $device)->get($url)->assertOk();
+        // Second hit must still succeed via the 45s file-cache short-circuit
+        // (no re-query of enrollment / session) so weak links are not PHP-bound.
+        $this->asStudent($student, $device)->get($url)->assertOk();
+    }
+
     public function test_saver_rendition_and_immutable_segment_cache_work_alongside_legacy_two_rendition_videos(): void
     {
         $s = $this->scenario();

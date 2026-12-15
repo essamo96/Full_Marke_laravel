@@ -21,6 +21,7 @@ use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -44,6 +45,12 @@ class VideoStreamController extends Controller
 
     /** Fallback TTL when duration_seconds is unknown. */
     private const TOKEN_DEFAULT_TTL_SECONDS = 4 * 60 * 60;
+
+    /**
+     * Skip repeated gate + session SQL on .ts hits for this many seconds.
+     * File store stays cheap on shared hosting (unlike CACHE_STORE=database).
+     */
+    private const SEGMENT_AUTH_CACHE_SECONDS = 45;
 
     private function authorizeAccess(SubjectResource $resource): void
     {
@@ -475,18 +482,35 @@ class VideoStreamController extends Controller
      * Shared by MP4 stream, every HLS request, and heartbeat: gate, referer,
      * live session, expiry, and device binding. last_seen is throttled to 10s
      * and skipped for media segments (those hit every 4s on a weak link).
+     *
+     * Segment requests ($touchLastSeen = false) reuse a short file-cache hit so
+     * Hostinger shared PHP does not re-run enrollment + session SQL every 4s.
      */
     private function assertPlayableSession(Request $request, SubjectResource $resource, bool $touchLastSeen = true): VideoAccessLog
     {
+        $student = Auth::guard('student')->user();
+        $token = (string) $request->query('st');
+        $deviceId = StudentDeviceLock::read($request);
+
+        if (! $touchLastSeen && $student && $token !== '') {
+            $cachedId = Cache::store('file')->get(
+                $this->playSessionCacheKey((int) $student->id, (int) $resource->id, $token, (string) $deviceId)
+            );
+            if (is_numeric($cachedId) && (int) $cachedId > 0) {
+                $cached = new VideoAccessLog;
+                $cached->id = (int) $cachedId;
+                $cached->exists = true;
+
+                return $cached;
+            }
+        }
+
         $this->authorizeAccess($resource);
 
         abort_unless($resource->isVideo() && $resource->url, 404);
 
         $this->assertSameOriginReferer($request, $resource);
 
-        $student = Auth::guard('student')->user();
-        $token = (string) $request->query('st');
-        $deviceId = StudentDeviceLock::read($request);
         $denials = app(StudentAccessDenialService::class);
 
         $log = VideoAccessLog::where('student_id', $student->id)
@@ -539,7 +563,20 @@ class VideoStreamController extends Controller
             $log->update(['last_seen_at' => now()]);
         }
 
+        if (! $touchLastSeen && $student && $token !== '') {
+            Cache::store('file')->put(
+                $this->playSessionCacheKey((int) $student->id, (int) $resource->id, $token, (string) $deviceId),
+                (int) $log->id,
+                self::SEGMENT_AUTH_CACHE_SECONDS
+            );
+        }
+
         return $log;
+    }
+
+    private function playSessionCacheKey(int $studentId, int $resourceId, string $token, string $deviceId): string
+    {
+        return 'vid.segauth.'.hash('sha256', $studentId.'|'.$resourceId.'|'.$token.'|'.$deviceId);
     }
 
     private function assertHlsReady(SubjectResource $resource): void

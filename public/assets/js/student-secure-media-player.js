@@ -7,6 +7,7 @@
 
   var LOAD_TIME_STORAGE_KEY = 'lessonVideoAvgLoadMs';
   var QUALITY_KEY = 'smpQuality';
+  var QUALITY_MIGRATE_KEY = 'smpQualityV3';
   var RESUME_PREFIX = 'smpResume:';
   var ytApiLoading = null;
 
@@ -76,12 +77,23 @@
     return false;
   }
 
-  // Lowest practical quality until the student picks another one; the choice is remembered.
+  // Always start on 360p unless the student already chose otherwise — Network
+  // Information API is often missing on mobile, so "guess weak" is unreliable.
+  // V3 migration: older builds defaulted to 480p ("low"), which stutters on weak links.
   function qualityPreference() {
+    try {
+      if (!localStorage.getItem(QUALITY_MIGRATE_KEY)) {
+        localStorage.setItem(QUALITY_MIGRATE_KEY, '1');
+        var prev = localStorage.getItem(QUALITY_KEY);
+        if (!prev || prev === 'low' || prev === 'auto') {
+          localStorage.setItem(QUALITY_KEY, 'saver');
+        }
+      }
+    } catch (e) {}
     var v = null;
     try { v = localStorage.getItem(QUALITY_KEY); } catch (e) {}
     if (v === 'auto' || v === 'high' || v === 'low' || v === 'saver') return v;
-    return isWeakConnection() ? 'saver' : 'low';
+    return 'saver';
   }
 
   function saveQualityPreference(v) {
@@ -732,10 +744,10 @@
   }
 
   // Seconds buffered ahead of the playhead that count as "ready to start".
-  var READY_AHEAD_SECONDS = 4;
-  // The opening overlay stays up until about this much is buffered, so it does
-  // not vanish on the first fragment and leave a frozen frame.
-  var START_AHEAD_SECONDS = 2;
+  var READY_AHEAD_SECONDS = 8;
+  // Hold the opening overlay until a real cushion exists — on weak links a
+  // 2s cushion empties immediately and the video stutters from the first second.
+  var START_AHEAD_SECONDS = isWeakConnection() || isMobilePlayer() ? 8 : 5;
 
   function hasStartBuffer(video) {
     if (!video || video.readyState < 3) return false;
@@ -924,34 +936,37 @@
 
   function hlsPlayerConfig(initialQuality) {
     var mobile = isMobilePlayer();
+    var weak = isWeakConnection() || mobile;
     return {
       enableWorker: !mobile,
       // Always start on the lowest rendition for fast first frame on weak links;
       // applyHlsQuality() switches up if the student chose high or ABR confirms speed.
       startLevel: 0,
-      abrEwmaDefaultEstimate: 250000,
-      abrBandWidthFactor: 0.75,
-      abrBandWidthUpFactor: 0.55,
+      abrEwmaDefaultEstimate: 120000,
+      abrBandWidthFactor: 0.65,
+      abrBandWidthUpFactor: 0.35,
       abrMaxWithRealBitrate: true,
-      capLevelToPlayerSize: mobile,
+      capLevelToPlayerSize: true,
       testBandwidth: false,
       startFragPrefetch: true,
       autoStartLoad: true,
-      maxBufferLength: mobile ? 30 : 60,
-      maxMaxBufferLength: mobile ? 60 : 180,
-      backBufferLength: mobile ? 25 : 60,
-      maxBufferHole: 0.8,
-      nudgeMaxRetry: 8,
-      maxStarvationDelay: 4,
-      maxLoadingDelay: 4,
-      fragLoadingTimeOut: 45000,
-      manifestLoadingTimeOut: 25000,
-      levelLoadingTimeOut: 25000,
-      fragLoadingMaxRetry: 8,
-      fragLoadingRetryDelay: 1000,
-      fragLoadingMaxRetryTimeout: 16000,
-      manifestLoadingMaxRetry: 6,
-      levelLoadingMaxRetry: 6,
+      // Deep forward buffer so weak links survive short stalls; back-buffer stays
+      // short — already-watched .ts bytes live in Cache Storage via the shelf loader.
+      maxBufferLength: weak ? 45 : 75,
+      maxMaxBufferLength: weak ? 120 : 240,
+      backBufferLength: weak ? 12 : 24,
+      maxBufferHole: 1.2,
+      nudgeMaxRetry: 12,
+      maxStarvationDelay: 6,
+      maxLoadingDelay: 6,
+      fragLoadingTimeOut: 60000,
+      manifestLoadingTimeOut: 30000,
+      levelLoadingTimeOut: 30000,
+      fragLoadingMaxRetry: 10,
+      fragLoadingRetryDelay: 1200,
+      fragLoadingMaxRetryTimeout: 20000,
+      manifestLoadingMaxRetry: 8,
+      levelLoadingMaxRetry: 8,
       xhrSetup: function (xhr) {
         xhr.withCredentials = true;
       },
@@ -982,8 +997,18 @@
   function applyHlsQuality(hls, mode) {
     if (!hls) return;
     if (mode === 'auto') {
+      // On weak / mobile links, lock to the lowest level — ABR upgrades cause
+      // rebuffer storms. Strong desktop links may use ABR from the bottom.
+      if (isWeakConnection() || isMobilePlayer()) {
+        hls.currentLevel = 0;
+        hls.nextLevel = 0;
+        hls.loadLevel = 0;
+        try { hls.autoLevelCapping = 0; } catch (e) {}
+        return;
+      }
       hls.currentLevel = -1;
       hls.nextLevel = -1;
+      try { hls.autoLevelCapping = -1; } catch (e) {}
       return;
     }
     var levels = hls.levels || [];
@@ -1004,6 +1029,7 @@
     }
     hls.currentLevel = idx;
     hls.loadLevel = idx;
+    try { hls.autoLevelCapping = idx; } catch (e) {}
   }
 
   function engineHls(root, opts, ui, data) {
@@ -1033,8 +1059,25 @@
       return String(s.master_url).replace('/hls/master.m3u8', '/hls/' + q + '/index.m3u8');
     }
 
+    function sessionHasRendition(s, q) {
+      return !!(s && (
+        (s.hls_renditions && s.hls_renditions.indexOf(q) !== -1)
+        || (s.variant_urls && s.variant_urls[q])
+      ));
+    }
+
+    // Fixed qualities load a single variant playlist (no ABR ladder). That stops
+    // hls.js from upgrading into 480p/1080p mid-play on a weak link.
     function sourceUrl(s) {
-      return pinnedSaved ? variantUrl(s, savedQ) : s.master_url;
+      if (pinnedSaved) return variantUrl(s, savedQ);
+      var mode = currentMode();
+      if (mode === 'saver') {
+        if (sessionHasRendition(s, 'saver')) return variantUrl(s, 'saver');
+        if (sessionHasRendition(s, 'low')) return variantUrl(s, 'low');
+      }
+      if (mode === 'low' && sessionHasRendition(s, 'low')) return variantUrl(s, 'low');
+      if (mode === 'high' && sessionHasRendition(s, 'high')) return variantUrl(s, 'high');
+      return s.master_url;
     }
 
     function leaveSavedCopy() {
@@ -1052,6 +1095,10 @@
       highAttached = true;
       ui.controls.setHighAvailable(true);
       if (highPoll) { clearInterval(highPoll); highPoll = null; }
+      // Never yank a weak-link student onto the master ladder; only refresh when
+      // they explicitly chose auto/high (or already play from master).
+      var mode = currentMode();
+      if (mode !== 'auto' && mode !== 'high') return;
       if (hls && (hls.levels || []).length < 2 && session.master_url) {
         attachSource(session.master_url, video.currentTime || 0);
       }
@@ -1124,15 +1171,12 @@
     function attachSource(masterUrl, seekTo) {
       if (hls) {
         hls.loadSource(masterUrl);
-        if (seekTo > 1) {
-          hls.once(global.Hls.Events.MANIFEST_PARSED, function () {
-            video.currentTime = seekTo;
-            if (!pinnedSaved) applyHlsQuality(hls, currentMode());
-            video.play().catch(function () {});
-          });
-        } else if (!pinnedSaved) {
-          applyHlsQuality(hls, currentMode());
-        }
+        hls.once(global.Hls.Events.MANIFEST_PARSED, function () {
+          if (!pinnedSaved) applyHlsQuality(hls, currentMode());
+          if (seekTo > 1) video.currentTime = seekTo;
+          if (seekTo > 1) video.play().catch(function () {});
+          updateQualityUi();
+        });
         return;
       }
       video.src = masterUrl;
@@ -1209,18 +1253,23 @@
         // other quality explicitly chosen streams from the network.
         if (mode === 'auto' || mode === savedQ || !hls) { updateQualityUi(); return; }
         leaveSavedCopy();
-        attachSource(session.master_url, video.currentTime || 0);
+        attachSource(sourceUrl(session), video.currentTime || 0);
         ui.controls.showToast('جاري التبديل إلى البث المباشر من المنصة…', true);
         updateQualityUi();
         return;
       }
-      if (mode === 'high' && hls && (hls.levels || []).length < 2) {
+      if (mode === 'high' && !sessionHasRendition(session, 'high') && hls && (hls.levels || []).length < 2) {
         ui.controls.showToast('الجودة العالية تُضاف تلقائياً بعد اكتمال التحويل');
         updateQualityUi();
         return;
       }
-      if (hls) applyHlsQuality(hls, mode);
-      else if (nativeMode) applyNativeQuality(mode);
+      // Reload the matching single-variant (or master for auto) so ABR cannot
+      // climb away from the student's choice on a weak link.
+      if (hls) {
+        attachSource(sourceUrl(session), video.currentTime || 0);
+      } else if (nativeMode) {
+        applyNativeQuality(mode);
+      }
       updateQualityUi();
     }
 
@@ -1280,18 +1329,18 @@
       stallTimes = stallTimes.filter(function (t) { return now - t <= 45000; });
       if (stallTimes.length < 2) return;
       var cur = hls.currentLevel;
-      if (!(cur > 0)) return;
+      if (!(cur > 0) && currentMode() === 'saver') return;
       stallTimes = [];
-      if (currentMode() === 'auto') {
-        var next = Math.max(0, cur - 1);
-        hls.nextLevel = next;
-        hls.currentLevel = next;
-        ui.controls.showToast('تم خفض الجودة تلقائياً لاستقرار التشغيل على شبكتك');
-        updateQualityUi();
-      } else if (!stallHintShown) {
+      // Radical: any repeated stall drops to the lowest level and pins the
+      // session there — waiting for the student to pick a higher quality.
+      sessionQuality = 'saver';
+      applyHlsQuality(hls, 'saver');
+      saveQualityPreference('saver');
+      ui.controls.showToast('تم التحويل إلى 360p لاستقرار التشغيل على شبكتك');
+      updateQualityUi();
+      if (!stallHintShown) {
         stallHintShown = true;
-        var lower = hasSaverRendition() ? 'إنترنت ضعيف 360p' : 'توفير البيانات 480p';
-        ui.controls.showToast('الاتصال بطيء — جرّب جودة «' + lower + '» أو الحفظ على حسابك');
+        ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
       }
     }
     video.addEventListener('waiting', onRepeatedStall);
@@ -1309,7 +1358,10 @@
     }, 10000);
 
     heartbeat.start(data.heartbeat_interval || 120);
-    if (!pinnedSaved && !highAttached && session.master_url && (session.hls_progress | 0) < 100) {
+    // Polling the master every 15s burns scarce bandwidth on weak/mobile links.
+    // Heartbeat already reports new renditions; keep a slow fallback for desktop only.
+    if (!pinnedSaved && !highAttached && session.master_url && (session.hls_progress | 0) < 100
+        && !isWeakConnection() && !isMobilePlayer()) {
       highPoll = setInterval(function () {
         if (destroyed) return;
         if (hls && (hls.levels || []).length > 1) {
@@ -1323,19 +1375,21 @@
           if (destroyed || !text || !/\/hls\/high\//.test(text)) return;
           promoteHighIfNeeded();
         }).catch(function () {});
-      }, 15000);
+      }, 60000);
     }
 
     var Hls = global.Hls;
     if (Hls && Hls.isSupported()) {
       var hlsCfg = hlsPlayerConfig(currentMode());
-      if (global.StudentHlsShelf && Hls.DefaultConfig && Hls.DefaultConfig.loader && global.StudentHlsShelf.has(opts.resourceId)) {
+      // Always wire the Cache Storage loader while logged in so every watched
+      // segment is reused on seek/rebuffer — not only after an explicit Save.
+      if (global.StudentHlsShelf && Hls.DefaultConfig && Hls.DefaultConfig.loader) {
         hlsCfg.loader = global.StudentHlsShelf.loader(Hls, opts.resourceId);
       }
       if (pinnedSaved) {
         // Local segments cost no data: keep a deeper buffer so seeking nearby is instant.
-        hlsCfg.maxBufferLength = 45;
-        hlsCfg.maxMaxBufferLength = 90;
+        hlsCfg.maxBufferLength = 60;
+        hlsCfg.maxMaxBufferLength = 120;
       }
       hls = new Hls(hlsCfg);
       hls.attachMedia(video);

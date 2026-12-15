@@ -194,9 +194,10 @@ return [
             'saver' => [
                 'label' => 'إنترنت ضعيف',
                 'height' => 360,
-                'video_bitrate' => '280k',
-                'maxrate' => '320k',
-                'bufsize' => '640k',
+                // ~250 kbps total — playable on very weak 3G; existing packages keep their old bitrate.
+                'video_bitrate' => '200k',
+                'maxrate' => '240k',
+                'bufsize' => '480k',
                 'audio_bitrate' => '48k',
                 'audio_channels' => 1,
             ],

@@ -99,19 +99,26 @@ class StudentPlayerChromeTest extends TestCase
         $shelf = (string) file_get_contents($root.'student-hls-shelf.js');
         $watermark = (string) file_get_contents($root.'secure-watermark.js');
 
-        // Weak-network hls.js tuning: generous timeouts, conservative ABR, bounded back-buffer, no double-fetch.
-        $this->assertStringContainsString('fragLoadingTimeOut: 45000', $player);
-        $this->assertStringContainsString('abrBandWidthUpFactor: 0.55', $player);
+        // Weak-network hls.js tuning: deeper buffer, conservative ABR, always-on Cache Storage loader.
+        $this->assertStringContainsString('fragLoadingTimeOut: 60000', $player);
+        $this->assertStringContainsString('abrBandWidthUpFactor: 0.35', $player);
+        $this->assertStringContainsString('abrEwmaDefaultEstimate: 120000', $player);
         $this->assertStringContainsString('backBufferLength:', $player);
         $this->assertStringContainsString('startLevel: 0', $player);
         $this->assertStringContainsString('testBandwidth: false', $player);
         $this->assertStringContainsString("window.addEventListener('online'", $player);
         $this->assertStringContainsString('data-q="saver"', $player);
+        $this->assertStringContainsString("return 'saver';", $player);
+        $this->assertStringContainsString('smpQualityV3', $player);
+        $this->assertStringContainsString('StudentHlsShelf.loader(Hls, opts.resourceId)', $player);
+        $this->assertStringContainsString("variantUrl(s, 'saver')", $player);
         $this->assertStringNotContainsString('prefetchFirstHlsSegment', $player);
+        $this->assertStringNotContainsString('StudentHlsShelf.has(opts.resourceId)) {', $player);
 
-        // Resumable + retrying offline shelf supporting saver 360p.
+        // Always-on play cache + resumable offline shelf supporting saver 360p.
         $this->assertStringContainsString('fetchWithRetry', $shelf);
         $this->assertStringContainsString('cache.match(key)', $shelf);
+        $this->assertStringContainsString('Always-on play cache', $shelf);
         $this->assertStringContainsString('/\\/saver\\//', $shelf);
 
         // Watermark sleeps during stationary dwell instead of 60fps repainting over video.

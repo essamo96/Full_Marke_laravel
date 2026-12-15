@@ -31,8 +31,8 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame('saver', $plan->steps[0]->id);
         $this->assertSame('low', $plan->steps[1]->id);
         $this->assertSame('high', $plan->steps[2]->id);
-        $this->assertSame('280k', $this->valueAfter($saver, '-b:v:0'));
-        $this->assertSame('320k', $this->valueAfter($saver, '-maxrate:v:0'));
+        $this->assertSame('200k', $this->valueAfter($saver, '-b:v:0'));
+        $this->assertSame('240k', $this->valueAfter($saver, '-maxrate:v:0'));
         $this->assertSame('48k', $this->valueAfter($saver, '-b:a:0'));
         $this->assertSame('1', $this->valueAfter($saver, '-ac:a:0'));
         $this->assertSame('600k', $this->valueAfter($low, '-b:v:0'));
@@ -70,7 +70,7 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertFalse($plan->isSequential());
         $this->assertStringContainsString('split=3', $plan->filterComplex);
         $this->assertSame('v:0,a:0,name:saver v:1,a:1,name:low v:2,a:2,name:high', $plan->varStreamMap);
-        $this->assertSame('280k', $this->valueAfter($plan->arguments, '-b:v:0'));
+        $this->assertSame('200k', $this->valueAfter($plan->arguments, '-b:v:0'));
         $this->assertSame('600k', $this->valueAfter($plan->arguments, '-b:v:1'));
         $this->assertSame('21', $this->valueAfter($plan->arguments, '-crf:v:2'));
         $this->assertSame('2', $this->valueAfter($plan->arguments, '-threads:v:0'));
@@ -98,7 +98,7 @@ class HlsTranscodeCommandBuilderTest extends TestCase
         $this->assertSame(['saver'], array_keys($plan->renditions));
         $this->assertCount(1, $plan->steps);
         $this->assertSame(360, $plan->renditions['saver']['height']);
-        $this->assertSame('280k', $this->valueAfter($plan->steps[0]->arguments, '-b:v:0'));
+        $this->assertSame('200k', $this->valueAfter($plan->steps[0]->arguments, '-b:v:0'));
         $this->assertEqualsWithDelta(24.0, $plan->outputFps, 0.01);
         $this->assertSame('96', $this->valueAfter($plan->steps[0]->arguments, '-g:v:0'));
         $this->assertStringContainsString('min(ih\,360)', $plan->steps[0]->filterComplex);

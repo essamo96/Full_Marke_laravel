@@ -217,6 +217,12 @@
     });
   }
 
+  /**
+   * Always-on play cache for authenticated HLS: every .ts watched is stored in
+   * Cache Storage (path only, no ?st=) so seeks / rebuffers reuse local bytes.
+   * AES keys and playlists never enter the cache. Requires a live login session
+   * to decrypt — this is not an offline file export.
+   */
   function createLoader(Hls, resourceId) {
     var Base = Hls.DefaultConfig.loader;
     function ShelfLoader(config) {
@@ -241,7 +247,7 @@
           }
           var original = callbacks.onSuccess;
           callbacks.onSuccess = function (response, stats, ctx, xhr) {
-            if (find(resourceId) && response && response.data) {
+            if (response && response.data) {
               try {
                 var copy = response.data.slice ? response.data.slice(0) : response.data;
                 cache.put(key, new Response(copy, {
