@@ -428,6 +428,8 @@
       if (duration > 0) knownDuration = duration;
       if (seeking) return;
       if (duration > 0) seek.value = String(Math.round((current / duration) * 1000));
+      // LTR isolate: in Arabic UI "3:35 / 47:01" otherwise paints as "47:01 / 3:35".
+      timeEl.setAttribute('dir', 'ltr');
       timeEl.textContent = formatTime(current) + ' / ' + formatTime(duration);
     }
 
@@ -470,6 +472,7 @@
     seek.addEventListener('input', function () {
       seeking = true;
       if (knownDuration > 0) {
+        timeEl.setAttribute('dir', 'ltr');
         timeEl.textContent = formatTime((Number(seek.value) / 1000) * knownDuration) + ' / ' + formatTime(knownDuration);
       }
     });
@@ -744,10 +747,11 @@
   }
 
   // Seconds buffered ahead of the playhead that count as "ready to start".
-  var READY_AHEAD_SECONDS = 8;
+  var READY_AHEAD_SECONDS = isWeakConnection() || isMobilePlayer() ? 14 : 8;
   // Hold the opening overlay until a real cushion exists — on weak links a
   // 2s cushion empties immediately and the video stutters from the first second.
-  var START_AHEAD_SECONDS = isWeakConnection() || isMobilePlayer() ? 8 : 5;
+  // 480p-only lectures (no 360p yet) need an even deeper cushion.
+  var START_AHEAD_SECONDS = isWeakConnection() || isMobilePlayer() ? 14 : 5;
 
   function hasStartBuffer(video) {
     if (!video || video.readyState < 3) return false;
@@ -952,9 +956,11 @@
       autoStartLoad: true,
       // Deep forward buffer so weak links survive short stalls; back-buffer stays
       // short — already-watched .ts bytes live in Cache Storage via the shelf loader.
-      maxBufferLength: weak ? 45 : 75,
-      maxMaxBufferLength: weak ? 120 : 240,
-      backBufferLength: weak ? 12 : 24,
+      // Deeper forward buffer on weak links: 480p-only packages still stutter
+      // when the cushion is short; 360p (when present) fills this cheaply.
+      maxBufferLength: weak ? 90 : 75,
+      maxMaxBufferLength: weak ? 180 : 240,
+      backBufferLength: weak ? 8 : 24,
       maxBufferHole: 1.2,
       nudgeMaxRetry: 12,
       maxStarvationDelay: 6,
@@ -1322,15 +1328,57 @@
     }
     window.addEventListener('online', onOnline);
 
+    var refillTimer = null;
+    function refillThenResume(needSeconds) {
+      if (destroyed || refillTimer) return;
+      try { video.pause(); } catch (e) {}
+      try { hls.startLoad(); } catch (e) {}
+      ui.controls.showToast('الإنترنت ضعيف — جاري تحميل المزيد قبل المتابعة…', true);
+      ui.controls.setBuffering(true);
+      var need = needSeconds || 18;
+      refillTimer = setInterval(function () {
+        if (destroyed) {
+          clearInterval(refillTimer);
+          refillTimer = null;
+          return;
+        }
+        var ahead = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
+        var remaining = Math.max(0, (video.duration || 0) - (video.currentTime || 0));
+        if (ahead + 0.05 >= Math.min(need, remaining) || remaining <= 0.4) {
+          clearInterval(refillTimer);
+          refillTimer = null;
+          ui.controls.setBuffering(false);
+          requestMediaPlay(video);
+        }
+      }, 400);
+    }
+
     function onRepeatedStall() {
-      if (destroyed || pinnedSaved || !hls || video.paused || video.seeking) return;
+      if (destroyed || pinnedSaved || !hls || video.paused || video.seeking || refillTimer) return;
       var now = Date.now();
       stallTimes.push(now);
       stallTimes = stallTimes.filter(function (t) { return now - t <= 45000; });
       if (stallTimes.length < 2) return;
-      var cur = hls.currentLevel;
-      if (!(cur > 0) && currentMode() === 'saver') return;
       stallTimes = [];
+
+      // Older packages only have 480p: dropping to "saver" is a no-op and the
+      // player thrash-stutters. Pause and rebuild an 18s cushion instead.
+      if (!hasSaverRendition()) {
+        refillThenResume(18);
+        if (!stallHintShown) {
+          stallHintShown = true;
+          setTimeout(function () {
+            ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
+          }, 1600);
+        }
+        return;
+      }
+
+      var cur = hls.currentLevel;
+      if (!(cur > 0) && currentMode() === 'saver') {
+        refillThenResume(14);
+        return;
+      }
       // Radical: any repeated stall drops to the lowest level and pins the
       // session there — waiting for the student to pick a higher quality.
       sessionQuality = 'saver';
@@ -1338,9 +1386,12 @@
       saveQualityPreference('saver');
       ui.controls.showToast('تم التحويل إلى 360p لاستقرار التشغيل على شبكتك');
       updateQualityUi();
+      refillThenResume(12);
       if (!stallHintShown) {
         stallHintShown = true;
-        ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
+        setTimeout(function () {
+          ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
+        }, 1600);
       }
     }
     video.addEventListener('waiting', onRepeatedStall);
@@ -1497,6 +1548,7 @@
         destroyed = true;
         clearTimeout(readyWatchdog);
         if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+        if (refillTimer) { clearInterval(refillTimer); refillTimer = null; }
         if (highPoll) { clearInterval(highPoll); highPoll = null; }
         window.removeEventListener('online', onOnline);
         heartbeat.stop();
