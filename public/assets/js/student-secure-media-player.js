@@ -1302,14 +1302,19 @@
     // Swap to another rendition at the same second, keeping play/pause and speed.
     // The element is emptied by the new source, so its last frame stays on top
     // until the new rendition can paint.
-    function switchSource(url, play) {
+    function beginSwitch(play) {
       var from = pending || { at: video.currentTime || 0, rate: video.playbackRate || 1, freeze: freezeFrame() };
       pending = { at: from.at, rate: from.rate, freeze: from.freeze, play: play };
       ui.switchingQuality = true;
       stallTimes = [];
+      return pending;
+    }
+
+    function switchSource(url, play) {
+      var at = beginSwitch(play).at;
       // Start downloading at the current second, not from the first segment.
-      hls.config.startPosition = from.at;
-      attachSource(url, from.at, play);
+      hls.config.startPosition = at;
+      attachSource(url, at, play);
     }
 
     function freezeFrame() {
@@ -1332,7 +1337,7 @@
       var done = pending;
       pending = null;
       ui.switchingQuality = false;
-      hls.config.startPosition = -1;
+      if (hls) hls.config.startPosition = -1;
       video.playbackRate = done.rate;
       if (done.freeze) requestAnimationFrame(function () { done.freeze.remove(); });
     }
@@ -1440,16 +1445,15 @@
         ui.controls.showToast('جاري التبديل إلى الجودة المختارة…', true);
         switchSource(sourceUrl(session), wasPlaying);
       } else if (nativeMode) {
-        applyNativeQuality(mode);
+        applyNativeQuality(mode, wasPlaying);
       }
       updateQualityUi();
     }
 
-    function applyNativeQuality(mode) {
+    // play: omitted for the first load, otherwise whether to go on playing.
+    function applyNativeQuality(mode, play) {
       if (!nativeMasterText || !session.master_url) return;
-      var t = video.currentTime || 0;
-      var stayPaused = t > 0 && video.paused;
-      var rate = video.playbackRate || 1;
+      if (play !== undefined) beginSwitch(play);
       var url = session.master_url;
       if (mode !== 'auto') {
         var re = mode === 'high' ? /\/hls\/high\// : (mode === 'saver' ? /\/hls\/saver\// : /\/hls\/low\//);
@@ -1467,9 +1471,8 @@
       video.src = url;
       video.addEventListener('loadedmetadata', function once() {
         video.removeEventListener('loadedmetadata', once);
-        if (t > 1) video.currentTime = t;
-        video.playbackRate = rate;
-        if (!stayPaused) video.play().catch(function () {});
+        if (pending && pending.at > 0) video.currentTime = pending.at;
+        if (!pending || pending.play) video.play().catch(function () {});
       });
     }
 
