@@ -747,11 +747,9 @@
   }
 
   // Seconds buffered ahead of the playhead that count as "ready to start".
-  var READY_AHEAD_SECONDS = isWeakConnection() || isMobilePlayer() ? 14 : 8;
-  // Hold the opening overlay until a real cushion exists — on weak links a
-  // 2s cushion empties immediately and the video stutters from the first second.
-  // 480p-only lectures (no 360p yet) need an even deeper cushion.
-  var START_AHEAD_SECONDS = isWeakConnection() || isMobilePlayer() ? 14 : 5;
+  // Start quickly (YouTube-style). The rest of the cushion fills while playing.
+  var READY_AHEAD_SECONDS = isWeakConnection() ? 6 : 3;
+  var START_AHEAD_SECONDS = isWeakConnection() ? 4 : 2;
 
   function hasStartBuffer(video) {
     if (!video || video.readyState < 3) return false;
@@ -793,7 +791,22 @@
         ui.controls.setBuffering(true);
       }
       if (immediate) paint();
-      else timer = setTimeout(paint, 250);
+      // A gap between two segments fires "waiting" for a moment. Only show the
+      // spinner when playback is actually out of data.
+      else timer = setTimeout(function () {
+        var ahead = 0;
+        try { ahead = Math.max(0, (function () {
+          var ranges = video.buffered;
+          var t = video.currentTime || 0;
+          if (!ranges) return 0;
+          for (var i = 0; i < ranges.length; i++) {
+            if (ranges.start(i) <= t + 0.3 && ranges.end(i) >= t) return ranges.end(i) - t;
+          }
+          return 0;
+        })()); } catch (e) {}
+        if (ahead > 0.4) return;
+        paint();
+      }, 900);
     }
     video.addEventListener('waiting', function () { showSoon(false); });
     video.addEventListener('stalled', function () { showSoon(false); });
@@ -940,7 +953,9 @@
 
   function hlsPlayerConfig(initialQuality) {
     var mobile = isMobilePlayer();
-    var weak = isWeakConnection() || mobile;
+    // Touch screens are not slow networks. Treating them as weak held playback
+    // for a long refill and showed the spinner on a fast connection.
+    var weak = isWeakConnection();
     return {
       enableWorker: !mobile,
       // Always start on the lowest rendition for fast first frame on weak links;
@@ -956,10 +971,9 @@
       autoStartLoad: true,
       // Deep forward buffer so weak links survive short stalls; back-buffer stays
       // short — already-watched .ts bytes live in Cache Storage via the shelf loader.
-      // Deeper forward buffer on weak links: 480p-only packages still stutter
-      // when the cushion is short; 360p (when present) fills this cheaply.
-      maxBufferLength: weak ? 90 : 75,
-      maxMaxBufferLength: weak ? 180 : 240,
+      // Prefetch the next half-minute while the current picture plays.
+      maxBufferLength: weak ? 40 : 30,
+      maxMaxBufferLength: weak ? 90 : 120,
       backBufferLength: weak ? 8 : 24,
       maxBufferHole: 1.2,
       nudgeMaxRetry: 12,
@@ -1354,11 +1368,16 @@
     }
 
     function onRepeatedStall() {
+      // A fast link keeps prefetching in the background. Pausing to "refill"
+      // is what made the spinner appear on 360p with a strong connection.
+      if (!isWeakConnection()) return;
       if (destroyed || pinnedSaved || !hls || video.paused || video.seeking || refillTimer) return;
       var now = Date.now();
       stallTimes.push(now);
       stallTimes = stallTimes.filter(function (t) { return now - t <= 45000; });
-      if (stallTimes.length < 2) return;
+      if (stallTimes.length < 3) return;
+      var ahead = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
+      if (ahead > 1) return;
       stallTimes = [];
 
       // Older packages only have 480p: dropping to "saver" is a no-op and the

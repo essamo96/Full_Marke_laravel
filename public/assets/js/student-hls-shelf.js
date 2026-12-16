@@ -238,31 +238,52 @@
       }
       var key = stableUrl(url);
       var startedAt = performance && performance.now ? performance.now() : Date.now();
+      var delivered = false;
+      var cacheBox = null;
+      var pendingPut = null;
+      var originalSuccess = callbacks.onSuccess;
+      var originalError = callbacks.onError;
+
+      function remember(cache, data) {
+        try {
+          var copy = data.slice ? data.slice(0) : data;
+          cache.put(key, new Response(copy, {
+            status: 200,
+            headers: { 'Content-Type': 'video/mp2t' }
+          }));
+        } catch (e) {}
+      }
+
+      // Network starts immediately. Waiting for Cache Storage first made every
+      // segment late, so a fast connection still underran and showed the spinner.
+      callbacks.onSuccess = function (response, stats, ctx, xhr) {
+        if (delivered) return;
+        delivered = true;
+        if (response && response.data) {
+          if (cacheBox) remember(cacheBox, response.data);
+          else pendingPut = function (cache) { remember(cache, response.data); };
+        }
+        originalSuccess(response, stats, ctx, xhr);
+      };
+      callbacks.onError = function (error, ctx, xhr, stats) {
+        if (delivered) return;
+        if (originalError) originalError(error, ctx, xhr, stats);
+      };
+      Base.prototype.load.call(self, context, config, callbacks);
+
       openCache().then(function (cache) {
+        cacheBox = cache;
+        if (pendingPut) pendingPut(cache);
         return cache.match(key).then(function (hit) {
-          if (hit) {
-            return hit.arrayBuffer().then(function (data) {
-              callbacks.onSuccess({ url: url, data: data }, emptyStats(data.byteLength, startedAt), context, null);
-            });
-          }
-          var original = callbacks.onSuccess;
-          callbacks.onSuccess = function (response, stats, ctx, xhr) {
-            if (response && response.data) {
-              try {
-                var copy = response.data.slice ? response.data.slice(0) : response.data;
-                cache.put(key, new Response(copy, {
-                  status: 200,
-                  headers: { 'Content-Type': 'video/mp2t' }
-                }));
-              } catch (e) {}
-            }
-            original(response, stats, ctx, xhr);
-          };
-          Base.prototype.load.call(self, context, config, callbacks);
+          if (!hit || delivered) return null;
+          return hit.arrayBuffer().then(function (data) {
+            if (delivered) return;
+            delivered = true;
+            try { self.abort(); } catch (e) {}
+            originalSuccess({ url: url, data: data }, emptyStats(data.byteLength, startedAt), context, null);
+          });
         });
-      }).catch(function () {
-        Base.prototype.load.call(self, context, config, callbacks);
-      });
+      }).catch(function () { /* network request already running */ });
     };
     return ShelfLoader;
   }

@@ -111,6 +111,8 @@ class StudentPlayerChromeTest extends TestCase
         $this->assertStringContainsString("return 'saver';", $player);
         $this->assertStringContainsString('smpQualityV3', $player);
         $this->assertStringContainsString('StudentHlsShelf.loader(Hls, opts.resourceId)', $player);
+        $this->assertStringContainsString('if (!isWeakConnection()) return;', $player);
+        $this->assertStringContainsString('START_AHEAD_SECONDS = isWeakConnection() ? 4 : 2', $player);
         $this->assertStringContainsString("variantUrl(s, 'saver')", $player);
         $this->assertStringNotContainsString('prefetchFirstHlsSegment', $player);
         $this->assertStringNotContainsString('StudentHlsShelf.has(opts.resourceId)) {', $player);
@@ -118,6 +120,13 @@ class StudentPlayerChromeTest extends TestCase
         // Always-on play cache + resumable offline shelf supporting saver 360p.
         $this->assertStringContainsString('fetchWithRetry', $shelf);
         $this->assertStringContainsString('cache.match(key)', $shelf);
+        $this->assertStringContainsString('Network starts immediately', $shelf);
+        $load = substr($shelf, (int) strpos($shelf, 'ShelfLoader.prototype.load'));
+        $this->assertLessThan(
+            strpos($load, 'cache.match(key)'),
+            strpos($load, 'Base.prototype.load.call(self'),
+            'segment download must start before the cache lookup finishes'
+        );
         $this->assertStringContainsString('Always-on play cache', $shelf);
         $this->assertStringContainsString('/\\/saver\\//', $shelf);
 
