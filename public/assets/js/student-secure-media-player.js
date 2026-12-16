@@ -371,7 +371,7 @@
     bar.className = 'smp-controls';
     bar.innerHTML =
       '<div class="smp-progress-wrap">' +
-        '<div class="smp-buffer"><div class="smp-buffer-fill" data-act="buffer"></div><div class="smp-played-fill" data-act="played"></div></div>' +
+        '<div class="smp-buffer"><div data-act="buffer-ranges"></div><div class="smp-played-fill" data-act="played"></div></div>' +
         '<input type="range" class="smp-progress" data-act="seek" min="0" max="1000" value="0" step="1" aria-label="شريط التقدم">' +
       '</div>' +
       '<div class="smp-ctrl-row">' +
@@ -417,7 +417,7 @@
     var qualityMenu = bar.querySelector('[data-act="quality-menu"]');
     var qualityNow = bar.querySelector('[data-act="quality-now"]');
     var saveBtn = bar.querySelector('[data-act="save"]');
-    var bufferFill = bar.querySelector('[data-act="buffer"]');
+    var bufferRanges = bar.querySelector('[data-act="buffer-ranges"]');
     var playedFill = bar.querySelector('[data-act="played"]');
     var progressWrap = bar.querySelector('.smp-progress-wrap');
     var seeking = false;
@@ -511,8 +511,20 @@
       setPlaying: setPlaying,
       setTime: setTime,
       setMuted: function (muted) { muteBtn.textContent = muted ? '🔇' : '🔊'; },
-      setBufferRatio: function (ratio) {
-        bufferFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
+      setBufferedRanges: function (ranges, duration) {
+        if (!(duration > 0)) return;
+        var html = '';
+        for (var i = 0; i < (ranges ? ranges.length : 0); i++) {
+          var start = Math.max(0, ranges[i].start);
+          var end = Math.min(duration, ranges[i].end);
+          if (end <= start) continue;
+          var left = (start / duration) * 100;
+          var width = ((end - start) / duration) * 100;
+          html += '<div class="smp-buffer-fill" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></div>';
+        }
+        if (bufferRanges._lastHtml === html) return;
+        bufferRanges._lastHtml = html;
+        bufferRanges.innerHTML = html;
       },
       setPlayedRatio: function (ratio) {
         playedFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
@@ -746,6 +758,18 @@
     return function () { clearInterval(persist); };
   }
 
+  function bufferedRanges(video) {
+    var out = [];
+    try {
+      var ranges = video.buffered;
+      if (!ranges) return out;
+      for (var i = 0; i < ranges.length; i++) {
+        out.push({ start: ranges.start(i), end: ranges.end(i) });
+      }
+    } catch (e) {}
+    return out;
+  }
+
   function bufferedEnd(video) {
     try {
       var ranges = video.buffered;
@@ -824,7 +848,19 @@
     }
     video.addEventListener('waiting', function () { showSoon(false); });
     video.addEventListener('stalled', function () { showSoon(false); });
-    video.addEventListener('seeking', function () { showSoon(true); });
+    video.addEventListener('seeking', function () {
+      var t = video.currentTime || 0;
+      var ranges = video.buffered;
+      if (ranges) {
+        for (var i = 0; i < ranges.length; i++) {
+          if (ranges.start(i) - 0.4 <= t && ranges.end(i) >= t) {
+            hide();
+            return;
+          }
+        }
+      }
+      showSoon(false);
+    });
     video.addEventListener('seeked', function () {
       if (video.paused || video.readyState >= 3) hide();
     });
@@ -862,11 +898,11 @@
         var played = video.currentTime || 0;
         // A fully saved copy is on this device: show the whole bar as available.
         ui.controls.setPlayedRatio(ui.savedFull ? 1 : played / duration);
-        ui.controls.setBufferRatio(ui.savedFull ? 1 : end / duration);
+        ui.controls.setBufferedRanges(ui.savedFull ? [{ start: 0, end: duration }] : bufferedRanges(video), duration);
         var ahead = Math.max(0, end - played);
         var remain = Math.max(0, duration - played);
-        var pauseGoal = isWeakConnection() ? 120 : 480;
-        ui.controls.setPreparing(video.paused && !video.ended && remain > 1.2 && ahead + 0.75 < Math.min(pauseGoal, remain));
+        var pauseGoal = isWeakConnection() ? 180 : 480;
+        ui.controls.setPreparing(!video.ended && remain > 1.2 && ahead + 0.75 < Math.min(pauseGoal, remain));
         if (ui.loader && ui.loader.setProgress) {
           ui.loader.setProgress(Math.min(1, ahead / Math.min(READY_AHEAD_SECONDS, duration)));
         }
@@ -876,8 +912,10 @@
     var hideStall = bindPlaybackStall(video, ui);
     video.addEventListener('play', function () {
       ui.controls.setPlaying(true);
-      ui.controls.setPreparing(false);
       if (ui.syncBufferTarget) ui.syncBufferTarget(false);
+    });
+    video.addEventListener('seeked', function () {
+      if (ui.syncBufferTarget) ui.syncBufferTarget(!!video.paused);
     });
     video.addEventListener('pause', function () {
       ui.controls.setPlaying(false);
@@ -1005,9 +1043,11 @@
       autoStartLoad: true,
       // Silent forward buffer while the picture plays (YouTube-style).
       // Already-watched .ts bytes also live in Cache Storage via the shelf loader.
-      maxBufferLength: weak ? 36 : 60,
-      maxMaxBufferLength: weak ? 90 : 150,
-      backBufferLength: weak ? 8 : 30,
+      // Keep filling during playback, not only while paused, so a seek lands
+      // inside data that is already on the bar.
+      maxBufferLength: weak ? 180 : 480,
+      maxMaxBufferLength: weak ? 240 : 600,
+      backBufferLength: weak ? 180 : 1200,
       maxBufferHole: 1.2,
       nudgeMaxRetry: 12,
       maxStarvationDelay: weak ? 6 : 2,
@@ -1108,21 +1148,15 @@
     ui.syncBufferTarget = function (paused) {
       if (destroyed || !hls || video.ended) return;
       var weak = isWeakConnection();
-      if (paused) {
-        var remain = Math.max(0, (video.duration || 0) - (video.currentTime || 0));
-        var goal = Math.min(remain || 480, weak ? 120 : 480);
-        hls.config.maxBufferLength = Math.max(30, goal);
-        hls.config.maxMaxBufferLength = Math.max(goal, weak ? 180 : 600);
+      var remain = Math.max(0, (video.duration || 0) - (video.currentTime || 0));
+      var goal = Math.min(remain || 480, weak ? 180 : 480);
+      hls.config.maxBufferLength = Math.max(30, goal);
+      hls.config.maxMaxBufferLength = Math.max(goal, weak ? 240 : 600);
+      hls.config.backBufferLength = weak ? 180 : 1200;
+      var ahead = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
+      if (paused || ahead < 2) {
         try { hls.startLoad(); } catch (e) {}
-        return;
       }
-      if (pinnedSaved) {
-        hls.config.maxBufferLength = 60;
-        hls.config.maxMaxBufferLength = 120;
-        return;
-      }
-      hls.config.maxBufferLength = weak ? 36 : 60;
-      hls.config.maxMaxBufferLength = weak ? 90 : 150;
     };
     var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
 
@@ -1510,8 +1544,8 @@
       }
       if (pinnedSaved) {
         // Local segments cost no data: keep a deeper buffer so seeking nearby is instant.
-        hlsCfg.maxBufferLength = 60;
-        hlsCfg.maxMaxBufferLength = 120;
+        hlsCfg.maxBufferLength = 480;
+        hlsCfg.maxMaxBufferLength = 600;
       }
       hls = new Hls(hlsCfg);
       hls.attachMedia(video);
