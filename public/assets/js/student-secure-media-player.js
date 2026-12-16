@@ -89,10 +89,12 @@
           localStorage.setItem(QUALITY_KEY, 'saver');
         }
       }
+      var stored = localStorage.getItem(QUALITY_KEY);
+      if (stored === 'auto') localStorage.setItem(QUALITY_KEY, 'saver');
     } catch (e) {}
     var v = null;
     try { v = localStorage.getItem(QUALITY_KEY); } catch (e) {}
-    if (v === 'auto' || v === 'high' || v === 'low' || v === 'saver') return v;
+    if (v === 'high' || v === 'low' || v === 'saver') return v;
     return 'saver';
   }
 
@@ -388,10 +390,9 @@
               '<span class="smp-q-full">الجودة: تلقائي</span><span class="smp-q-short">تلقائي</span>' +
             '</button>' +
             '<div class="smp-quality-menu" data-act="quality-menu">' +
-              '<button type="button" data-q="auto">تلقائي</button>' +
-              '<button type="button" data-q="saver" style="display:none">إنترنت ضعيف 360p</button>' +
-              '<button type="button" data-q="low">توفير البيانات 480p</button>' +
-              '<button type="button" data-q="high">جودة عالية</button>' +
+              '<button type="button" data-q="saver" style="display:none">360p</button>' +
+              '<button type="button" data-q="low" style="display:none">480p</button>' +
+              '<button type="button" data-q="high" style="display:none">جودة عالية</button>' +
             '</div>' +
           '</div>' +
           '<span class="smp-quality-now" data-act="quality-now"></span>' +
@@ -442,10 +443,10 @@
     }
 
     function qualityLabel(mode) {
-      if (mode === 'saver') return 'إنترنت ضعيف 360p';
-      if (mode === 'low') return 'توفير البيانات 480p';
-      if (mode === 'high') return 'جودة عالية';
-      return 'تلقائي';
+      if (mode === 'saver') return '360p';
+      if (mode === 'low') return '480p';
+      if (mode === 'high') return 'عالية';
+      return '360p';
     }
 
     function fillPair(btn, fullSel, shortSel, fullText, shortText) {
@@ -566,6 +567,16 @@
         }
         fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة الأصلية', 'أصلية');
         qualityBtn.title = 'الجودة الأصلية';
+      },
+      setAvailableQualities: function (list, selected) {
+        var allowed = list || [];
+        qualityMenu.querySelectorAll('[data-q]').forEach(function (btn) {
+          var q = btn.getAttribute('data-q');
+          var on = allowed.indexOf(q) !== -1;
+          btn.style.display = on ? '' : 'none';
+          btn.disabled = false;
+        });
+        this.setQualityUi(selected, null);
       },
       setSaverAvailable: function (yes) {
         var btn = qualityMenu.querySelector('[data-q="saver"]');
@@ -1197,33 +1208,37 @@
     function promoteHighIfNeeded() {
       if (pinnedSaved || destroyed) return;
       highAttached = true;
-      ui.controls.setHighAvailable(true);
       if (highPoll) { clearInterval(highPoll); highPoll = null; }
-      // Never yank a weak-link student onto the master ladder; only refresh when
-      // they explicitly chose auto/high (or already play from master).
-      var mode = currentMode();
-      if (mode !== 'auto' && mode !== 'high') return;
-      if (hls && (hls.levels || []).length < 2 && session.master_url) {
-        attachSource(session.master_url, video.currentTime || 0);
-      }
+      updateQualityUi();
     }
 
     var heartbeat = attachHeartbeat(opts, heartbeatUrl, function () { silentRestart(); }, function (body) {
       if (!body || !body.hls_renditions) return;
       session.hls_renditions = body.hls_renditions;
       if (body.hls_renditions.indexOf('high') !== -1) promoteHighIfNeeded();
-      // a copied rendition is published before the encoded one: pick up the late arrival
-      if (!pinnedSaved && hls && session.master_url && body.hls_renditions.length > (hls.levels || []).length) {
-        attachSource(session.master_url, video.currentTime || 0);
-      }
+      updateQualityUi();
     });
 
     var sessionQuality = (opts.initialQuality === 'saver' || opts.initialQuality === 'low' || opts.initialQuality === 'high' || opts.initialQuality === 'auto')
       ? opts.initialQuality
       : null;
+    function listQualities() {
+      var order = ['saver', 'low', 'high'];
+      var out = [];
+      for (var i = 0; i < order.length; i++) {
+        if (sessionHasRendition(session, order[i])) out.push(order[i]);
+      }
+      if (!out.length) out.push('low');
+      return out;
+    }
+
     function currentMode() {
-      if (sessionQuality) return sessionQuality;
-      return qualityPreference();
+      var avail = listQualities();
+      if (sessionQuality && avail.indexOf(sessionQuality) !== -1) return sessionQuality;
+      var want = qualityPreference();
+      var picked = avail.indexOf(want) !== -1 ? want : avail[0];
+      sessionQuality = picked;
+      return picked;
     }
 
     function hasSaverRendition() {
@@ -1232,22 +1247,11 @@
         || !!(session.variant_urls && session.variant_urls.saver);
     }
 
-    function effectiveDisplayMode(mode) {
-      if (mode === 'saver' && !hasSaverRendition()) return 'low';
-      return mode;
-    }
-
     function updateQualityUi() {
-      var mode = effectiveDisplayMode(currentMode());
-      var current = '';
-      if (pinnedSaved) {
-        ui.controls.setQualityUi(savedQ, null);
-        return;
-      }
-      if (hls && mode === 'auto' && hls.levels && hls.levels[hls.currentLevel]) {
-        current = levelName(hls.levels[hls.currentLevel]);
-      }
-      ui.controls.setQualityUi(mode, current);
+      var avail = listQualities();
+      var mode = currentMode();
+      if (pinnedSaved && avail.indexOf(savedQ) !== -1) mode = savedQ;
+      ui.controls.setAvailableQualities(avail, mode);
     }
 
     function silentRestart() {
@@ -1272,25 +1276,23 @@
       });
     }
 
-    function attachSource(masterUrl, seekTo) {
+    function attachSource(masterUrl, seekTo, shouldPlay) {
       if (hls) {
         hls.loadSource(masterUrl);
         hls.once(global.Hls.Events.MANIFEST_PARSED, function () {
           if (!pinnedSaved) applyHlsQuality(hls, currentMode());
           if (seekTo > 1) video.currentTime = seekTo;
-          if (seekTo > 1) video.play().catch(function () {});
+          if (shouldPlay || seekTo > 1) video.play().catch(function () {});
           updateQualityUi();
         });
         return;
       }
       video.src = masterUrl;
-      if (seekTo > 1) {
-        video.addEventListener('loadedmetadata', function once() {
-          video.removeEventListener('loadedmetadata', once);
-          video.currentTime = seekTo;
-          video.play().catch(function () {});
-        });
-      }
+      video.addEventListener('loadedmetadata', function once() {
+        video.removeEventListener('loadedmetadata', once);
+        if (seekTo > 1) video.currentTime = seekTo;
+        if (shouldPlay || seekTo > 1) video.play().catch(function () {});
+      });
     }
 
     function saveQuality() {
@@ -1350,27 +1352,26 @@
     }
 
     function onQuality(mode) {
+      var avail = listQualities();
+      if (avail.indexOf(mode) === -1) return;
+      var wasPlaying = !video.paused && !video.ended;
+      var at = video.currentTime || 0;
+      if (!pinnedSaved && mode === currentMode()) {
+        updateQualityUi();
+        return;
+      }
       sessionQuality = mode;
       saveQualityPreference(mode);
       if (pinnedSaved) {
-        // "Auto" or the saved quality keep playing the local copy; only the
-        // other quality explicitly chosen streams from the network.
-        if (mode === 'auto' || mode === savedQ || !hls) { updateQualityUi(); return; }
+        if (mode === savedQ || !hls) { updateQualityUi(); return; }
         leaveSavedCopy();
-        attachSource(sourceUrl(session), video.currentTime || 0);
-        ui.controls.showToast('جاري التبديل إلى البث المباشر من المنصة…', true);
+        attachSource(sourceUrl(session), at, wasPlaying);
+        ui.controls.showToast('جاري التبديل إلى الجودة المختارة…', true);
         updateQualityUi();
         return;
       }
-      if (mode === 'high' && !sessionHasRendition(session, 'high') && hls && (hls.levels || []).length < 2) {
-        ui.controls.showToast('الجودة العالية تُضاف تلقائياً بعد اكتمال التحويل');
-        updateQualityUi();
-        return;
-      }
-      // Reload the matching single-variant (or master for auto) so ABR cannot
-      // climb away from the student's choice on a weak link.
       if (hls) {
-        attachSource(sourceUrl(session), video.currentTime || 0);
+        attachSource(sourceUrl(session), at, wasPlaying);
       } else if (nativeMode) {
         applyNativeQuality(mode);
       }

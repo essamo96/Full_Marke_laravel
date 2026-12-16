@@ -107,7 +107,9 @@ class StudentPlayerChromeTest extends TestCase
         $this->assertStringContainsString('startLevel: 0', $player);
         $this->assertStringContainsString('testBandwidth: false', $player);
         $this->assertStringContainsString("window.addEventListener('online'", $player);
-        $this->assertStringContainsString('data-q="saver"', $player);
+        $this->assertStringContainsString('setAvailableQualities', $player);
+        $this->assertStringContainsString('data-q="low"', $player);
+        $this->assertStringContainsString('data-q="high"', $player);
         $this->assertStringContainsString("return 'saver';", $player);
         $this->assertStringContainsString('smpQualityV3', $player);
         $this->assertStringContainsString('StudentHlsShelf.loader(Hls, opts.resourceId)', $player);
