@@ -150,8 +150,14 @@
       '.smp-controls button.smp-wide{width:auto;min-height:44px;padding:0 12px;font-size:12px;font-weight:700;}' +
       '.smp-progress-wrap{position:relative;width:100%;flex:none;min-width:0;height:18px;display:flex;align-items:center;direction:ltr;}' +
       '.smp-buffer{position:absolute;left:0;right:0;height:6px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;pointer-events:none;}' +
-      '.smp-buffer-fill{height:100%;width:0;background:rgba(197,168,128,.55);}' +
-      '.smp-progress{position:relative;z-index:1;width:100%;height:6px;border-radius:999px;accent-color:#e6231e;cursor:pointer;background:transparent;}' +
+      '.smp-buffer-fill{position:absolute;left:0;top:0;height:100%;width:0;background:rgba(255,255,255,.42);}' +
+      '.smp-played-fill{position:absolute;left:0;top:0;height:100%;width:0;background:#e6231e;z-index:1;border-radius:999px;}' +
+      '.smp-progress-wrap.is-preparing .smp-buffer-fill{background:rgba(255,255,255,.78);}' +
+      '.smp-progress{position:relative;z-index:2;width:100%;height:6px;border-radius:999px;cursor:pointer;background:transparent;-webkit-appearance:none;appearance:none;}' +
+      '.smp-progress::-webkit-slider-runnable-track{height:6px;background:transparent;border:0;}' +
+      '.smp-progress::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-4px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #e6231e;}' +
+      '.smp-progress::-moz-range-track{height:6px;background:transparent;border:0;}' +
+      '.smp-progress::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #e6231e;}' +
       '.smp-time{min-width:4.6rem;text-align:start;opacity:.95;font-variant-numeric:tabular-nums;flex-shrink:0;font-size:12px;font-weight:600;letter-spacing:.02em;}' +
       '.smp-quality-wrap{position:relative;flex-shrink:0;display:none;}' +
       '.smp-quality-wrap.on{display:inline-flex;align-items:center;}' +
@@ -365,7 +371,7 @@
     bar.className = 'smp-controls';
     bar.innerHTML =
       '<div class="smp-progress-wrap">' +
-        '<div class="smp-buffer"><div class="smp-buffer-fill" data-act="buffer"></div></div>' +
+        '<div class="smp-buffer"><div class="smp-buffer-fill" data-act="buffer"></div><div class="smp-played-fill" data-act="played"></div></div>' +
         '<input type="range" class="smp-progress" data-act="seek" min="0" max="1000" value="0" step="1" aria-label="شريط التقدم">' +
       '</div>' +
       '<div class="smp-ctrl-row">' +
@@ -412,6 +418,8 @@
     var qualityNow = bar.querySelector('[data-act="quality-now"]');
     var saveBtn = bar.querySelector('[data-act="save"]');
     var bufferFill = bar.querySelector('[data-act="buffer"]');
+    var playedFill = bar.querySelector('[data-act="played"]');
+    var progressWrap = bar.querySelector('.smp-progress-wrap');
     var seeking = false;
     var speeds = [1, 1.25, 1.5, 2, 0.5, 0.75];
     var currentSpeedIdx = 0;
@@ -505,6 +513,12 @@
       setMuted: function (muted) { muteBtn.textContent = muted ? '🔇' : '🔊'; },
       setBufferRatio: function (ratio) {
         bufferFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
+      },
+      setPlayedRatio: function (ratio) {
+        playedFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
+      },
+      setPreparing: function (on) {
+        progressWrap.classList.toggle('is-preparing', !!on);
       },
       setBuffering: function (on) {
         rebuffer.classList.toggle('on', !!on);
@@ -845,9 +859,14 @@
       ui.controls.setTime(video.currentTime || 0, duration);
       if (duration > 0) {
         var end = bufferedEnd(video);
+        var played = video.currentTime || 0;
         // A fully saved copy is on this device: show the whole bar as available.
+        ui.controls.setPlayedRatio(ui.savedFull ? 1 : played / duration);
         ui.controls.setBufferRatio(ui.savedFull ? 1 : end / duration);
-        var ahead = Math.max(0, end - (video.currentTime || 0));
+        var ahead = Math.max(0, end - played);
+        var remain = Math.max(0, duration - played);
+        var pauseGoal = isWeakConnection() ? 120 : 480;
+        ui.controls.setPreparing(video.paused && !video.ended && remain > 1.2 && ahead + 0.75 < Math.min(pauseGoal, remain));
         if (ui.loader && ui.loader.setProgress) {
           ui.loader.setProgress(Math.min(1, ahead / Math.min(READY_AHEAD_SECONDS, duration)));
         }
@@ -855,10 +874,25 @@
       }
     }, 400);
     var hideStall = bindPlaybackStall(video, ui);
-    video.addEventListener('play', function () { ui.controls.setPlaying(true); });
-    video.addEventListener('pause', function () { ui.controls.setPlaying(false); });
+    video.addEventListener('play', function () {
+      ui.controls.setPlaying(true);
+      ui.controls.setPreparing(false);
+      if (ui.syncBufferTarget) ui.syncBufferTarget(false);
+    });
+    video.addEventListener('pause', function () {
+      ui.controls.setPlaying(false);
+      if (root._smpHidePause) {
+        root._smpHidePause = false;
+        ui.controls.setPreparing(false);
+        return;
+      }
+      if (!video.ended && ui.syncBufferTarget) ui.syncBufferTarget(true);
+    });
     video.addEventListener('ended', function () { ui.controls.setPlaying(false); });
-    root.addEventListener('smp:visibility-hide', function () { video.pause(); });
+    root.addEventListener('smp:visibility-hide', function () {
+      root._smpHidePause = true;
+      video.pause();
+    });
     var stopResume = attachResume(video, resourceId, ui);
     return function () {
       clearInterval(poll);
@@ -1071,6 +1105,25 @@
     var savedQ = mseHls && shelfApi && shelfApi.savedQuality ? shelfApi.savedQuality(opts.resourceId) : null;
     var pinnedSaved = !!savedQ;
     ui.savedFull = pinnedSaved;
+    ui.syncBufferTarget = function (paused) {
+      if (destroyed || !hls || video.ended) return;
+      var weak = isWeakConnection();
+      if (paused) {
+        var remain = Math.max(0, (video.duration || 0) - (video.currentTime || 0));
+        var goal = Math.min(remain || 480, weak ? 120 : 480);
+        hls.config.maxBufferLength = Math.max(30, goal);
+        hls.config.maxMaxBufferLength = Math.max(goal, weak ? 180 : 600);
+        try { hls.startLoad(); } catch (e) {}
+        return;
+      }
+      if (pinnedSaved) {
+        hls.config.maxBufferLength = 60;
+        hls.config.maxMaxBufferLength = 120;
+        return;
+      }
+      hls.config.maxBufferLength = weak ? 36 : 60;
+      hls.config.maxMaxBufferLength = weak ? 90 : 150;
+    };
     var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
 
     function variantUrl(s, q) {
