@@ -1453,9 +1453,11 @@
     }
 
     function onRepeatedStall() {
-      // A fast link keeps prefetching in the background. Pausing to "refill"
-      // is what made the spinner appear on 360p with a strong connection.
-      if (!isWeakConnection()) return;
+      // Network Information API (isWeakConnection) does not exist in Safari
+      // or Firefox and is unreliable elsewhere, so it must never gate whether
+      // we react to a *real*, measured stall run — only the strict signal
+      // below (3 genuine stalls inside 45s with under 1s of buffer ahead)
+      // decides that. A healthy link simply cannot trip this on its own.
       if (destroyed || pinnedSaved || !hls || video.paused || video.seeking || refillTimer) return;
       var now = Date.now();
       stallTimes.push(now);
@@ -1479,16 +1481,27 @@
       }
 
       var cur = hls.currentLevel;
-      if (!(cur > 0) && currentMode() === 'saver') {
+      if (!(cur > 0) && currentMode() === 'saver' && hasSaverLevel(hls.levels)) {
         refillThenResume(14);
         return;
       }
       // Radical: any repeated stall drops to the lowest level and pins the
       // session there — waiting for the student to pick a higher quality.
       sessionQuality = 'saver';
-      applyHlsQuality(hls, 'saver');
       saveQualityPreference('saver');
       ui.controls.showToast('تم التحويل إلى 360p لاستقرار التشغيل على شبكتك');
+      if (hasSaverLevel(hls.levels)) {
+        // The saver rendition is already a level inside the playlist that is
+        // loaded right now (the master ladder) — just repoint currentLevel.
+        applyHlsQuality(hls, 'saver');
+      } else {
+        // We are playing a single fixed-variant playlist (e.g. /hls/low or
+        // /hls/high) that never contains the saver level, so flipping
+        // currentLevel on it is a no-op — the stream never actually changes
+        // and the student keeps stuttering under a toast that lied. Reload
+        // the saver variant's own playlist instead, resuming at the same spot.
+        attachSource(sourceUrl(session), video.currentTime || 0, true);
+      }
       updateQualityUi();
       refillThenResume(12);
       if (!stallHintShown) {
