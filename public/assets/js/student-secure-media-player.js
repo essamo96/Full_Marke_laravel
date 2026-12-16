@@ -748,8 +748,8 @@
 
   // Seconds buffered ahead of the playhead that count as "ready to start".
   // Start quickly (YouTube-style). The rest of the cushion fills while playing.
-  var READY_AHEAD_SECONDS = isWeakConnection() ? 6 : 3;
-  var START_AHEAD_SECONDS = isWeakConnection() ? 4 : 2;
+  var READY_AHEAD_SECONDS = isWeakConnection() ? 6 : 2;
+  var START_AHEAD_SECONDS = isWeakConnection() ? 3 : 1;
 
   function hasStartBuffer(video) {
     if (!video || video.readyState < 3) return false;
@@ -804,9 +804,9 @@
           }
           return 0;
         })()); } catch (e) {}
-        if (ahead > 0.4) return;
+        if (ahead > 0.2) return;
         paint();
-      }, 900);
+      }, 1400);
     }
     video.addEventListener('waiting', function () { showSoon(false); });
     video.addEventListener('stalled', function () { showSoon(false); });
@@ -969,16 +969,15 @@
       testBandwidth: false,
       startFragPrefetch: true,
       autoStartLoad: true,
-      // Deep forward buffer so weak links survive short stalls; back-buffer stays
-      // short — already-watched .ts bytes live in Cache Storage via the shelf loader.
-      // Prefetch the next half-minute while the current picture plays.
-      maxBufferLength: weak ? 40 : 30,
-      maxMaxBufferLength: weak ? 90 : 120,
-      backBufferLength: weak ? 8 : 24,
+      // Silent forward buffer while the picture plays (YouTube-style).
+      // Already-watched .ts bytes also live in Cache Storage via the shelf loader.
+      maxBufferLength: weak ? 36 : 60,
+      maxMaxBufferLength: weak ? 90 : 150,
+      backBufferLength: weak ? 8 : 30,
       maxBufferHole: 1.2,
       nudgeMaxRetry: 12,
-      maxStarvationDelay: 6,
-      maxLoadingDelay: 6,
+      maxStarvationDelay: weak ? 6 : 2,
+      maxLoadingDelay: weak ? 6 : 2,
       fragLoadingTimeOut: 60000,
       manifestLoadingTimeOut: 30000,
       levelLoadingTimeOut: 30000,

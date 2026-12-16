@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\HlsStatus;
 use App\Http\Middleware\EnforceStudentDeviceLock;
+use App\Session\ReadOnlySessionHandler;
 use App\Models\Registration;
 use App\Models\Student;
 use App\Models\SubjectResource;
@@ -444,6 +445,35 @@ class HlsStreamTest extends TestCase
         $resource->forceFill(['hls_progress' => 55])->save();
 
         return $resource->fresh();
+    }
+
+    public function test_segment_requests_do_not_rewrite_the_login_session(): void
+    {
+        $s = $this->scenario();
+        $resource = $this->placedHlsVideo($s);
+        $student = $this->verified($s['students']['A']);
+        $device = (string) Str::uuid();
+        $token = $this->openSession($resource, $student, $device);
+
+        ReadOnlySessionHandler::$skippedWrites = 0;
+
+        $this->asStudent($student, $device)
+            ->get(route('student.video.hls.segment', [
+                'resource' => $resource,
+                'rendition' => 'low',
+                'segment' => 'seg_0000.ts',
+            ]).'?st='.$token)
+            ->assertOk();
+
+        $this->assertGreaterThan(0, ReadOnlySessionHandler::$skippedWrites);
+
+        ReadOnlySessionHandler::$skippedWrites = 0;
+
+        $this->asStudent($student, $device)
+            ->postJson(route('student.video.heartbeat', $resource).'?st='.$token)
+            ->assertOk();
+
+        $this->assertSame(0, ReadOnlySessionHandler::$skippedWrites);
     }
 
     private function verified(Student $student): Student

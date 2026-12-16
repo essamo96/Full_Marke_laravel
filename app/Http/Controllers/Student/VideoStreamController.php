@@ -16,6 +16,7 @@ use App\Services\Telegram\TelegramSignedToken;
 use App\Services\Video\HlsArtifactStore;
 use App\Services\Video\HlsPlaylistRewriter;
 use App\Services\Video\ProtectedMediaSender;
+use App\Session\ReadOnlySessionHandler;
 use App\Support\StudentAccessError;
 use App\Support\StudentDeviceLock;
 use Illuminate\Http\Request;
@@ -234,6 +235,7 @@ class VideoStreamController extends Controller
      */
     public function stream(Request $request, SubjectResource $resource)
     {
+        $this->keepSessionReadOnly($request);
         $this->assertPlayableSession($request, $resource);
         $this->ensureResourceFileExists($resource, needsOriginal: true);
 
@@ -271,6 +273,7 @@ class VideoStreamController extends Controller
 
     public function hlsMaster(Request $request, SubjectResource $resource, HlsPlaylistRewriter $rewriter)
     {
+        $this->keepSessionReadOnly($request);
         $this->assertPlayableSession($request, $resource);
         $this->assertHlsReady($resource);
 
@@ -299,6 +302,7 @@ class VideoStreamController extends Controller
 
     public function hlsVariant(Request $request, SubjectResource $resource, string $rendition, HlsPlaylistRewriter $rewriter)
     {
+        $this->keepSessionReadOnly($request);
         $this->assertPlayableSession($request, $resource);
         $this->assertHlsReady($resource);
         $rendition = $this->assertRendition($rendition);
@@ -331,6 +335,7 @@ class VideoStreamController extends Controller
 
     public function hlsSegment(Request $request, SubjectResource $resource, string $rendition, string $segment)
     {
+        $this->keepSessionReadOnly($request);
         $this->assertPlayableSession($request, $resource, touchLastSeen: false);
         $this->assertHlsReady($resource);
         $rendition = $this->assertRendition($rendition);
@@ -347,6 +352,7 @@ class VideoStreamController extends Controller
 
     public function hlsKey(Request $request, SubjectResource $resource)
     {
+        $this->keepSessionReadOnly($request);
         $this->assertPlayableSession($request, $resource);
         $this->assertHlsReady($resource);
 
@@ -590,6 +596,31 @@ class VideoStreamController extends Controller
         abort_unless(in_array($rendition, $allowed, true), 404);
 
         return $rendition;
+    }
+
+    /**
+     * Media GETs must not rewrite the logged-in session. Heartbeat still does.
+     */
+    private function keepSessionReadOnly(Request $request): void
+    {
+        if (! $request->hasSession()) {
+            return;
+        }
+
+        $session = $request->session();
+        $inner = $session->getHandler();
+        if ($inner instanceof ReadOnlySessionHandler) {
+            return;
+        }
+
+        $session->setHandler(new ReadOnlySessionHandler($inner));
+        // StartSession writes during middleware terminate, before this callback.
+        // Restore afterwards so the next request in the same process still persists.
+        app()->terminating(function () use ($session, $inner) {
+            if ($session->getHandler() instanceof ReadOnlySessionHandler) {
+                $session->setHandler($inner);
+            }
+        });
     }
 
     private function serveProtectedFile(string $relative, string $contentType, string $cacheControl, bool $allowAccel = true): Response
