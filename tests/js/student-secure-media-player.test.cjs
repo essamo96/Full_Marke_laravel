@@ -69,6 +69,7 @@ function setup({ quality = 'low', renditions = ['saver', 'low'], connection } = 
     runScripts: 'dangerously',
   });
   const { window } = dom;
+  windows.push(window);
   window.matchMedia = () => ({ matches: false }); // desktop, not mobile/touch
   window.localStorage.setItem('smpQualityV3', '1');
   window.localStorage.setItem('smpQuality', quality); // deterministic starting quality
@@ -110,6 +111,10 @@ function setup({ quality = 'low', renditions = ['saver', 'low'], connection } = 
   return { window, dom, fakeHls };
 }
 
+// A failed assertion skips destroy(); closing the windows keeps jsdom timers from hanging the run.
+const windows = [];
+test.afterEach(() => { windows.splice(0).forEach((w) => w.close()); });
+
 async function mountAndReachStallGate({ window, dom, fakeHls }) {
   const container = window.document.getElementById('stage');
   const destroy = window.mountSecureMediaPlayer({
@@ -128,7 +133,7 @@ async function mountAndReachStallGate({ window, dom, fakeHls }) {
   const video = container.querySelector('video');
   Object.defineProperty(video, 'paused', { value: false, configurable: true });
   Object.defineProperty(video, 'seeking', { value: false, configurable: true });
-  Object.defineProperty(video, 'currentTime', { value: 50, configurable: true });
+  Object.defineProperty(video, 'currentTime', { value: 50, writable: true, configurable: true });
   Object.defineProperty(video, 'duration', { value: 600, configurable: true });
 
   return { video, destroy };
