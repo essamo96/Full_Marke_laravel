@@ -901,8 +901,8 @@
         ui.controls.setBufferedRanges(ui.savedFull ? [{ start: 0, end: duration }] : bufferedRanges(video), duration);
         var ahead = Math.max(0, end - played);
         var remain = Math.max(0, duration - played);
-        var pauseGoal = isWeakConnection() ? 180 : 480;
-        ui.controls.setPreparing(!video.ended && remain > 1.2 && ahead + 0.75 < Math.min(pauseGoal, remain));
+        var pauseGoal = isWeakConnection() ? 20 : 30;
+        ui.controls.setPreparing(video.paused && !video.ended && remain > 1.2 && ahead + 0.75 < Math.min(pauseGoal, remain));
         if (ui.loader && ui.loader.setProgress) {
           ui.loader.setProgress(Math.min(1, ahead / Math.min(READY_AHEAD_SECONDS, duration)));
         }
@@ -1041,17 +1041,15 @@
       testBandwidth: false,
       startFragPrefetch: true,
       autoStartLoad: true,
-      // Silent forward buffer while the picture plays (YouTube-style).
-      // Already-watched .ts bytes also live in Cache Storage via the shelf loader.
-      // Keep filling during playback, not only while paused, so a seek lands
-      // inside data that is already on the bar.
-      maxBufferLength: weak ? 180 : 480,
-      maxMaxBufferLength: weak ? 240 : 600,
-      backBufferLength: weak ? 180 : 1200,
-      maxBufferHole: 1.2,
-      nudgeMaxRetry: 12,
-      maxStarvationDelay: weak ? 6 : 2,
-      maxLoadingDelay: weak ? 6 : 2,
+      // A short runway. Downloading many minutes at once queues segments
+      // ahead of the one the picture needs, and playback stutters.
+      maxBufferLength: weak ? 20 : 30,
+      maxMaxBufferLength: weak ? 40 : 60,
+      backBufferLength: weak ? 12 : 30,
+      maxBufferHole: 0.5,
+      nudgeMaxRetry: 8,
+      maxStarvationDelay: weak ? 8 : 4,
+      maxLoadingDelay: weak ? 8 : 4,
       fragLoadingTimeOut: 60000,
       manifestLoadingTimeOut: 30000,
       levelLoadingTimeOut: 30000,
@@ -1148,15 +1146,15 @@
     ui.syncBufferTarget = function (paused) {
       if (destroyed || !hls || video.ended) return;
       var weak = isWeakConnection();
+      hls.config.maxBufferLength = weak ? 20 : 30;
+      hls.config.maxMaxBufferLength = weak ? 40 : 60;
+      hls.config.backBufferLength = weak ? 12 : 30;
+      if (!paused) return;
       var remain = Math.max(0, (video.duration || 0) - (video.currentTime || 0));
-      var goal = Math.min(remain || 480, weak ? 180 : 480);
+      var goal = Math.min(remain || 90, weak ? 45 : 90);
       hls.config.maxBufferLength = Math.max(30, goal);
-      hls.config.maxMaxBufferLength = Math.max(goal, weak ? 240 : 600);
-      hls.config.backBufferLength = weak ? 180 : 1200;
-      var ahead = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
-      if (paused || ahead < 2) {
-        try { hls.startLoad(); } catch (e) {}
-      }
+      hls.config.maxMaxBufferLength = Math.max(60, goal);
+      try { hls.startLoad(); } catch (e) {}
     };
     var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
 
@@ -1544,8 +1542,8 @@
       }
       if (pinnedSaved) {
         // Local segments cost no data: keep a deeper buffer so seeking nearby is instant.
-        hlsCfg.maxBufferLength = 480;
-        hlsCfg.maxMaxBufferLength = 600;
+        hlsCfg.maxBufferLength = 60;
+        hlsCfg.maxMaxBufferLength = 120;
       }
       hls = new Hls(hlsCfg);
       hls.attachMedia(video);

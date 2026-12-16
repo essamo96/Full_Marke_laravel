@@ -113,7 +113,8 @@ class StudentPlayerChromeTest extends TestCase
         $this->assertStringContainsString('StudentHlsShelf.loader(Hls, opts.resourceId)', $player);
         $this->assertStringContainsString('if (!isWeakConnection()) return;', $player);
         $this->assertStringContainsString('START_AHEAD_SECONDS = isWeakConnection() ? 3 : 1', $player);
-        $this->assertStringContainsString('maxBufferLength: weak ? 180 : 480', $player);
+        $this->assertStringContainsString('maxBufferLength: weak ? 20 : 30', $player);
+        $this->assertStringContainsString('if (!paused) return;', $player);
         $this->assertStringContainsString('setBufferedRanges', $player);
         $this->assertStringContainsString('smp-played-fill', $player);
         $this->assertStringContainsString('is-preparing', $player);
