@@ -13,10 +13,10 @@
  * on the same rendition. The fix detects that case and reloads the saver
  * variant's own playlist instead.
  *
- * It also regresses the stricter bug this exposed: the whole recovery path
- * used to be gated behind isWeakConnection() (Network Information API),
- * which does not exist at all in Safari/Firefox — on those browsers a real,
- * repeated stall run never triggered any recovery.
+ * Recovery from 480p / high must not depend on the Network Information API
+ * (absent in Safari/Firefox), but a student already on 360p must never have
+ * the same playlist reloaded. Also covers the quality selector: shown only
+ * when there is a choice, and switching keeps the second and play/pause.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -59,7 +59,7 @@ function makeFakeHls(levels) {
 const settle = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
 
 /** Mounts the player against a fake single-level HLS source ("low"/480p only). */
-function setup() {
+function setup({ quality = 'low', renditions = ['saver', 'low'], connection } = {}) {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', () => {}); // silence jsdom's "not implemented: play()" noise
 
@@ -71,16 +71,14 @@ function setup() {
   const { window } = dom;
   window.matchMedia = () => ({ matches: false }); // desktop, not mobile/touch
   window.localStorage.setItem('smpQualityV3', '1');
-  window.localStorage.setItem('smpQuality', 'low'); // deterministic starting quality
+  window.localStorage.setItem('smpQuality', quality); // deterministic starting quality
+  if (connection) Object.defineProperty(window.navigator, 'connection', { value: connection, configurable: true });
 
   const session = {
     kind: 'hls',
     master_url: '/student/videos/1/hls/master.m3u8',
-    variant_urls: {
-      saver: '/student/videos/1/hls/saver/index.m3u8',
-      low: '/student/videos/1/hls/low/index.m3u8',
-    },
-    hls_renditions: ['saver', 'low'],
+    variant_urls: Object.fromEntries(renditions.map((q) => [q, `/student/videos/1/hls/${q}/index.m3u8`])),
+    hls_renditions: renditions,
     heartbeat_url: '/student/videos/1/heartbeat',
     heartbeat_interval: 120,
     can_save: false,
@@ -169,3 +167,44 @@ test('the recovery path reacts to a real stall run even without a Network Inform
   assert.equal(ctx.fakeHls.loadSourceCalls.length, 2, 'recovery must have fired without any connection-speed API');
   destroy();
 });
+
+for (const [name, connection] of [['no connection API', undefined], ['a link flagged weak', { effectiveType: '3g' }]]) {
+  test(`a stall run on 360p never reloads the playlist it is already on (${name})`, async () => {
+    const ctx = setup({ quality: 'saver', connection });
+    const { video, destroy } = await mountAndReachStallGate(ctx);
+    for (let i = 0; i < 3; i++) video.dispatchEvent(new ctx.window.Event('waiting'));
+    await settle(5);
+    assert.equal(ctx.fakeHls.loadSourceCalls.length, 1);
+    destroy();
+  });
+}
+
+test('the quality button appears only when there is more than one rendition', async () => {
+  for (const [renditions, shown] of [[['saver'], false], [['saver', 'low'], true], [['saver', 'low', 'high'], true]]) {
+    const ctx = setup({ renditions, quality: 'saver' });
+    const { destroy } = await mountAndReachStallGate(ctx);
+    const doc = ctx.window.document;
+    assert.equal(doc.querySelector('[data-act="quality-wrap"]').classList.contains('on'), shown, renditions.join());
+    const listed = [...doc.querySelectorAll('.smp-quality-menu [data-q]')].filter((b) => b.style.display !== 'none').map((b) => b.dataset.q);
+    assert.deepEqual(listed, renditions);
+    destroy();
+  }
+});
+
+for (const paused of [true, false]) {
+  test(`switching quality while ${paused ? 'paused stays paused' : 'playing keeps playing'} at the same second`, async () => {
+    const ctx = setup({ quality: 'saver' });
+    const { video, destroy } = await mountAndReachStallGate(ctx);
+    Object.defineProperty(video, 'paused', { value: paused, configurable: true });
+    let plays = 0;
+    video.play = () => { plays++; return Promise.resolve(); };
+
+    ctx.window.document.querySelector('.smp-quality-menu [data-q="low"]').click();
+    ctx.fakeHls.trigger('hlsMediaAttached'); // hls.js re-attaches the element for a new source
+    assert.deepEqual(ctx.fakeHls.loadSourceCalls.map((u) => u.split('/hls/')[1]), ['saver/index.m3u8', 'low/index.m3u8'], 'one request per switch');
+    assert.equal(ctx.fakeHls.config.startPosition, 50, 'download starts where the student is');
+    ctx.fakeHls.trigger('hlsManifestParsed');
+    assert.equal(plays, paused ? 0 : 1);
+    destroy();
+  });
+}

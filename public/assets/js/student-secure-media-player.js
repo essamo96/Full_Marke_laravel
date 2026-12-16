@@ -145,6 +145,7 @@
       '.smp-controls{position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:8px;padding:12px 12px 14px;background:linear-gradient(180deg,transparent 0%,rgba(0,0,0,.55) 28%,rgba(0,0,0,.92) 100%);color:#fff;font:13px/1.2 Tajawal,system-ui,sans-serif;}' +
       '.smp-ctrl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;}' +
       '.smp-ctrl-cluster{display:flex;align-items:center;gap:6px;min-width:0;}' +
+      '.smp-ctrl-row>.smp-ctrl-cluster:first-child{flex-shrink:0;}' +
       '.smp-ctrl-end{margin-inline-start:auto;flex-shrink:1;max-width:58%;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}' +
       '.smp-ctrl-end::-webkit-scrollbar{display:none;}' +
       '.smp-controls button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;width:44px;height:44px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}' +
@@ -163,15 +164,22 @@
       '.smp-time{min-width:4.6rem;text-align:start;opacity:.95;font-variant-numeric:tabular-nums;flex-shrink:0;font-size:12px;font-weight:600;letter-spacing:.02em;}' +
       '.smp-quality-wrap{position:relative;flex-shrink:0;display:none;}' +
       '.smp-quality-wrap.on{display:inline-flex;align-items:center;}' +
-      '.smp-quality-wrap.is-soon button{opacity:.92;cursor:default;}' +
-      '.smp-quality-menu button:disabled{opacity:.45;cursor:not-allowed;}' +
       '.smp-quality-wrap .smp-wide{min-width:0;font-weight:700;}' +
       '.smp-save-short,.smp-q-short{display:none;}' +
-      '.smp-quality-menu{display:none;position:absolute;bottom:48px;inset-inline-end:0;background:rgba(10,10,14,.96);border-radius:10px;padding:6px;min-width:168px;z-index:25;}' +
+      '.smp-q-caret{margin-inline-start:6px;font-size:9px;opacity:.75;transition:transform .15s ease;}' +
+      '.smp-controls button[aria-expanded="true"] .smp-q-caret{transform:rotate(180deg);}' +
+      // The menu is a child of .smp-root, not of the button row: the row scrolls
+      // sideways on narrow screens (overflow-x), which clipped the menu away.
+      '.smp-quality-menu{display:none;position:absolute;box-sizing:border-box;width:200px;max-width:calc(100% - 16px);max-height:calc(100% - 72px);overflow-y:auto;background:rgba(16,15,20,.97);border:1px solid rgba(197,168,128,.28);border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.5);color:#fff;font:13px/1.3 Tajawal,system-ui,sans-serif;text-align:start;z-index:26;}' +
       '.smp-quality-menu.open{display:block;}' +
-      '.smp-quality-menu button{width:100%;height:auto;min-height:40px;padding:8px 10px;border-radius:8px;justify-content:flex-start;margin:0 0 4px;font-size:12px;font-weight:600;}' +
-      '.smp-quality-menu button:last-child{margin:0;}' +
-      '.smp-quality-menu button.active{background:#e6231e;}' +
+      '.smp-quality-menu button{appearance:none;border:0;background:transparent;color:inherit;font:inherit;width:100%;min-height:40px;padding:6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}' +
+      '.smp-quality-menu button:hover,.smp-quality-menu button:focus-visible{background:rgba(255,255,255,.12);outline:none;}' +
+      '.smp-quality-menu button.active{background:rgba(197,168,128,.22);color:#f3e6c8;}' +
+      '.smp-quality-menu button b{font-weight:700;}' +
+      '.smp-quality-menu button small{font-size:11px;opacity:.7;}' +
+      '.smp-quality-menu button.active::after{content:"✓";margin-inline-start:auto;font-weight:700;}' +
+      // Last frame of the old quality, shown until the new one can paint.
+      '.smp-stage canvas.smp-freeze{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;}' +
       '.smp-quality-now{display:none;font-size:11px;opacity:.88;white-space:nowrap;flex-shrink:0;}' +
       '.smp-quality-now.on{display:block;}' +
       '.smp-controls button.smp-save{display:inline-flex;width:auto;padding:0 12px;font-size:12px;font-weight:700;background:rgba(197,168,128,.22);color:#f3e6c8;}' +
@@ -213,6 +221,7 @@
         '.smp-progress,.smp-buffer{height:8px;}' +
         '.smp-save-full,.smp-q-full{display:none;}' +
         '.smp-save-short,.smp-q-short{display:inline;}' +
+        '.smp-q-caret{display:none;}' +
         '.smp-quality-now{display:none!important;}' +
         '.smp-resume{bottom:96px;inset-inline-end:12px;}' +
         '.smp-big-play{bottom:96px;}' +
@@ -222,6 +231,8 @@
       '}' +
       '@media (max-width:380px){' +
         '.smp-controls button[data-act="rewind"],.smp-controls button[data-act="forward"]{display:none;}' +
+        '.smp-quality-menu{padding:4px;}' +
+        '.smp-quality-menu button{min-height:34px;padding:4px 10px;}' +
       '}' +
       '@media (min-width:769px) and (max-width:1024px){' +
         '.smp-controls button{width:44px;height:44px;}' +
@@ -386,13 +397,13 @@
         '<div class="smp-ctrl-cluster smp-ctrl-end">' +
           '<button type="button" data-act="speed" title="سرعة التشغيل" aria-label="سرعة التشغيل">1x</button>' +
           '<div class="smp-quality-wrap" data-act="quality-wrap">' +
-            '<button type="button" class="smp-wide" data-act="quality" title="اختيار جودة المشاهدة والحفظ" aria-label="الجودة">' +
-              '<span class="smp-q-full">الجودة: تلقائي</span><span class="smp-q-short">تلقائي</span>' +
+            '<button type="button" class="smp-wide" data-act="quality" title="اختيار جودة المشاهدة والحفظ" aria-haspopup="true" aria-expanded="false">' +
+              '<span class="smp-q-full"></span><span class="smp-q-short"></span><span class="smp-q-caret" aria-hidden="true">▲</span>' +
             '</button>' +
-            '<div class="smp-quality-menu" data-act="quality-menu">' +
-              '<button type="button" data-q="saver" style="display:none">360p</button>' +
-              '<button type="button" data-q="low" style="display:none">480p</button>' +
-              '<button type="button" data-q="high" style="display:none">جودة عالية</button>' +
+            '<div class="smp-quality-menu" data-act="quality-menu" dir="rtl" role="menu" aria-label="جودة الفيديو">' +
+              '<button type="button" role="menuitemradio" data-q="saver" style="display:none"><b>360p</b><small>إنترنت ضعيف</small></button>' +
+              '<button type="button" role="menuitemradio" data-q="low" style="display:none"><b>480p</b><small>توفير البيانات</small></button>' +
+              '<button type="button" role="menuitemradio" data-q="high" style="display:none"><b>عالية</b><small>أوضح صورة</small></button>' +
             '</div>' +
           '</div>' +
           '<span class="smp-quality-now" data-act="quality-now"></span>' +
@@ -416,6 +427,7 @@
     var qualityWrap = bar.querySelector('[data-act="quality-wrap"]');
     var qualityBtn = bar.querySelector('[data-act="quality"]');
     var qualityMenu = bar.querySelector('[data-act="quality-menu"]');
+    root.appendChild(qualityMenu);
     var qualityNow = bar.querySelector('[data-act="quality-now"]');
     var saveBtn = bar.querySelector('[data-act="save"]');
     var bufferRanges = bar.querySelector('[data-act="buffer-ranges"]');
@@ -489,24 +501,39 @@
       handlers.seek(Number(seek.value) / 1000);
       seeking = false;
     });
+    function setQualityMenuOpen(open) {
+      qualityMenu.classList.toggle('open', open);
+      qualityBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (!open) return;
+      var box = root.getBoundingClientRect();
+      var btn = qualityBtn.getBoundingClientRect();
+      var left = btn.left - box.left + (btn.width - qualityMenu.offsetWidth) / 2;
+      qualityMenu.style.left = Math.max(8, Math.min(left, box.width - qualityMenu.offsetWidth - 8)) + 'px';
+      qualityMenu.style.bottom = (box.bottom - btn.top + 8) + 'px';
+    }
     qualityBtn.addEventListener('click', function (e) {
       e.stopPropagation();
-      if (qualityBtn.disabled) return;
-      qualityMenu.classList.toggle('open');
+      setQualityMenuOpen(!qualityMenu.classList.contains('open'));
     });
+    function onMenuKey(e) {
+      if (e.key !== 'Escape' || !qualityMenu.classList.contains('open')) return;
+      e.stopPropagation(); // close the menu, not the whole lesson modal
+      setQualityMenuOpen(false);
+      qualityBtn.focus();
+    }
+    root.addEventListener('keydown', onMenuKey);
     qualityMenu.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-q]');
       if (!btn || !qualityHandler) return;
-      qualityMenu.classList.remove('open');
+      setQualityMenuOpen(false);
       qualityHandler(btn.getAttribute('data-q'));
     });
     saveBtn.addEventListener('click', function () {
       if (saveHandler) saveHandler();
     });
-    function onDocClick() {
-      qualityMenu.classList.remove('open');
-    }
-    document.addEventListener('click', onDocClick);
+    function closeQualityMenu() { setQualityMenuOpen(false); }
+    document.addEventListener('click', closeQualityMenu);
+    window.addEventListener('resize', closeQualityMenu);
 
     return {
       setPlaying: setPlaying,
@@ -540,9 +567,6 @@
         else rebuffer.removeAttribute('aria-label');
       },
       enableHls: function (api) {
-        qualityWrap.classList.add('on');
-        qualityWrap.classList.remove('is-soon');
-        qualityBtn.disabled = false;
         qualityHandler = api && api.onQuality;
         if (api && api.onSave) saveHandler = api.onSave;
         saveBtn.classList.add('on');
@@ -554,22 +578,11 @@
         saveBtn.classList.add('on');
         this.setSaveState(api && api.saved ? 'saved' : 'idle');
       },
-      showQualitySoon: function () {
-        this.showOriginalQuality(true);
-      },
-      showOriginalQuality: function (preparing) {
-        qualityWrap.classList.add('on', 'is-soon');
-        qualityBtn.disabled = true;
-        if (preparing !== false) {
-          fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة الأصلية — جاري تجهيز البث المتدرج', 'أصلية');
-          qualityBtn.title = 'البث المتدرج (تلقائي / توفير البيانات 480p / جودة عالية) يظهر بعد التحويل';
-          return;
-        }
-        fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة الأصلية', 'أصلية');
-        qualityBtn.title = 'الجودة الأصلية';
-      },
       setAvailableQualities: function (list, selected) {
         var allowed = list || [];
+        // Nothing to choose from with a single rendition: no button at all.
+        qualityWrap.classList.toggle('on', allowed.length > 1);
+        if (allowed.length < 2) setQualityMenuOpen(false);
         qualityMenu.querySelectorAll('[data-q]').forEach(function (btn) {
           var q = btn.getAttribute('data-q');
           var on = allowed.indexOf(q) !== -1;
@@ -593,7 +606,9 @@
         var label = qualityLabel(mode);
         fillPair(qualityBtn, '.smp-q-full', '.smp-q-short', 'الجودة: ' + label, label);
         qualityMenu.querySelectorAll('[data-q]').forEach(function (btn) {
-          btn.classList.toggle('active', btn.getAttribute('data-q') === mode);
+          var current = btn.getAttribute('data-q') === mode;
+          btn.classList.toggle('active', current);
+          btn.setAttribute('aria-checked', current ? 'true' : 'false');
         });
         if (mode === 'auto' && currentName) {
           qualityNow.textContent = currentName;
@@ -651,7 +666,10 @@
       },
       destroy: function () {
         if (toastTimer) clearTimeout(toastTimer);
-        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('click', closeQualityMenu);
+        window.removeEventListener('resize', closeQualityMenu);
+        root.removeEventListener('keydown', onMenuKey);
+        qualityMenu.remove();
         big.remove();
         bar.remove();
         rebuffer.remove();
@@ -902,6 +920,9 @@
 
   function bindCommonVideo(root, video, ui, resourceId) {
     var poll = setInterval(function () {
+      // The element is empty for a moment while the quality changes; keep the
+      // last time / progress on screen instead of flashing 0:00.
+      if (ui.switchingQuality) return;
       var duration = video.duration || 0;
       ui.controls.setTime(video.currentTime || 0, duration);
       if (duration > 0) {
@@ -997,7 +1018,6 @@
     });
     var unbind = bindCommonVideo(root, video, ui, opts.resourceId);
     heartbeat.start(data.heartbeat_interval || 120);
-    ui.controls.showOriginalQuality(!!data.adaptive_preparing);
     ui.controls.setPrepNote(
       data.adaptive_preparing ? 'الجودة الأصلية — جاري تجهيز البث المتدرج' : ''
     );
@@ -1276,13 +1296,62 @@
       });
     }
 
+    // A quality change in progress: { at, play, rate, freeze }.
+    var pending = null;
+
+    // Swap to another rendition at the same second, keeping play/pause and speed.
+    // The element is emptied by the new source, so its last frame stays on top
+    // until the new rendition can paint.
+    function switchSource(url, play) {
+      var from = pending || { at: video.currentTime || 0, rate: video.playbackRate || 1, freeze: freezeFrame() };
+      pending = { at: from.at, rate: from.rate, freeze: from.freeze, play: play };
+      ui.switchingQuality = true;
+      stallTimes = [];
+      // Start downloading at the current second, not from the first segment.
+      hls.config.startPosition = from.at;
+      attachSource(url, from.at, play);
+    }
+
+    function freezeFrame() {
+      if (video.readyState < 2 || !video.videoWidth) return null;
+      try {
+        var canvas = document.createElement('canvas');
+        canvas.className = 'smp-freeze';
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        video.parentNode.appendChild(canvas);
+        return canvas;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function settleSwitch() {
+      if (!pending || video.readyState < 2 || video.seeking || video.currentTime < pending.at - 1) return;
+      var done = pending;
+      pending = null;
+      ui.switchingQuality = false;
+      hls.config.startPosition = -1;
+      video.playbackRate = done.rate;
+      if (done.freeze) requestAnimationFrame(function () { done.freeze.remove(); });
+    }
+    root.addEventListener('smp:visibility-hide', function () {
+      if (pending) pending.play = false;
+    });
+    ['loadeddata', 'seeked', 'canplay', 'playing'].forEach(function (name) {
+      video.addEventListener(name, settleSwitch);
+    });
+
+    // shouldPlay: true = play, false = stay paused, omitted = play when resuming mid-lecture.
     function attachSource(masterUrl, seekTo, shouldPlay) {
       if (hls) {
         hls.loadSource(masterUrl);
         hls.once(global.Hls.Events.MANIFEST_PARSED, function () {
           if (!pinnedSaved) applyHlsQuality(hls, currentMode());
           if (seekTo > 1) video.currentTime = seekTo;
-          if (shouldPlay || seekTo > 1) video.play().catch(function () {});
+          var play = pending ? pending.play : (shouldPlay || (shouldPlay !== false && seekTo > 1));
+          if (play) video.play().catch(function () {});
           updateQualityUi();
         });
         return;
@@ -1354,24 +1423,22 @@
     function onQuality(mode) {
       var avail = listQualities();
       if (avail.indexOf(mode) === -1) return;
-      var wasPlaying = !video.paused && !video.ended;
-      var at = video.currentTime || 0;
       if (!pinnedSaved && mode === currentMode()) {
         updateQualityUi();
         return;
       }
+      // A refill pause is ours, not the student's: they were watching.
+      var wasPlaying = pending ? pending.play : ((!video.paused && !video.ended) || !!refillTimer);
       sessionQuality = mode;
       saveQualityPreference(mode);
       if (pinnedSaved) {
         if (mode === savedQ || !hls) { updateQualityUi(); return; }
         leaveSavedCopy();
-        attachSource(sourceUrl(session), at, wasPlaying);
-        ui.controls.showToast('جاري التبديل إلى الجودة المختارة…', true);
-        updateQualityUi();
-        return;
       }
       if (hls) {
-        attachSource(sourceUrl(session), at, wasPlaying);
+        stopRefill();
+        ui.controls.showToast('جاري التبديل إلى الجودة المختارة…', true);
+        switchSource(sourceUrl(session), wasPlaying);
       } else if (nativeMode) {
         applyNativeQuality(mode);
       }
@@ -1381,6 +1448,8 @@
     function applyNativeQuality(mode) {
       if (!nativeMasterText || !session.master_url) return;
       var t = video.currentTime || 0;
+      var stayPaused = t > 0 && video.paused;
+      var rate = video.playbackRate || 1;
       var url = session.master_url;
       if (mode !== 'auto') {
         var re = mode === 'high' ? /\/hls\/high\// : (mode === 'saver' ? /\/hls\/saver\// : /\/hls\/low\//);
@@ -1399,7 +1468,8 @@
       video.addEventListener('loadedmetadata', function once() {
         video.removeEventListener('loadedmetadata', once);
         if (t > 1) video.currentTime = t;
-        video.play().catch(function () {});
+        video.playbackRate = rate;
+        if (!stayPaused) video.play().catch(function () {});
       });
     }
 
@@ -1428,6 +1498,13 @@
     window.addEventListener('online', onOnline);
 
     var refillTimer = null;
+    function stopRefill() {
+      if (!refillTimer) return;
+      clearInterval(refillTimer);
+      refillTimer = null;
+      ui.controls.setBuffering(false);
+    }
+
     function refillThenResume(needSeconds) {
       if (destroyed || refillTimer) return;
       try { video.pause(); } catch (e) {}
@@ -1441,24 +1518,18 @@
           refillTimer = null;
           return;
         }
+        if (pending) return; // still swapping the source: nothing to measure yet
         var ahead = Math.max(0, bufferedEnd(video) - (video.currentTime || 0));
         var remaining = Math.max(0, (video.duration || 0) - (video.currentTime || 0));
         if (ahead + 0.05 >= Math.min(need, remaining) || remaining <= 0.4) {
-          clearInterval(refillTimer);
-          refillTimer = null;
-          ui.controls.setBuffering(false);
+          stopRefill();
           requestMediaPlay(video);
         }
       }, 400);
     }
 
     function onRepeatedStall() {
-      // Network Information API (isWeakConnection) does not exist in Safari
-      // or Firefox and is unreliable elsewhere, so it must never gate whether
-      // we react to a *real*, measured stall run — only the strict signal
-      // below (3 genuine stalls inside 45s with under 1s of buffer ahead)
-      // decides that. A healthy link simply cannot trip this on its own.
-      if (destroyed || pinnedSaved || !hls || video.paused || video.seeking || refillTimer) return;
+      if (destroyed || pinnedSaved || pending || !hls || video.paused || video.seeking || refillTimer) return;
       var now = Date.now();
       stallTimes.push(now);
       stallTimes = stallTimes.filter(function (t) { return now - t <= 45000; });
@@ -1467,49 +1538,35 @@
       if (ahead > 1) return;
       stallTimes = [];
 
-      // Older packages only have 480p: dropping to "saver" is a no-op and the
-      // player thrash-stutters. Pause and rebuild an 18s cushion instead.
-      if (!hasSaverRendition()) {
-        refillThenResume(18);
-        if (!stallHintShown) {
-          stallHintShown = true;
-          setTimeout(function () {
-            ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
-          }, 1600);
-        }
+      // Already on the lightest rendition (or there is none): the only help left
+      // is a pause to rebuild a cushion. Not on a fast link — it keeps
+      // prefetching, and pausing there is what made the spinner appear on 360p.
+      var lightest = currentMode() === 'saver';
+      if (lightest || !hasSaverRendition()) {
+        if (!isWeakConnection()) return;
+        refillThenResume(lightest ? 14 : 18);
+        if (!lightest) hintSave();
         return;
       }
 
-      var cur = hls.currentLevel;
-      if (!(cur > 0) && currentMode() === 'saver' && hasSaverLevel(hls.levels)) {
-        refillThenResume(14);
-        return;
-      }
-      // Radical: any repeated stall drops to the lowest level and pins the
-      // session there — waiting for the student to pick a higher quality.
+      // Measured stalls on 480p / high drop to 360p whatever the browser says
+      // about the link: Safari and Firefox have no Network Information API.
+      // 360p is its own playlist, so the source has to change, not the level.
       sessionQuality = 'saver';
       saveQualityPreference('saver');
-      ui.controls.showToast('تم التحويل إلى 360p لاستقرار التشغيل على شبكتك');
-      if (hasSaverLevel(hls.levels)) {
-        // The saver rendition is already a level inside the playlist that is
-        // loaded right now (the master ladder) — just repoint currentLevel.
-        applyHlsQuality(hls, 'saver');
-      } else {
-        // We are playing a single fixed-variant playlist (e.g. /hls/low or
-        // /hls/high) that never contains the saver level, so flipping
-        // currentLevel on it is a no-op — the stream never actually changes
-        // and the student keeps stuttering under a toast that lied. Reload
-        // the saver variant's own playlist instead, resuming at the same spot.
-        attachSource(sourceUrl(session), video.currentTime || 0, true);
-      }
+      switchSource(sourceUrl(session), false);
       updateQualityUi();
       refillThenResume(12);
-      if (!stallHintShown) {
-        stallHintShown = true;
-        setTimeout(function () {
-          ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
-        }, 1600);
-      }
+      ui.controls.showToast('تم التحويل إلى 360p لاستقرار التشغيل على شبكتك');
+      hintSave();
+    }
+
+    function hintSave() {
+      if (stallHintShown) return;
+      stallHintShown = true;
+      setTimeout(function () {
+        ui.controls.showToast('نصيحة: اضغط «حفظ على حسابك» لتشغيل أوضح عند ضعف الإنترنت');
+      }, 1600);
     }
     video.addEventListener('waiting', onRepeatedStall);
 
@@ -1521,6 +1578,7 @@
     var readyWatchdog = setTimeout(function () {
       if (destroyed) return;
       ui.loader.finish();
+      if (ui.autoStartAttempted) return; // already started once: a pause since then is the student's
       ui.autoStartAttempted = true;
       if (!isMobilePlayer()) requestMediaPlay(video);
     }, 10000);
@@ -1563,6 +1621,7 @@
       hls.attachMedia(video);
       if (pinnedSaved) ui.loader.stage(0.5, 'تشغيل من التنزيلات على هذا الجهاز…');
       hls.on(Hls.Events.MEDIA_ATTACHED, function () {
+        if (pending) return; // re-attached by switchSource(), which already loads the new playlist
         hls.loadSource(sourceUrl(session));
       });
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
@@ -1637,6 +1696,13 @@
 
     return {
       togglePlay: function () {
+        if (pending) {
+          pending.play = !pending.play;
+          if (pending.play) requestMediaPlay(video);
+          else video.pause();
+          ui.controls.setPlaying(pending.play);
+          return;
+        }
         if (isVideoPlaying(video)) {
           video.pause();
           return;
